@@ -17,7 +17,7 @@ class PlayerGestureConfig {
   static const double doubleTapZoneLeft = 0.4;
   static const double doubleTapZoneRight = 0.4;
   static const Duration doubleTapWindow = Duration(milliseconds: 600);
-  static const Duration holdToSpeedDelay = Duration(milliseconds: 500);
+  static const Duration holdToSpeedDelay = Duration(milliseconds: 280);
   static const Duration controlsAutoHide = Duration(seconds: 3);
   static const Duration sideBarFade = Duration(milliseconds: 1500);
   static const double minSpeed = 0.25;
@@ -90,6 +90,7 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
   bool _locked = false;
   double _speed = 1.0;
   double _prevSpeed = 1.0;
+  double _holdBase = 2.0;
   bool _holding = false;
   Timer? _holdTimer;
   Timer? _tapTimer;
@@ -215,25 +216,37 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
 
   void _onLongPressStart(LongPressStartDetails d) {
     if (_locked || !widget.player.state.playing) return;
+    _holdTimer?.cancel();
     _holdTimer = Timer(PlayerGestureConfig.holdToSpeedDelay, () {
+      if (!mounted) return;
       _prevSpeed = _speed;
+      _holdBase = 2.0;
       _holding = true;
-      widget.player.setRate(2.0);
-      if (mounted) setState(() => _speed = 2.0);
+      _speed = _holdBase;
+      widget.player.setRate(_speed);
+      if (mounted) setState(() {});
     });
   }
 
   void _onLongPressMove(LongPressMoveUpdateDetails d) {
     if (!_holding) return;
-    // slide right/up faster, left/down slower
     final delta = (d.offsetFromOrigin.dx - d.offsetFromOrigin.dy) / 200.0;
-    var newSpeed = (_prevSpeed + delta * 0.25).clamp(PlayerGestureConfig.minSpeed, PlayerGestureConfig.maxSpeed);
-    // snap to 0.25 steps
+    var newSpeed = (_holdBase + delta).clamp(PlayerGestureConfig.minSpeed, PlayerGestureConfig.maxSpeed);
     newSpeed = (newSpeed / 0.25).round() * 0.25;
-    if (newSpeed != _speed) {
+    if ((newSpeed - _speed).abs() > 0.001) {
       _speed = newSpeed;
       widget.player.setRate(_speed);
       HapticFeedback.lightImpact();
+      if (mounted) setState(() {});
+    }
+  }
+
+  void _onLongPressCancel() {
+    _holdTimer?.cancel();
+    if (_holding) {
+      _holding = false;
+      _speed = _prevSpeed;
+      widget.player.setRate(_speed);
       if (mounted) setState(() {});
     }
   }
@@ -669,6 +682,7 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
       onLongPressStart: _onLongPressStart,
       onLongPressMoveUpdate: _onLongPressMove,
       onLongPressEnd: _onLongPressEnd,
+      onLongPressCancel: _onLongPressCancel,
       onPanStart: (d) => _onPanStart(d, size),
       onPanUpdate: (d) => _onPanUpdate(d, size),
       onPanEnd: _onPanEnd,

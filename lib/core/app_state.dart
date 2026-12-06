@@ -381,6 +381,9 @@ class AppState extends ChangeNotifier {
     int? season,
     int? episodeNumber,
     String? lastQuality,
+    String? thumbUrl,
+    String? audioLang,
+    String? subtitleLang,
     bool completed = false,
   }) async {
     await db.saveProgress(
@@ -398,6 +401,9 @@ class AppState extends ChangeNotifier {
       season: season,
       episodeNumber: episodeNumber,
       lastQuality: lastQuality,
+      thumbUrl: thumbUrl,
+      audioLang: audioLang,
+      subtitleLang: subtitleLang,
       completed: completed,
     );
     // Refresh continue watching (throttled lightly by caller).
@@ -633,6 +639,11 @@ class AppState extends ChangeNotifier {
   bool get playerResilience =>
       kPlayerResilience && settings['player.resilience'] != '0';
 
+  /// Ask which source before playing (default OFF): auto-play otherwise.
+  bool get askSourceBeforePlay => settings['player.askSource'] == '1';
+  String get preferredAudioLang => settings['player.audioLang'] ?? '';
+  String get preferredSubtitleLang => settings['player.subtitleLang'] ?? '';
+
   /// Update download progress UI.
   bool get updateProgressUI =>
       kUpdateProgressUI && settings['update.progressUI'] != '0';
@@ -705,6 +716,9 @@ class AppState extends ChangeNotifier {
                 'season': e.season,
                 'episodeNumber': e.episodeNumber,
                 'lastQuality': e.lastQuality,
+                'thumbUrl': e.thumbUrl,
+                'audioLang': e.audioLang,
+                'subtitleLang': e.subtitleLang,
                 'positionMs': e.positionMs,
                 'durationMs': e.durationMs,
               })
@@ -776,6 +790,9 @@ class AppState extends ChangeNotifier {
           season: (row['season'] as num?)?.toInt(),
           episodeNumber: (row['episodeNumber'] as num?)?.toInt(),
           lastQuality: row['lastQuality']?.toString(),
+          thumbUrl: row['thumbUrl']?.toString(),
+          audioLang: row['audioLang']?.toString(),
+          subtitleLang: row['subtitleLang']?.toString(),
         );
       }
     }

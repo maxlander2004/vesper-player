@@ -1,7 +1,7 @@
 name: vesper_player
 description: Module-driven media player for the Synthetiq module catalogue.
 publish_to: 'none'
-version: 0.1.67+1
+version: 0.1.68+1
 
 environment:
   sdk: '>=3.4.0 <4.0.0'

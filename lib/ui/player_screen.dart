@@ -178,6 +178,39 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
           existing.add(t.id);
         }
       });
+      // Auto-select preferred languages once tracks appear.
+      if (_audioTracks.isNotEmpty) {
+        final pref = _state.preferredAudioLang.toLowerCase();
+        if (pref.isNotEmpty) {
+          for (var i = 0; i < _audioTracks.length; i++) {
+            final t = _audioTracks[i];
+            final lang = (t.language ?? t.title ?? '').toLowerCase();
+            if (lang.contains(pref)) {
+              if (_selectedAudio != i) {
+                _selectedAudio = i;
+                try { _player.setAudioTrack(_audioTracks[i]); } catch (_) {}
+              }
+              break;
+            }
+          }
+        }
+      }
+      if (_subtitleTracks.isNotEmpty) {
+        final pref = _state.preferredSubtitleLang.toLowerCase();
+        if (pref.isNotEmpty) {
+          for (var i = 0; i < _subtitleTracks.length; i++) {
+            final t = _subtitleTracks[i];
+            final lang = (t.language ?? t.title ?? '').toLowerCase();
+            if (lang.contains(pref)) {
+              if (_selectedSubtitle != i) {
+                _selectedSubtitle = i;
+                try { _player.setSubtitleTrack(_subtitleTracks[i]); } catch (_) {}
+              }
+              break;
+            }
+          }
+        }
+      }
     }));
     _subs.add(_player.stream.error.listen((m) {
       if (!mounted) return;
@@ -230,12 +263,16 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       'sub-color': '#FFFFFF',
       'sub-border-color': '#000000',
       'sub-border-size': '3',
-      'network-timeout': '30',
+      'network-timeout': '15',
       'stream-lavf-o':
-          'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_on_http_error=4xx,5xx,reconnect_delay_max=5,reconnect_max_retries=5',
+          'reconnect=1,reconnect_streamed=1,reconnect_delay_max=4',
       'cache': 'yes',
+      'cache-pause-initial': 'no',
+      'cache-pause-wait': '2',
       'demuxer-max-bytes': '${64 * 1024 * 1024}',
-      'demuxer-readahead-secs': '30',
+      'demuxer-readahead-secs': '20',
+      'hls-bitrate': 'min',
+      'hwdec': 'auto-safe',
     };
     for (final entry in opts.entries) {
       try {
@@ -480,10 +517,20 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
           : '${_currentItem.title} - ${_currentEpisode!.title}',
       subtitle: _currentEpisode?.label,
       poster: _currentItem.poster,
+      thumbUrl: _currentEpisode?.thumbnail ?? _currentItem.poster,
+      audioLang: _audioTracks.isNotEmpty && _selectedAudio < _audioTracks.length
+          ? (_audioTracks[_selectedAudio].language ?? _audioTracks[_selectedAudio].title)
+          : null,
+      subtitleLang: _subtitleTracks.isNotEmpty && _selectedSubtitle >= 0 && _selectedSubtitle < _subtitleTracks.length
+          ? (_subtitleTracks[_selectedSubtitle].language ?? _subtitleTracks[_selectedSubtitle].title)
+          : null,
       payload: jsonEncode(_currentItem.toJson()),
+      episodeJson: _currentEpisode == null
+          ? null
+          : jsonEncode(_currentEpisode!.toJson()),
       season: _currentEpisode?.season,
       episodeNumber: _currentEpisode?.number,
-      lastQuality: widget.source.quality,
+      lastQuality: _source.quality,
       completed: _duration.inMilliseconds > 0 &&
           _position.inMilliseconds >= (_duration.inMilliseconds * 0.95).round(),
     );

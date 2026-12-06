@@ -129,6 +129,9 @@ class ContinueWatchingEntry {
     this.season,
     this.episodeNumber,
     this.lastQuality,
+    this.thumbUrl,
+    this.audioLang,
+    this.subtitleLang,
     this.hidden = false,
     this.completed = false,
   });
@@ -145,6 +148,9 @@ class ContinueWatchingEntry {
   final int? season;
   final int? episodeNumber;
   final String? lastQuality;
+  final String? thumbUrl;
+  final String? audioLang;
+  final String? subtitleLang;
   final int positionMs;
   final int durationMs;
   final DateTime updatedAt;
@@ -165,6 +171,9 @@ class ContinueWatchingEntry {
         season: row['season'] as int?,
         episodeNumber: row['episode_number'] as int?,
         lastQuality: row['last_quality'] as String?,
+        thumbUrl: row['thumb_url'] as String?,
+        audioLang: row['audio_lang'] as String?,
+        subtitleLang: row['subtitle_lang'] as String?,
         positionMs: (row['position_ms'] as int?) ?? 0,
         durationMs: (row['duration_ms'] as int?) ?? 0,
         updatedAt: DateTime.fromMillisecondsSinceEpoch(
@@ -405,7 +414,7 @@ class AppDatabase {
     final path = await getDatabasesPath();
     final opened = await openDatabase(
       p.join(path, 'synthetiq.db'),
-      version: 9,
+      version: 10,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -457,6 +466,9 @@ class AppDatabase {
         season INTEGER,
         episode_number INTEGER,
         last_quality TEXT,
+        thumb_url TEXT,
+        audio_lang TEXT,
+        subtitle_lang TEXT,
         hidden INTEGER DEFAULT 0,
         completed INTEGER DEFAULT 0
       )
@@ -507,6 +519,19 @@ class AppDatabase {
   }
 
   Future<void> _onUpgrade(Database d, int oldVersion, int newVersion) async {
+    if (oldVersion < 10) {
+      for (final col in [
+        'ALTER TABLE progress ADD COLUMN thumb_url TEXT',
+        'ALTER TABLE progress ADD COLUMN audio_lang TEXT',
+        'ALTER TABLE progress ADD COLUMN subtitle_lang TEXT',
+      ]) {
+        try {
+          await d.execute(col);
+        } on Object {
+          // Column may already exist; ignore.
+        }
+      }
+    }
     if (oldVersion < 9) {
       try {
         await d.execute('ALTER TABLE downloads ADD COLUMN subtitles_json TEXT');
@@ -720,6 +745,9 @@ class AppDatabase {
     int? season,
     int? episodeNumber,
     String? lastQuality,
+    String? thumbUrl,
+    String? audioLang,
+    String? subtitleLang,
     bool hidden = false,
     bool completed = false,
   }) async {
@@ -741,6 +769,9 @@ class AppDatabase {
         'season': season,
         'episode_number': episodeNumber,
         'last_quality': lastQuality,
+        'thumb_url': thumbUrl,
+        'audio_lang': audioLang,
+        'subtitle_lang': subtitleLang,
         'hidden': hidden ? 1 : 0,
         'completed': completed ? 1 : 0,
       },
@@ -768,15 +799,19 @@ class AppDatabase {
       orderBy: 'updated_at DESC',
     );
     final result = <ContinueWatchingEntry>[];
+    final seen = <String>{};
     for (final row in rows) {
       final entry = ContinueWatchingEntry.fromRow(row);
       if (entry.moduleId.isEmpty || entry.itemId.isEmpty) continue;
       if (entry.title.isEmpty) continue;
+      final seriesKey = '${entry.moduleId}:${entry.itemId}';
+      if (seen.contains(seriesKey)) continue;
+      seen.add(seriesKey);
       final pos = entry.positionMs;
       final dur = entry.durationMs;
       if (dur <= 0) continue;
-      // Rule: at least 30s or 2%.
-      if (pos < 30000 && pos < (dur * 0.02).round()) continue;
+      // Rule: watched more than 5s and not finished.
+      if (pos <= 5000) continue;
       // Hide when 95%+ watched or <90s remain.
       if (pos >= (dur * 0.95).round()) continue;
       if (dur - pos < 90000) continue;

@@ -156,6 +156,75 @@ class _HomeScreenState extends State<HomeScreen> {
             jsonDecode(entry.episodeJson!) as Map<String, dynamic>);
       } catch (_) {}
     }
+    // Backfill missing episode_json by loading details in the background.
+    List<Episode> episodes = const <Episode>[];
+    int episodeIndex = 0;
+    if (episode == null) {
+      try {
+        final runtime = await state.runtimeFor(module);
+        final detail = await runtime.detail(item);
+        if (detail.episodes.isNotEmpty) {
+          Episode? found;
+          if (entry.episodeId != null && entry.episodeId!.isNotEmpty) {
+            for (final e in detail.episodes) {
+              if (e.id == entry.episodeId) {
+                found = e;
+                break;
+              }
+            }
+          }
+          if (found == null && entry.season != null && entry.episodeNumber != null) {
+            for (final e in detail.episodes) {
+              if (e.season == entry.season && e.number == entry.episodeNumber) {
+                found = e;
+                break;
+              }
+            }
+          }
+          if (found == null && entry.episodeNumber != null) {
+            for (final e in detail.episodes) {
+              if (e.number == entry.episodeNumber) {
+                found = e;
+                break;
+              }
+            }
+          }
+          found ??= detail.episodes.first;
+          episode = found;
+          // Write back to the row.
+          unawaited(state.saveProgress(
+            entry.moduleId,
+            entry.itemId,
+            entry.positionMs,
+            entry.durationMs,
+            episodeId: found.id,
+            title: entry.title,
+            subtitle: entry.subtitle,
+            poster: entry.poster,
+            payload: entry.payload,
+            episodeJson: jsonEncode(found.toJson()),
+            season: found.season,
+            episodeNumber: found.number,
+            lastQuality: entry.lastQuality,
+            completed: entry.completed,
+          ));
+        }
+        episodes = detail.episodes;
+      } catch (_) {}
+    } else {
+      // Try to load episodes for next/prev without blocking too long.
+      try {
+        final runtime = await state.runtimeFor(module);
+        final detail = await runtime.detail(item);
+        episodes = detail.episodes;
+        final idx = episodes.indexWhere((e) => e.id == episode!.id);
+        if (idx >= 0) episodeIndex = idx;
+      } catch (_) {}
+    }
+    if (episode != null) {
+      final idx = episodes.indexWhere((e) => e.id == episode!.id);
+      if (idx >= 0) episodeIndex = idx;
+    }
     try {
       final runtime = await state.runtimeFor(module);
       List<StreamSource> sources = const [];
@@ -186,6 +255,8 @@ class _HomeScreenState extends State<HomeScreen> {
             item: item,
             episode: episode,
             source: chosen,
+            episodes: episodes.isEmpty ? null : episodes,
+            episodeIndex: episodes.isEmpty ? null : episodeIndex,
           ),
         ),
       );
@@ -643,13 +714,20 @@ class _HeroAction extends StatelessWidget {
   }
 }
 
-class _ContinueWatchingRow extends StatelessWidget {
+class _ContinueWatchingRow extends StatefulWidget {
   const _ContinueWatchingRow({
     required this.entries,
     required this.onOpen,
   });
   final List<ContinueWatchingEntry> entries;
-  final void Function(ContinueWatchingEntry) onOpen;
+  final Future<void> Function(ContinueWatchingEntry) onOpen;
+
+  @override
+  State<_ContinueWatchingRow> createState() => _ContinueWatchingRowState();
+}
+
+class _ContinueWatchingRowState extends State<_ContinueWatchingRow> {
+  int? _busyIndex;
 
   @override
   Widget build(BuildContext context) {
@@ -664,14 +742,22 @@ class _ContinueWatchingRow extends StatelessWidget {
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 12),
-              itemCount: entries.length,
+              itemCount: widget.entries.length,
               separatorBuilder: (_, __) => const SizedBox(width: 10),
               itemBuilder: (context, index) {
-                final entry = entries[index];
+                final entry = widget.entries[index];
                 return _ContinueWatchingCard(
                   entry: entry,
-                  onTap: () => onOpen(entry),
-                  onLongPress: () => _showSheet(context, entry, onOpen),
+                  busy: _busyIndex == index,
+                  onTap: () async {
+                    setState(() => _busyIndex = index);
+                    try {
+                      await widget.onOpen(entry);
+                    } finally {
+                      if (mounted) setState(() => _busyIndex = null);
+                    }
+                  },
+                  onLongPress: () { _showSheet(context, entry, widget.onOpen); },
                 );
               },
             ),
@@ -684,7 +770,7 @@ class _ContinueWatchingRow extends StatelessWidget {
   static void _showSheet(
     BuildContext context,
     ContinueWatchingEntry entry,
-    void Function(ContinueWatchingEntry) onOpen,
+    Future<void> Function(ContinueWatchingEntry) onOpen,
   ) {
     final state = context.read<AppState>();
     showModalBottomSheet<void>(
@@ -767,10 +853,12 @@ class _ContinueWatchingCard extends StatelessWidget {
     required this.entry,
     required this.onTap,
     required this.onLongPress,
+    this.busy = false,
   });
   final ContinueWatchingEntry entry;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
+  final bool busy;
 
   @override
   Widget build(BuildContext context) {
@@ -778,80 +866,130 @@ class _ContinueWatchingCard extends StatelessWidget {
     final installed = state.installed.any((m) => m.moduleId == entry.moduleId);
     final remaining = entry.durationMs - entry.positionMs;
     final remainingMin = (remaining / 60000).ceil();
+    final imageUrl = entry.thumbUrl ?? entry.poster;
+    final seasonLabel = entry.season != null && entry.season! > 0
+        ? 'S${entry.season}:'
+        : '';
+    final episodeLabel = entry.episodeNumber != null && entry.episodeNumber! > 0
+        ? 'E${entry.episodeNumber.toString().padLeft(2, '0')}'
+        : '';
+    final seLabel = (seasonLabel + episodeLabel).trim();
     return GestureDetector(
-      onTap: installed ? onTap : null,
+      onTap: installed && !busy ? onTap : null,
       onLongPress: onLongPress,
       child: SizedBox(
-        width: 200,
+        width: 220,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(12),
-              child: Stack(
-                children: [
-                  AspectRatio(
-                    aspectRatio: 16 / 9,
-                    child: entry.poster != null && entry.poster!.isNotEmpty
-                        ? Image.network(
-                            entry.poster!,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) =>
-                                Container(color: const Color(0xFF1C1E27)),
-                          )
-                        : Container(color: const Color(0xFF1C1E27)),
-                  ),
-                  Positioned.fill(
-                    child: Center(
-                      child: Icon(Icons.play_circle_fill,
-                          color: Colors.white70, size: 36),
-                    ),
-                  ),
-                  if (entry.subtitle != null && entry.subtitle!.isNotEmpty)
-                    Positioned(
-                      right: 6,
-                      top: 6,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: Colors.black54,
-                          borderRadius: BorderRadius.circular(6),
+              child: AspectRatio(
+                aspectRatio: 16 / 9,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (imageUrl != null && imageUrl.isNotEmpty)
+                      Image.network(
+                        imageUrl,
+                        fit: BoxFit.cover,
+                        loadingBuilder: (context, child, progress) {
+                          if (progress == null) return child;
+                          return Container(
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [Color(0xFF1a1a2e), Color(0xFF16213e)],
+                              ),
+                            ),
+                          );
+                        },
+                        errorBuilder: (_, __, ___) => Container(
+                          decoration: const BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [Color(0xFF1a1a2e), Color(0xFF16213e)],
+                            ),
+                          ),
                         ),
-                        child: Text(entry.subtitle!,
-                            style: const TextStyle(fontSize: 10, color: Colors.white)),
+                      )
+                    else
+                      Container(
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [Color(0xFF1a1a2e), Color(0xFF16213e)],
+                          ),
+                        ),
+                      ),
+                    // bottom gradient
+                    Container(
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Colors.transparent, Colors.black87],
+                        ),
                       ),
                     ),
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: LinearProgressIndicator(
-                      value: entry.durationMs <= 0
-                          ? 0
-                          : (entry.positionMs / entry.durationMs).clamp(0.0, 1.0),
-                      minHeight: 3,
+                    Positioned(
+                      left: 8,
+                      bottom: 24,
+                      right: 8,
+                      child: Text(
+                        entry.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12,
+                          shadows: [Shadow(blurRadius: 4, color: Colors.black)],
+                        ),
+                      ),
                     ),
-                  ),
-                  if (!installed)
+                    Positioned(
+                      left: 8,
+                      bottom: 8,
+                      child: Text(
+                        [if (seLabel.isNotEmpty) seLabel, if (remainingMin > 0) '$remainingMin min left']
+                            .join(' · '),
+                        style: const TextStyle(color: Colors.white70, fontSize: 10),
+                      ),
+                    ),
                     Positioned.fill(
-                      child: Container(
-                        color: Colors.black54,
-                        alignment: Alignment.center,
-                        child: const Text('Plugin not installed',
-                            style: TextStyle(color: Colors.white70, fontSize: 11)),
+                      child: Center(
+                        child: busy
+                            ? const SizedBox(
+                                width: 28,
+                                height: 28,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              )
+                            : const Icon(Icons.play_circle_fill,
+                                color: Colors.white70, size: 36),
                       ),
                     ),
-                ],
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: LinearProgressIndicator(
+                        value: entry.durationMs <= 0
+                            ? 0
+                            : (entry.positionMs / entry.durationMs).clamp(0.0, 1.0),
+                        minHeight: 3,
+                        backgroundColor: Colors.white24,
+                      ),
+                    ),
+                    if (!installed)
+                      Positioned.fill(
+                        child: Container(
+                          color: Colors.black54,
+                          alignment: Alignment.center,
+                          child: const Text('Plugin not installed',
+                              style: TextStyle(color: Colors.white70, fontSize: 11)),
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(entry.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
-            Text(
-              remainingMin > 0 ? '$remainingMin min left' : '',
-              style: const TextStyle(color: Colors.white54, fontSize: 11),
             ),
           ],
         ),

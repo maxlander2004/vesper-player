@@ -343,6 +343,15 @@ class Episode {
   final String? overview;
   final String? thumbnail;
 
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'number': number,
+        'season': season,
+        if (overview != null) 'overview': overview,
+        if (thumbnail != null) 'thumbnail': thumbnail,
+      };
+
   String get label {
     if (number <= 0) return title;
     if (season > 0) {

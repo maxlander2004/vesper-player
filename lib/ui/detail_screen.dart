@@ -188,7 +188,13 @@ class _DetailScreenState extends State<DetailScreen> {
           if (aFailed != bFailed) return aFailed ? 1 : -1;
           return 0;
         });
-      final chosen = await _pickSource(sources);
+      StreamSource? chosen;
+      if (state.askSourceBeforePlay) {
+        chosen = await _pickSource(sources);
+      } else {
+        // Parallel probe: pick first passing candidate, up to 4 at a time.
+        chosen = await _resolveWinner(sources);
+      }
       if (chosen == null || !mounted) return;
       final epIndex = episode == null
           ? 0
@@ -199,9 +205,9 @@ class _DetailScreenState extends State<DetailScreen> {
             module: widget.module,
             item: widget.item,
             episode: episode,
-            source: chosen,
+            source: chosen!,
             sources: sources,
-            sourceIndex: sources.indexOf(chosen),
+            sourceIndex: sources.indexOf(chosen!),
             episodes: _detail?.episodes,
             episodeIndex: epIndex,
           ),
@@ -225,6 +231,37 @@ class _DetailScreenState extends State<DetailScreen> {
       label: label,
       quality: source.quality,
     );
+  }
+
+  Future<StreamSource?> _resolveWinner(List<StreamSource> sources) async {
+    if (sources.isEmpty) return null;
+    // Test up to 4 at a time, best-ranked first.
+    final candidates = sources.take(8).toList();
+    final results = <StreamSource, ProbeResult>{};
+    // Process in chunks of 4.
+    for (var i = 0; i < candidates.length; i += 4) {
+      final chunk = candidates.sublist(i, (i + 4).clamp(0, candidates.length));
+      final probed = await Future.wait(chunk.map((s) async {
+        try {
+          final r = await _probeSource(s);
+          return (s, r);
+        } catch (_) {
+          return (s, null);
+        }
+      }));
+      for (final (s, r) in probed) {
+        if (r != null) results[s] = r;
+      }
+      // First passing in this chunk wins.
+      for (final s in chunk) {
+        final r = results[s];
+        if (r != null && (r.total > 0 || !s.isHls)) {
+          return s;
+        }
+      }
+    }
+    // Fall back to first source if none passed.
+    return sources.first;
   }
 
   String _megabytes(int bytes) {
