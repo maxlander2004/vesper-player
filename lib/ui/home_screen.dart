@@ -158,7 +158,17 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     try {
       final runtime = await state.runtimeFor(module);
-      final sources = await runtime.sources(item, episode: episode);
+      List<StreamSource> sources = const [];
+      for (var attempt = 0; attempt < 3; attempt++) {
+        try {
+          final got = await runtime.sources(item, episode: episode);
+          if (got.isNotEmpty) {
+            sources = List<StreamSource>.from(got);
+            break;
+          }
+        } catch (_) {}
+        if (attempt < 2) await Future<void>.delayed(const Duration(seconds: 1));
+      }
       if (!mounted) return;
       if (sources.isEmpty) {
         showSnack(context, 'The module returned no playable sources.');

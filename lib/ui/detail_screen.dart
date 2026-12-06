@@ -151,12 +151,29 @@ class _DetailScreenState extends State<DetailScreen> {
 
   // ---- play/download (unchanged logic) ----
 
+  Future<List<StreamSource>> _sourcesWithRetry(
+    dynamic runtime,
+    MediaItem item,
+    Episode? episode,
+  ) async {
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        final sources = await runtime.sources(item, episode: episode);
+        if (sources.isNotEmpty) return List<StreamSource>.from(sources);
+      } catch (_) {}
+      if (attempt < 2) {
+        await Future<void>.delayed(const Duration(seconds: 1));
+      }
+    }
+    return const <StreamSource>[];
+  }
+
   Future<void> _play(Episode? episode) async {
     final state = context.read<AppState>();
     setState(() => _busy = true);
     try {
       final runtime = await state.runtimeFor(widget.module);
-      final rawSources = await runtime.sources(widget.item, episode: episode);
+      final rawSources = await _sourcesWithRetry(runtime, widget.item, episode);
       if (!mounted) return;
       setState(() => _busy = false);
       if (rawSources.isEmpty) {
@@ -312,7 +329,7 @@ class _DetailScreenState extends State<DetailScreen> {
     setState(() => _busy = true);
     try {
       final runtime = await state.runtimeFor(widget.module);
-      final sources = await runtime.sources(widget.item, episode: episode);
+      final sources = await _sourcesWithRetry(runtime, widget.item, episode);
       if (!mounted) return;
       setState(() => _busy = false);
       if (sources.isEmpty) {
@@ -466,7 +483,7 @@ class _DetailScreenState extends State<DetailScreen> {
           already++;
           continue;
         }
-        final sources = await runtime.sources(widget.item, episode: episode);
+        final sources = await _sourcesWithRetry(runtime, widget.item, episode);
         if (sources.isEmpty) {
           skipped++;
           continue;
