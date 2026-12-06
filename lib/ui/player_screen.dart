@@ -7,7 +7,6 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:provider/provider.dart';
 import 'package:screen_brightness/screen_brightness.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../core/app_state.dart';
@@ -236,11 +235,11 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
   Future<void> _loadSetting() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
       if (!mounted) return;
-      setState(() => _allowAutoRotate = prefs.getBool('player_auto_rotate') ?? false);
-      setState(() => _autoplayNext = prefs.getBool('player_autoplay_next') ?? true);
-      setState(() => _skipIntroSeconds = prefs.getInt('player_skip_intro_seconds') ?? 85);
+      final state = context.read<AppState>();
+      setState(() => _allowAutoRotate = state.playerAutoRotate);
+      setState(() => _autoplayNext = state.playerAutoplayNext);
+      setState(() => _skipIntroSeconds = state.playerSkipIntroSeconds);
       await _applyOrientation();
     } catch (_) {}
   }
@@ -664,8 +663,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   Future<void> _setAutoplay(bool value) async {
     setState(() => _autoplayNext = value);
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool('player_autoplay_next', value);
+      await context.read<AppState>().setSetting('player.autoplayNext', value ? '1' : '0');
     } catch (_) {}
   }
 
@@ -759,6 +757,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                   onSkipIntro: _skipIntro,
                   autoplayNext: _autoplayNext,
                   onAutoplayChanged: (v) => unawaited(_setAutoplay(v)),
+                  holdSpeed: _state.playerHoldSpeed,
                 ),
               ),
             ),

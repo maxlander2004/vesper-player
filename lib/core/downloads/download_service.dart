@@ -126,10 +126,21 @@ class DownloadService {
       final waiter = _slotWaiters.removeAt(0);
       if (!waiter.isCompleted) waiter.complete();
     }
+    _wake();
   }
 
   final Set<int> _activeIds = <int>{};
   final List<Completer<void>> _slotWaiters = <Completer<void>>[];
+  Completer<void>? _wakeCompleter;
+  void _wake() {
+    final c = _wakeCompleter;
+    _wakeCompleter = null;
+    if (c != null && !c.isCompleted) c.complete();
+  }
+  Future<void> _waitForWake() {
+    _wakeCompleter ??= Completer<void>();
+    return _wakeCompleter!.future;
+  }
 
   bool _running = false;
   // Per-download HLS results: several HLS jobs run at once now, so these can no
@@ -172,28 +183,16 @@ class DownloadService {
     final isHls = source.isHls || urlLower.contains('.m3u8');
     final isDash = urlLower.contains('.mpd');
 
-          final label = [source.quality, source.serverName, request.title]
-        .where((s) => s != null && s.toString().trim().isNotEmpty)
-        .join(' ');
-    final probe = await probeSize(
-      url: source.url,
-      headers: source.headers,
-      isHls: isHls,
-      label: label,
-      quality: source.quality.isNotEmpty ? source.quality : request.quality,
-    );
-    var bytesTotal = probe.total;
-    var totalIsEstimate = probe.isEstimate;
     final requestedQuality =
         request.quality.trim().isEmpty ? 'auto' : request.quality.trim();
-    // For a direct file the source label is the real quality; for HLS the
-    // rendition is resolved from the master playlist while downloading.
     final quality = isHls
         ? requestedQuality
         : (source.quality.trim().isNotEmpty
             ? source.quality.trim()
             : requestedQuality);
 
+    // Insert the row first so the batch reaches the queue immediately; probe
+    // the size in the background and update the row afterwards.
     final id = await _db.enqueueDownload(DownloadEntry(
       key: request.itemKey,
       moduleId: request.moduleId,
@@ -201,9 +200,9 @@ class DownloadService {
       url: source.url,
       kind: isHls ? 'hls' : (isDash ? 'dash' : 'file'),
       quality: quality,
-      bytesTotal: bytesTotal,
-      totalIsEstimate: totalIsEstimate,
-      debugLog: probe.debugLog,
+      bytesTotal: 0,
+      totalIsEstimate: true,
+      debugLog: 'estimating size…',
       headers: source.headers,
       createdAt: DateTime.now(),
       wifiOnly: request.wifiOnly,
@@ -215,8 +214,10 @@ class DownloadService {
     if (id > 0) {
       _wifiOnlyById[id] = request.wifiOnly;
       _directoryById[id] = request.directory;
+      unawaited(_probeAndUpdate(id, source, isHls, request.quality));
     }
     _changes.add(null);
+    _wake();
     unawaited(_pump());
     if (id <= 0) {
       throw DownloadException('The queue rejected the item.');
@@ -242,6 +243,33 @@ class DownloadService {
     }
   }
 
+  Future<void> _probeAndUpdate(int id, StreamSource source, bool isHls, String requestedQuality) async {
+    try {
+      final label = [source.quality, source.serverName]
+          .where((s) => s != null && s.toString().trim().isNotEmpty)
+          .join(' ');
+      final probe = await probeSize(
+        url: source.url,
+        headers: source.headers,
+        isHls: isHls,
+        label: label,
+        quality: source.quality.isNotEmpty ? source.quality : requestedQuality,
+      );
+      final entries = await _db.downloads();
+      for (final e in entries) {
+        if (e.id == id) {
+          await _db.updateDownload(e.copyWith(
+            bytesTotal: probe.total,
+            totalIsEstimate: probe.isEstimate,
+            debugLog: probe.debugLog,
+          ));
+          _changes.add(null);
+          break;
+        }
+      }
+    } catch (_) {}
+  }
+
   void cancel(int id) {
     _tokens[id]?.cancel('canceled by user');
   }
@@ -261,6 +289,7 @@ class DownloadService {
       if (entry.id == id) {
         await _db.updateDownload(entry.copyWith(status: 'paused'));
         _changes.add(null);
+        _wake();
         break;
       }
     }
@@ -303,6 +332,7 @@ class DownloadService {
     }
     if (resumed) {
       _changes.add(null);
+      _wake();
       unawaited(_pump());
     }
   }
@@ -342,6 +372,7 @@ class DownloadService {
       if (entry.id == id) {
         await _db.updateDownload(entry.copyWith(status: 'queued', error: ''));
         _changes.add(null);
+        _wake();
         unawaited(_pump());
         break;
       }
@@ -403,12 +434,28 @@ class DownloadService {
       final waiter = _slotWaiters.removeAt(0);
       if (!waiter.isCompleted) waiter.complete();
     }
+    _wake();
   }
 
   Future<void> _waitForSlot() {
     final completer = Completer<void>();
     _slotWaiters.add(completer);
     return completer.future;
+  }
+
+  Future<DownloadEntry?> _nextRunnable() async {
+    final all = await _db.downloads();
+    final queued = all.where((e) => e.status == 'queued').toList()
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    if (queued.isEmpty) return null;
+    final wifi = await _isWifi();
+    for (final e in queued) {
+      final isWifiOnly = e.wifiOnly || (_wifiOnlyById[e.id ?? -1] ?? false);
+      if (isWifiOnly && !wifi) continue;
+      return e;
+    }
+    // Only wifi-only rows remain; return the first so caller can wait.
+    return queued.first;
   }
 
   /// Runs up to [maxConcurrentDownloads] items at once, starting another as
@@ -418,8 +465,8 @@ class DownloadService {
     if (_running) return;
     _running = true;
     try {
-      final all = await _db.downloads();
-      final total = all
+      final all0 = await _db.downloads();
+      final total = all0
           .where((e) =>
               e.status == 'queued' ||
               e.status == 'running' ||
@@ -428,30 +475,27 @@ class DownloadService {
       var index = 0;
       while (true) {
         if (_activeIds.length >= _maxConcurrent) {
-          await _waitForSlot();
+          await _waitForWake();
           continue;
         }
-        final next = await _db.nextQueued();
+        final next = await _nextRunnable();
         if (next == null) {
           if (_activeIds.isEmpty) break;
-          // Workers still finishing: a slot may free up another queued row.
-          await _waitForSlot();
+          await _waitForWake();
           continue;
         }
         final id = next.id;
         if (id == null) break;
-        if (next.wifiOnly || (_wifiOnlyById[id] ?? false)) {
-          if (!await _isWifi()) {
-            if (_activeIds.isEmpty) {
-              await _waitUntilWifi();
-            } else {
-              await Future<void>.delayed(const Duration(seconds: 3));
-            }
-            continue;
+        final isWifiOnly = next.wifiOnly || (_wifiOnlyById[id] ?? false);
+        if (isWifiOnly && !await _isWifi()) {
+          if (_activeIds.isEmpty) {
+            await _waitUntilWifi();
+            _wake();
+          } else {
+            await Future<void>.delayed(const Duration(seconds: 3));
           }
+          continue;
         }
-        // Claim the row before launching it: with several workers another one
-        // must never pick up the same queued item twice.
         final claimed = next.copyWith(status: 'running');
         await _db.updateDownload(claimed);
         index++;
@@ -465,7 +509,6 @@ class DownloadService {
       _running = false;
       await DownloadNotificationManager.instance.stop();
       _changes.add(null);
-      // If something was queued while the pump was shutting down, pick it up.
       final leftover = await _db.nextQueued();
       if (leftover != null) unawaited(_pump());
     }

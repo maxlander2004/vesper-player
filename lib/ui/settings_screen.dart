@@ -55,9 +55,11 @@ class _ConcurrencySettingState extends State<_ConcurrencySetting> {
                   max: 8,
                   divisions: 7,
                   label: '$count',
-                  onChanged: (v) => setState(() => _dragValue = v),
-                  onChangeEnd: (v) async {
-                    await state.setDownloadConcurrency(v.round());
+                  onChanged: (v) {
+                    setState(() => _dragValue = v);
+                    state.setDownloadConcurrency(v.round());
+                  },
+                  onChangeEnd: (v) {
                     if (mounted) setState(() => _dragValue = null);
                   },
                 ),
@@ -364,12 +366,6 @@ class SettingsScreen extends StatelessWidget {
           const Divider(),
           const SectionHeader('Search'),
           SwitchListTile(
-            title: const Text('Advanced search'),
-            subtitle: const Text('One section per plugin; otherwise a single merged grid.'),
-            value: state.advancedSearch,
-            onChanged: (v) => state.setSetting('search.advanced', v ? '1' : '0'),
-          ),
-          SwitchListTile(
             title: const Text('Search suggestions'),
             subtitle: const Text('TMDB suggestions while typing.'),
             value: state.searchSuggestions,
@@ -445,6 +441,92 @@ class SettingsScreen extends StatelessWidget {
               state.tmdbApiKey,
               (value) => state.setSetting('tmdbApiKey', value),
             ),
+          ),
+          const Divider(),
+          const SectionHeader('Player'),
+          SwitchListTile(
+            title: const Text('Auto-rotate'),
+            subtitle: const Text('Allow rotation to landscape while playing.'),
+            value: state.playerAutoRotate,
+            onChanged: (v) => state.setSetting('player.autoRotate', v ? '1' : '0'),
+          ),
+          SwitchListTile(
+            title: const Text('Autoplay next episode'),
+            subtitle: const Text('Play the next episode automatically when one ends.'),
+            value: state.playerAutoplayNext,
+            onChanged: (v) => state.setSetting('player.autoplayNext', v ? '1' : '0'),
+          ),
+          ListTile(
+            title: const Text('Skip-forward seconds'),
+            subtitle: Text('Current: ${state.playerSkipIntroSeconds}s'),
+            trailing: const Icon(Icons.tune),
+            onTap: () async {
+              final picked = await showDialog<int>(
+                context: context,
+                builder: (context) => SimpleDialog(
+                  title: const Text('Skip-forward seconds'),
+                  children: [for (final v in [0, 10, 30, 60, 85])
+                    SimpleDialogOption(
+                      onPressed: () => Navigator.of(context).pop(v),
+                      child: Text(v == state.playerSkipIntroSeconds ? '$v  (current)' : '$v'),
+                    ),
+                  ],
+                ),
+              );
+              if (picked != null) {
+                await state.setSetting('player.skipIntroSeconds', '$picked');
+              }
+            },
+          ),
+          ListTile(
+            title: const Text('Hold-for-speed value'),
+            subtitle: Text('Speed while holding: ${state.playerHoldSpeed}x'),
+            trailing: const Icon(Icons.tune),
+            onTap: () async {
+              final picked = await showDialog<double>(
+                context: context,
+                builder: (context) => SimpleDialog(
+                  title: const Text('Hold-for-speed value'),
+                  children: [for (final v in [1.5, 2.0, 2.5, 3.0])
+                    SimpleDialogOption(
+                      onPressed: () => Navigator.of(context).pop(v),
+                      child: Text(v == state.playerHoldSpeed ? '$v  (current)' : '$v'),
+                    ),
+                  ],
+                ),
+              );
+              if (picked != null) {
+                await state.setSetting('player.holdSpeed', '$picked');
+              }
+            },
+          ),
+          ListTile(
+            title: const Text('Preferred audio language'),
+            subtitle: Text(state.preferredAudioLang.isEmpty ? 'Auto' : state.preferredAudioLang),
+            trailing: const Icon(Icons.edit_outlined),
+            onTap: () => _edit(
+              context,
+              'Preferred audio language',
+              state.preferredAudioLang,
+              (value) => state.setSetting('player.audioLang', value),
+            ),
+          ),
+          ListTile(
+            title: const Text('Preferred subtitle language'),
+            subtitle: Text(state.preferredSubtitleLang.isEmpty ? 'Off' : state.preferredSubtitleLang),
+            trailing: const Icon(Icons.edit_outlined),
+            onTap: () => _edit(
+              context,
+              'Preferred subtitle language',
+              state.preferredSubtitleLang,
+              (value) => state.setSetting('player.subtitleLang', value),
+            ),
+          ),
+          SwitchListTile(
+            title: const Text('Subtitle background'),
+            subtitle: const Text('Show a dark background behind subtitles.'),
+            value: state.playerSubtitleBg,
+            onChanged: (v) => state.setSetting('player.subtitleBg', v ? '1' : '0'),
           ),
           const Divider(),
           const SectionHeader('Downloads'),

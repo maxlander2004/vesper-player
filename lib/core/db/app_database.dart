@@ -821,6 +821,12 @@ class AppDatabase {
     return result;
   }
 
+  /// All progress rows (continue-watching, completed and hidden) for backup.
+  Future<List<ContinueWatchingEntry>> allProgress() async {
+    final rows = await (await db).query('progress', orderBy: 'updated_at DESC');
+    return rows.map(ContinueWatchingEntry.fromRow).toList();
+  }
+
   Future<void> hideFromContinueWatching(String key) async {
     await (await db).update(
       'progress',

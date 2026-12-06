@@ -54,6 +54,7 @@ class SynthetiqControls extends StatefulWidget {
     required this.onSkipIntro,
     required this.autoplayNext,
     required this.onAutoplayChanged,
+    this.holdSpeed = 2.0,
   });
 
   final VideoState videoState;
@@ -79,6 +80,7 @@ class SynthetiqControls extends StatefulWidget {
   final VoidCallback onSkipIntro;
   final bool autoplayNext;
   final ValueChanged<bool> onAutoplayChanged;
+  final double holdSpeed;
 
   @override
   State<SynthetiqControls> createState() => _SynthetiqControlsState();
@@ -220,7 +222,7 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
     _holdTimer = Timer(PlayerGestureConfig.holdToSpeedDelay, () {
       if (!mounted) return;
       _prevSpeed = _speed;
-      _holdBase = 2.0;
+      _holdBase = widget.holdSpeed;
       _holding = true;
       _speed = _holdBase;
       widget.player.setRate(_speed);

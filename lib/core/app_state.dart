@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'catalogue/catalogue_client.dart';
 import 'feature_flags.dart';
@@ -43,6 +44,14 @@ class AppState extends ChangeNotifier {
   static const String _kDownloadDir = 'downloadDir';
   static const String _kDownloadConcurrency = 'downloadConcurrency';
   static const String _kDownloadDirChosen = 'downloadDirChosen';
+  static const String _kPlayerAutoRotate = 'player.autoRotate';
+  static const String _kPlayerAutoplayNext = 'player.autoplayNext';
+  static const String _kPlayerSkipIntro = 'player.skipIntroSeconds';
+  static const String _kPlayerHoldSpeed = 'player.holdSpeed';
+  static const String _kPlayerAudioLang = 'player.audioLang';
+  static const String _kPlayerSubtitleLang = 'player.subtitleLang';
+  static const String _kPlayerSubtitleSize = 'player.subtitleSize';
+  static const String _kPlayerSubtitleBg = 'player.subtitleBg';
 
   final AppDatabase db = AppDatabase.instance;
   final CatalogueClient catalogue;
@@ -145,6 +154,8 @@ class AppState extends ChangeNotifier {
   Future<void> init({String? version}) async {
     if (version != null) appVersion = version;
     settings = await db.allSettings();
+    await _migrateLegacyPlayerSettings();
+    settings = await db.allSettings();
     downloads.maxConcurrentDownloads = downloadConcurrency;
     installed = await db.installedModules();
     library = await db.savedItems();
@@ -163,6 +174,33 @@ class AppState extends ChangeNotifier {
     });
     notifyListeners();
     await refreshCatalogue();
+  }
+
+  Future<void> _migrateLegacyPlayerSettings() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final map = <String, String>{};
+      if (settings[_kPlayerAutoRotate] == null) {
+        final v = prefs.getBool('player_auto_rotate');
+        if (v != null) map[_kPlayerAutoRotate] = v ? '1' : '0';
+      }
+      if (settings[_kPlayerAutoplayNext] == null) {
+        final v = prefs.getBool('player_autoplay_next');
+        if (v != null) map[_kPlayerAutoplayNext] = v ? '1' : '0';
+      }
+      if (settings[_kPlayerSkipIntro] == null) {
+        final v = prefs.getInt('player_skip_intro_seconds');
+        if (v != null) map[_kPlayerSkipIntro] = '$v';
+      }
+      // active plugin
+      final activePlugin = prefs.getString('_kActivePlugin');
+      if (activePlugin != null && settings['activePlugin'] == null) {
+        map['activePlugin'] = activePlugin;
+      }
+      for (final e in map.entries) {
+        await db.setSetting(e.key, e.value);
+      }
+    } catch (_) {}
   }
 
   Future<void> refreshCatalogue() async {
@@ -643,6 +681,14 @@ class AppState extends ChangeNotifier {
   bool get askSourceBeforePlay => settings['player.askSource'] == '1';
   String get preferredAudioLang => settings['player.audioLang'] ?? '';
   String get preferredSubtitleLang => settings['player.subtitleLang'] ?? '';
+  bool get playerAutoRotate => settings[_kPlayerAutoRotate] != '0';
+  bool get playerAutoplayNext => settings[_kPlayerAutoplayNext] != '0';
+  int get playerSkipIntroSeconds =>
+      int.tryParse(settings[_kPlayerSkipIntro] ?? '') ?? 0;
+  double get playerHoldSpeed =>
+      double.tryParse(settings[_kPlayerHoldSpeed] ?? '') ?? 2.0;
+  String get playerSubtitleSize => settings[_kPlayerSubtitleSize] ?? 'medium';
+  bool get playerSubtitleBg => settings[_kPlayerSubtitleBg] != '0';
 
   /// Update download progress UI.
   bool get updateProgressUI =>
@@ -686,13 +732,48 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Writes a best-effort JSON backup of settings, library, progress and
-  /// downloads to the app documents directory and returns its path.
+  /// Resolves the folder every local export (backup, crash log, diagnostics)
+  /// writes to: `<chosen download folder>/Vesper Backups/`. Never silently
+  /// falls back to private storage.
+  Future<Directory> exportDir() async {
+    final base = downloadDir.trim().isEmpty
+        ? (await getApplicationDocumentsDirectory()).path
+        : downloadDir.trim();
+    final dir = Directory(p.join(base, 'Vesper Backups'));
+    if (!await dir.exists()) await dir.create(recursive: true);
+    // Verify writability.
+    final probe = File(p.join(dir.path, '.write-test'));
+    await probe.writeAsString('ok');
+    await probe.delete();
+    return dir;
+  }
+
+  /// Writes a JSON backup (schema v2) to the chosen download folder and
+  /// returns its path. Atomic write + re-read validation.
   Future<String> exportBackup() async {
+    final dir = await exportDir();
+    final now = DateTime.now();
+    final stamp = '${now.year.toString().padLeft(4, '0')}-'
+        '${now.month.toString().padLeft(2, '0')}-'
+        '${now.day.toString().padLeft(2, '0')}_'
+        '${now.hour.toString().padLeft(2, '0')}'
+        '${now.minute.toString().padLeft(2, '0')}';
     final data = <String, dynamic>{
-      'version': 1,
-      'exportedAt': DateTime.now().toIso8601String(),
+      'version': 2,
+      'exportedAt': now.toIso8601String(),
+      'appVersion': appVersion,
+      'includeApiKeys': false,
       'settings': settings,
+      'plugins': installed
+          .map((m) => {
+                'moduleId': m.moduleId,
+                'name': m.name,
+                'version': m.version,
+                'enabled': m.enabled,
+                'pinned': m.pinned,
+                'installPath': m.installPath,
+              })
+          .toList(),
       'library': library
           .map((e) => {
                 'key': e.key,
@@ -700,9 +781,10 @@ class AppState extends ChangeNotifier {
                 'title': e.title,
                 'poster': e.poster,
                 'payload': e.payload,
+                'createdAt': e.addedAt.toIso8601String(),
               })
           .toList(),
-      'continueWatching': (await db.continueWatching(limit: 1000))
+      'progress': (await db.allProgress())
           .map((e) => {
                 'key': e.key,
                 'moduleId': e.moduleId,
@@ -721,21 +803,67 @@ class AppState extends ChangeNotifier {
                 'subtitleLang': e.subtitleLang,
                 'positionMs': e.positionMs,
                 'durationMs': e.durationMs,
+                'hidden': e.hidden,
+                'completed': e.completed,
+                'updatedAt': e.updatedAt.toIso8601String(),
+              })
+          .toList(),
+      'downloads': downloadList
+          .map((e) => {
+                'key': e.key,
+                'moduleId': e.moduleId,
+                'title': e.title,
+                'quality': e.quality,
+                'status': e.status,
+                'bytesDone': e.bytesDone,
+                'bytesTotal': e.bytesTotal,
+                'localPath': e.localPath,
+                'poster': e.poster,
+                'payload': e.payload,
+              })
+          .toList(),
+      'searchHistory': (await db.searchHistoryEntries())
+          .map((e) => {
+                'query': e.query,
+                'normalized': e.normalized,
+                'searchedAt': e.searchedAt.toIso8601String(),
+                'useCount': e.useCount,
               })
           .toList(),
     };
-    Directory dir;
-    try {
-      dir = await getDownloadsDirectory() ?? await getApplicationDocumentsDirectory();
-    } catch (_) {
-      dir = await getApplicationDocumentsDirectory();
+    final json = const JsonEncoder.withIndent('  ').convert(data);
+    final tmp = File(p.join(dir.path, 'vesper_backup_$stamp.json.tmp'));
+    await tmp.writeAsString(json);
+    final finalFile = File(p.join(dir.path, 'vesper_backup_$stamp.json'));
+    if (await finalFile.exists()) await finalFile.delete();
+    await tmp.rename(finalFile.path);
+    // validate
+    final check = jsonDecode(await finalFile.readAsString());
+    if (check is! Map || check['version'] != 2) {
+      throw const FormatException('Backup validation failed.');
     }
-    final file = File('${dir.path}/vesper_backup.json');
-    await file.writeAsString(const JsonEncoder.withIndent('  ').convert(data));
-    await db.setSetting('lastBackupAt', DateTime.now().toIso8601String());
+    // latest copy
+    final latest = File(p.join(dir.path, 'vesper_backup_latest.json'));
+    if (await latest.exists()) await latest.delete();
+    await finalFile.copy(latest.path);
+    // keep newest 10
+    final backups = dir
+        .listSync()
+        .whereType<File>()
+        .where((f) => p.basename(f.path).startsWith('vesper_backup_') &&
+            f.path.endsWith('.json') &&
+            !f.path.endsWith('latest.json'))
+        .toList()
+      ..sort((a, b) => b.statSync().modified.compareTo(a.statSync().modified));
+    for (var i = 10; i < backups.length; i++) {
+      try {
+        await backups[i].delete();
+      } catch (_) {}
+    }
+    await db.setSetting('lastBackupAt', now.toIso8601String());
     settings = await db.allSettings();
     notifyListeners();
-    return file.path;
+    return finalFile.path;
   }
 
   /// Restores settings, library and progress from a backup file produced by
@@ -749,18 +877,29 @@ class AppState extends ChangeNotifier {
     if (decoded is! Map<String, dynamic>) {
       throw const FormatException('Backup file is not a JSON object.');
     }
-    if (decoded['version'] != 1) {
-      throw FormatException(
-        'Unsupported backup version: ${decoded['version']}',
-      );
+    final version = decoded['version'];
+    if (version != 1 && version != 2) {
+      throw FormatException('Unsupported backup version: $version');
     }
+    // machine-specific: don't overwrite downloadDir with unusable path.
     final s = decoded['settings'];
     if (s is Map) {
       for (final entry in s.entries) {
-        await db.setSetting(entry.key.toString(), entry.value.toString());
+        final key = entry.key.toString();
+        if (key == 'downloadDir') {
+          final v = entry.value.toString();
+          if (v.isNotEmpty) {
+            final d = Directory(v);
+            if (!await d.exists()) continue;
+          }
+        }
+        if (key == 'lastBackupAt') continue;
+        await db.setSetting(key, entry.value.toString());
       }
     }
-    final lib = decoded['library'];
+    // apply download concurrency to live service
+    downloads.maxConcurrentDownloads = downloadConcurrency;
+    final lib = version == 1 ? decoded['library'] : decoded['library'];
     if (lib is List) {
       for (final row in lib.whereType<Map>()) {
         await db.saveItem(
@@ -772,9 +911,9 @@ class AppState extends ChangeNotifier {
         );
       }
     }
-    final cw = decoded['continueWatching'];
-    if (cw is List) {
-      for (final row in cw.whereType<Map>()) {
+    final progressRows = version == 2 ? decoded['progress'] : decoded['continueWatching'];
+    if (progressRows is List) {
+      for (final row in progressRows.whereType<Map>()) {
         await db.saveProgress(
           (row['key'] ?? '').toString(),
           (row['positionMs'] as num?)?.toInt() ?? 0,
@@ -793,12 +932,51 @@ class AppState extends ChangeNotifier {
           thumbUrl: row['thumbUrl']?.toString(),
           audioLang: row['audioLang']?.toString(),
           subtitleLang: row['subtitleLang']?.toString(),
+          completed: row['completed'] == true,
+        );
+        if (row['hidden'] == true) {
+          await db.hideFromContinueWatching((row['key'] ?? '').toString());
+        }
+      }
+    }
+    final dl = decoded['downloads'];
+    if (dl is List) {
+      for (final row in dl.whereType<Map>()) {
+        // metadata only; re-link if file exists
+        final lp = row['localPath']?.toString();
+        final status = (lp != null && lp.isNotEmpty && File(lp).existsSync())
+            ? 'done'
+            : (row['status']?.toString() ?? 'queued');
+        await db.enqueueDownload(DownloadEntry(
+          key: (row['key'] ?? '').toString(),
+          moduleId: (row['moduleId'] ?? '').toString(),
+          title: (row['title'] ?? '').toString(),
+          url: '',
+          kind: 'file',
+          createdAt: DateTime.now(),
+          quality: row['quality']?.toString() ?? 'auto',
+          bytesDone: (row['bytesDone'] as num?)?.toInt() ?? 0,
+          bytesTotal: (row['bytesTotal'] as num?)?.toInt() ?? 0,
+          localPath: lp,
+          poster: row['poster']?.toString(),
+          payload: (row['payload'] ?? '{}').toString(),
+          status: status,
+        ));
+      }
+    }
+    final sh = decoded['searchHistory'];
+    if (sh is List) {
+      for (final row in sh.whereType<Map>()) {
+        await db.addSearchHistory(
+          (row['query'] ?? '').toString(),
+          cacheKey: null,
         );
       }
     }
     settings = await db.allSettings();
     library = await db.savedItems();
     continueWatchingList = await db.continueWatching();
+    downloadList = await db.downloads();
     notifyListeners();
   }
 
