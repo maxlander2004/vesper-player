@@ -52,7 +52,13 @@ String sizeLine(DownloadEntry entry) {
   final done = entry.bytesDone;
   final total = entry.bytesTotal;
   if (entry.status == 'done' && done > 0) return formatBytes(done);
-  if (total <= 0) return formatBytes(done);
+  if (total <= 0) {
+    return '${formatBytes(done)} · estimating size…';
+  }
+  // Never show a total equal to the bytes downloaded while running.
+  if (total == done && entry.status != 'done') {
+    return '${formatBytes(done)} · estimating size…';
+  }
   if (done <= 0) return '${entry.totalIsEstimate ? '~' : ''}${formatBytes(total)}';
   return '${formatBytes(done)} / '
       '${entry.totalIsEstimate ? '~' : ''}${formatBytes(total)}';
@@ -237,10 +243,13 @@ List<DownloadGroup> groupDownloads(List<DownloadEntry> entries) {
   }
   final result = order.map((id) => groups[id]!).toList();
   for (final group in result) {
-    // Episodes read oldest-first inside a show section.
-    group.entries.sort(
-      (a, b) => a.createdAt.compareTo(b.createdAt),
-    );
+    // Episodes sorted by episode number (1, 2, 3), then creation order.
+    group.entries.sort((a, b) {
+      final an = _episodeNumber(a);
+      final bn = _episodeNumber(b);
+      if (an != 0 && bn != 0 && an != bn) return an.compareTo(bn);
+      return a.createdAt.compareTo(b.createdAt);
+    });
   }
   result.sort((a, b) {
     if (a.hasRunning != b.hasRunning) return a.hasRunning ? -1 : 1;
@@ -309,6 +318,15 @@ List<DownloadEntry> filterDownloads(List<DownloadEntry> entries, String filter) 
 /// Bytes the queue currently occupies: finished files plus what in-progress
 /// rows have already written. [fileLengths] overrides tracked byte counts with
 /// real file sizes when the caller has them.
+int _episodeNumber(DownloadEntry e) {
+  final m = RegExp(r'E(?:p|pisode)?\.?\s*(\d{1,4})', caseSensitive: false)
+      .firstMatch(e.title);
+  if (m != null) return int.tryParse(m.group(1)!) ?? 0;
+  final m2 = RegExp(r'Episode\s*(\d{1,4})', caseSensitive: false).firstMatch(e.title);
+  if (m2 != null) return int.tryParse(m2.group(1)!) ?? 0;
+  return 0;
+}
+
 int usedBytes(List<DownloadEntry> entries, {Map<String, int>? fileLengths}) {
   var total = 0;
   for (final entry in entries) {

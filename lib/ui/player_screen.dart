@@ -14,6 +14,7 @@ import '../core/app_state.dart';
 import '../core/db/app_database.dart';
 import '../core/feature_flags.dart';
 import '../core/models.dart';
+import '../core/downloads/subtitle_helpers.dart';
 import '../core/downloads/size_probe.dart';
 import 'downloads_screen.dart';
 import 'player_controls.dart';
@@ -381,16 +382,33 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       _subtitleTracks
         ..clear()
         ..addAll(_source.subtitles.map((u) {
-          final name = Uri.tryParse(u)?.pathSegments.isNotEmpty == true
+          final base = Uri.tryParse(u)?.pathSegments.isNotEmpty == true
               ? Uri.parse(u).pathSegments.last
               : u;
-          return SubtitleTrack.uri(u, title: name);
+          final lang = guessSubtitleLanguage(base);
+          final title = lang == 'und' ? base : subtitleLanguageName(lang);
+          return SubtitleTrack.uri(u, title: title);
         }));
       _audioTracks
         ..clear()
         ..addAll(_player.state.tracks.audio.where((t) => t.id != 'auto' && t.id != 'no'));
       // Apply readable subtitle defaults.
       _applySubtitleDefaults();
+      // Auto-select preferred subtitle for local files.
+      if (_subtitleTracks.isNotEmpty) {
+        int idx = 0;
+        // prefer English
+        for (var i = 0; i < _subtitleTracks.length; i++) {
+          final t = (_subtitleTracks[i].title ?? '').toLowerCase();
+          if (t.contains('english') || t == 'en') {
+            idx = i;
+            break;
+          }
+        }
+        try {
+          _player.setSubtitleTrack(_subtitleTracks[idx]);
+        } catch (_) {}
+      }
     } on Object catch (error) {
       if (!mounted) return;
       setState(() {

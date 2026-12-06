@@ -29,5 +29,7 @@ const bool kUpdateIndicator = true;
 const bool kSafeResume = true;
 const bool kDetailsV2 = true;
 const bool kPlayerTrackSheet = true;
+const bool kSizeEstimateV2 = true;
+const bool kAutoSubtitles = true;
 const bool kContinueWatchingRow = true;
 const bool kNewPlayerScreen = true;

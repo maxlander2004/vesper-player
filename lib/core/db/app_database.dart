@@ -231,6 +231,7 @@ class DownloadEntry {
     this.payload = '{}',
     this.resumeSegment = 0,
     this.resumeOffset = 0,
+    this.subtitlesJson,
   });
 
   final int? id;
@@ -262,6 +263,7 @@ class DownloadEntry {
   final String payload;
   final int resumeSegment;
   final int resumeOffset;
+  final String? subtitlesJson;
 
   double get progress =>
       bytesTotal <= 0 ? 0 : (bytesDone / bytesTotal).clamp(0.0, 1.0);
@@ -288,6 +290,7 @@ class DownloadEntry {
     String? thumbnail,
     int? resumeSegment,
     int? resumeOffset,
+    String? subtitlesJson,
   }) =>
       DownloadEntry(
         id: id ?? this.id,
@@ -315,6 +318,7 @@ class DownloadEntry {
         thumbnail: thumbnail ?? this.thumbnail,
         resumeSegment: resumeSegment ?? this.resumeSegment,
         resumeOffset: resumeOffset ?? this.resumeOffset,
+        subtitlesJson: subtitlesJson ?? this.subtitlesJson,
       );
 
   Map<String, Object?> toRow() => {
@@ -343,6 +347,7 @@ class DownloadEntry {
         'payload': payload,
         'resume_segment': resumeSegment,
         'resume_offset': resumeOffset,
+        'subtitles_json': subtitlesJson,
       };
 
   factory DownloadEntry.fromRow(Map<String, Object?> row) {
@@ -380,6 +385,7 @@ class DownloadEntry {
       payload: (row['payload'] as String?) ?? '{}',
       resumeSegment: (row['resume_segment'] as int?) ?? 0,
       resumeOffset: (row['resume_offset'] as int?) ?? 0,
+      subtitlesJson: row['subtitles_json'] as String?,
     );
   }
 }
@@ -399,7 +405,7 @@ class AppDatabase {
     final path = await getDatabasesPath();
     final opened = await openDatabase(
       p.join(path, 'synthetiq.db'),
-      version: 8,
+      version: 9,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -481,7 +487,8 @@ class AppDatabase {
         thumbnail TEXT,
         payload TEXT,
         resume_segment INTEGER DEFAULT 0,
-        resume_offset INTEGER DEFAULT 0
+        resume_offset INTEGER DEFAULT 0,
+        subtitles_json TEXT
       )
     ''');
     await d.execute('''
@@ -500,6 +507,13 @@ class AppDatabase {
   }
 
   Future<void> _onUpgrade(Database d, int oldVersion, int newVersion) async {
+    if (oldVersion < 9) {
+      try {
+        await d.execute('ALTER TABLE downloads ADD COLUMN subtitles_json TEXT');
+      } on Object {
+        // Column may already exist; ignore.
+      }
+    }
     if (oldVersion < 8) {
       for (final col in [
         'ALTER TABLE downloads ADD COLUMN resume_segment INTEGER DEFAULT 0',

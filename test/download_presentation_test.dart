@@ -44,8 +44,8 @@ void main() {
     });
 
     test('never prints a zero total', () {
-      expect(sizeLine(entry(done: 5 * 1024 * 1024, total: 0)), '5.0 MB');
-      expect(sizeLine(entry(done: 0, total: 0)), '0 B');
+      expect(sizeLine(entry(done: 5 * 1024 * 1024, total: 0)), '5.0 MB · estimating size…');
+      expect(sizeLine(entry(done: 0, total: 0)), '0 B · estimating size…');
     });
 
     test('a finished row shows only its size', () {

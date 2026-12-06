@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:path/path.dart' as p;
+import '../core/downloads/subtitle_helpers.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -484,6 +486,28 @@ class _DownloadsV2State extends State<_DownloadsV2> {
   void _openPlayer(DownloadEntry entry) {
     final path = entry.localPath;
     if (path == null || path.isEmpty) return;
+    // Scan the download folder for subtitle sidecars sharing the video stem.
+    final sidecars = <String>[];
+    try {
+      final file = File(path);
+      final dir = file.parent;
+      final stem = p.basenameWithoutExtension(file.path);
+      if (dir.existsSync()) {
+        for (final e in dir.listSync()) {
+          if (e is! File) continue;
+          final name = p.basename(e.path);
+          if (!name.startsWith(stem)) continue;
+          final lower = name.toLowerCase();
+          if (!(lower.endsWith('.srt') ||
+              lower.endsWith('.vtt') ||
+              lower.endsWith('.ass') ||
+              lower.endsWith('.ssa'))) {
+            continue;
+          }
+          sidecars.add(e.path);
+        }
+      }
+    } catch (_) {}
     InstalledModule? module;
     for (final m in _state.installed) {
       if (m.moduleId == entry.moduleId) {
@@ -506,6 +530,7 @@ class _DownloadsV2State extends State<_DownloadsV2> {
             url: path,
             type: 'mp4',
             quality: entry.quality,
+            subtitles: sidecars,
           ),
         ),
       ),
@@ -2193,6 +2218,36 @@ class _DownloadCard extends StatelessWidget {
                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 8),
+              Builder(builder: (context) {
+                final subs = <String>[];
+                try {
+                  final path = entry.localPath;
+                  if (path != null && path.isNotEmpty) {
+                    final file = File(path);
+                    final dir = file.parent;
+                    final stem = p.basenameWithoutExtension(file.path);
+                    if (dir.existsSync()) {
+                      for (final e in dir.listSync()) {
+                        if (e is! File) continue;
+                        final name = p.basename(e.path);
+                        if (!name.startsWith(stem)) continue;
+                        final lower = name.toLowerCase();
+                        if (!(lower.endsWith('.srt') || lower.endsWith('.vtt') ||
+                            lower.endsWith('.ass') || lower.endsWith('.ssa'))) {
+                          continue;
+                        }
+                        final lang = guessSubtitleLanguage(name);
+                        subs.add(subtitleLanguageName(lang));
+                      }
+                    }
+                  }
+                } catch (_) {}
+                final label = subs.isEmpty
+                    ? 'Subtitles: none found'
+                    : 'Subtitles: ${subs.join(', ')}';
+                return Text(label, style: const TextStyle(fontSize: 12));
+              }),
+              const SizedBox(height: 8),
               SelectableText(
                 entry.debugLog ?? 'No debug log available.',
                 style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
@@ -2271,7 +2326,10 @@ class _Subtitle extends StatelessWidget {
         final total = entry.bytesTotal;
         final done = entry.bytesDone;
         final percent = total > 0
-            ? (done / total * 100).clamp(0.0, 100.0).toStringAsFixed(1)
+            ? (entry.status == 'done'
+                ? (done / total * 100).clamp(0.0, 100.0)
+                : (done / total * 100).clamp(0.0, 99.0))
+                .toStringAsFixed(1)
             : '0.0';
         final speed = entry.speedBps;
         int etaSeconds = 0;

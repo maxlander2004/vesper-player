@@ -15,6 +15,7 @@ import '../db/app_database.dart';
 import '../models.dart';
 import 'download_notifications.dart';
 import 'size_probe.dart';
+import 'subtitle_helpers.dart';
 
 class DownloadException implements Exception {
   DownloadException(this.message);
@@ -209,6 +210,7 @@ class DownloadService {
       directory: request.directory,
       poster: request.poster,
       payload: request.payload,
+      subtitlesJson: normalizeSubtitlesJson(source.subtitles),
     ));
     if (id > 0) {
       _wifiOnlyById[id] = request.wifiOnly;
@@ -562,12 +564,24 @@ class DownloadService {
           newTotal = current.bytesTotal;
           newEstimate = current.totalIsEstimate;
         }
-        // Never grow the displayed total after it has been established: an
-        // estimate that keeps climbing makes the progress bar appear to never
-        // finish. Keep the first known total stable until completion.
-        if (current.bytesTotal > 0 && newTotal > current.bytesTotal) {
-          newTotal = current.bytesTotal;
-          newEstimate = current.totalIsEstimate;
+        // Never display a total derived from bytes downloaded so far.
+        if (newTotal > 0 && newTotal < done) {
+          newTotal = done > 0 ? done : newTotal;
+          // If the only total we have is the bytes done, drop it (unknown).
+          if (newTotal == done && bytesTotal <= 0 && current.bytesTotal <= 0) {
+            newTotal = 0;
+            newEstimate = true;
+          }
+        }
+        // Ensure total is never less than bytes done when a real estimate exists.
+        if (newTotal > 0 && newTotal < done) newTotal = done;
+        // Displayed total updates only when it changes by more than 5% (flicker guard).
+        if (newTotal > 0 && current.bytesTotal > 0) {
+          final diff = (newTotal - current.bytesTotal).abs() / current.bytesTotal;
+          if (diff < 0.05) {
+            newTotal = current.bytesTotal;
+            newEstimate = current.totalIsEstimate;
+          }
         }
         var debug = current.debugLog;
         current = current.copyWith(
@@ -588,6 +602,10 @@ class DownloadService {
         ));
       }
 
+      // Download subtitles silently at the start of the job.
+      try {
+        await _downloadSubtitles(entry, jobDir, token);
+      } catch (_) {}
       // Retry with backoff so a transient failure does not kill the item.
       // Paused or canceled downloads are not retried.
       var attempt = 0;
@@ -755,6 +773,47 @@ class DownloadService {
       } catch (_) {
         finalFile = doneFile;
       }
+      // Rename downloaded subtitle sidecars to the final video stem.
+      try {
+        final jobHash = sha256.convert(utf8.encode(entry.key)).toString().substring(0, 16);
+        final finalStem = p.basenameWithoutExtension(finalFile.path);
+        final dir = finalFile.parent;
+        final tempSubs = dir
+            .listSync()
+            .whereType<File>()
+            .where((f) => p.basename(f.path).startsWith('$jobHash.'))
+            .toList();
+        // Group by language.
+        final byLang = <String, List<File>>{};
+        for (final f in tempSubs) {
+          final rest = p.basename(f.path).substring(jobHash.length + 1);
+          final dot = rest.lastIndexOf('.');
+          final lang = dot > 0 ? rest.substring(0, dot) : 'und';
+          byLang.putIfAbsent(lang, () => []).add(f);
+        }
+        for (final langEntry in byLang.entries) {
+          final lang = langEntry.key;
+          final files = langEntry.value;
+          for (var i = 0; i < files.length; i++) {
+            final f = files[i];
+            final ext = p.extension(f.path).replaceFirst('.', '');
+            final finalExt = ext.isEmpty ? 'srt' : ext;
+            String baseName;
+            if (lang == 'und') {
+              baseName = (i == 0) ? finalStem : '$finalStem.${i + 1}';
+            } else {
+              baseName = (i == 0)
+                  ? '$finalStem.$lang'
+                  : '$finalStem.$lang.${i + 1}';
+            }
+            final outFile = File(p.join(dir.path, '$baseName.$finalExt'));
+            try {
+              if (await outFile.exists()) await outFile.delete();
+              await f.rename(outFile.path);
+            } catch (_) {}
+          }
+        }
+      } catch (_) {}
       current = current.copyWith(
         status: 'done',
         localPath: finalFile.path,
@@ -782,6 +841,98 @@ class DownloadService {
       _changes.add(null);
     }
   }
+
+  Future<void> _downloadSubtitles(
+    DownloadEntry entry,
+    Directory jobDir,
+    CancelToken token,
+  ) async {
+    try {
+      final setting = await _db.setting('downloadSubtitles');
+      if (setting == 'false') return;
+    } catch (_) {}
+    final tracks = parseSubtitlesJson(entry.subtitlesJson);
+    if (tracks.isEmpty) return;
+    final jobHash = sha256
+        .convert(utf8.encode(entry.key))
+        .toString()
+        .substring(0, 16);
+    var count = 0;
+    for (final t in tracks) {
+      if (count >= 12) break;
+      final url = (t['url'] ?? '').toString();
+      if (url.trim().isEmpty) continue;
+      final lang = (t['language'] ?? 'und').toString();
+      final format = (t['format'] ?? 'srt').toString().toLowerCase();
+      final isVtt = format == 'vtt';
+      final ext = isVtt ? 'srt' : (format == 'ass' ? 'ass' : (format == 'ssa' ? 'ssa' : 'srt'));
+      final tempFile = File(p.join(jobDir.path, '$jobHash.$lang.$ext'));
+      if (await tempFile.exists()) {
+        count++;
+        continue;
+      }
+      try {
+        final bytes = await _fetchBytes(url, entry.headers, token);
+        if (bytes.length > 2 * 1024 * 1024) continue;
+        if (isVtt || utf8.decode(bytes.take(64).toList(), allowMalformed: true).trimLeft().startsWith('WEBVTT')) {
+          var content = utf8.decode(bytes, allowMalformed: true);
+          if (content.startsWith('\uFEFF')) content = content.substring(1);
+          content = webVttToSrt(content);
+          await tempFile.writeAsString(content, encoding: utf8);
+        } else {
+          // Normalize encoding: strip BOM; keep as-is otherwise.
+          var bytes2 = bytes;
+          if (bytes2.length >= 3 &&
+              bytes2[0] == 0xEF &&
+              bytes2[1] == 0xBB &&
+              bytes2[2] == 0xBF) {
+            bytes2 = bytes2.sublist(3);
+          }
+          await tempFile.writeAsBytes(bytes2);
+        }
+        count++;
+      } catch (e) {
+        try {
+          await _db.updateDownload(entry.copyWith(
+            debugLog: '${entry.debugLog ?? ''}\nSubtitle $lang failed: $e',
+          ));
+        } catch (_) {}
+        // retry once at end of job: schedule by leaving file absent; caller may retry.
+      }
+    }
+    // Retry failed subtitles once at the end.
+    for (final t in tracks) {
+      if (count >= 12) break;
+      final url = (t['url'] ?? '').toString();
+      if (url.trim().isEmpty) continue;
+      final lang = (t['language'] ?? 'und').toString();
+      final format = (t['format'] ?? 'srt').toString().toLowerCase();
+      final isVtt = format == 'vtt';
+      final ext = isVtt ? 'srt' : (format == 'ass' ? 'ass' : (format == 'ssa' ? 'ssa' : 'srt'));
+      final tempFile = File(p.join(jobDir.path, '$jobHash.$lang.$ext'));
+      if (await tempFile.exists()) continue;
+      try {
+        final bytes = await _fetchBytes(url, entry.headers, token);
+        if (bytes.length > 2 * 1024 * 1024) continue;
+        if (isVtt || utf8.decode(bytes.take(64).toList(), allowMalformed: true).trimLeft().startsWith('WEBVTT')) {
+          var content = utf8.decode(bytes, allowMalformed: true);
+          if (content.startsWith('\uFEFF')) content = content.substring(1);
+          content = webVttToSrt(content);
+          await tempFile.writeAsString(content, encoding: utf8);
+        } else {
+          await tempFile.writeAsBytes(bytes);
+        }
+        count++;
+      } catch (e) {
+        try {
+          await _db.updateDownload(entry.copyWith(
+            debugLog: '${entry.debugLog ?? ''}\nSubtitle $lang failed (retry): $e',
+          ));
+        } catch (_) {}
+      }
+    }
+}
+
 
   /// Progressive file with Range resume: a partial file continues where it
   /// stopped when the server answers 206, and restarts when it does not.
@@ -1200,6 +1351,7 @@ class DownloadService {
 
     // Writer loop: write segments in order.
     final realSizes = <int>[];
+    final segmentDurations = <double>[];
     try {
       for (var i = startSegment; i < total; i++) {
         await completers[i].future;
@@ -1216,16 +1368,28 @@ class DownloadService {
         await raf.writeFrom(bytes);
         doneBytes += bytes.length;
         realSizes.add(bytes.length);
-        // Refine estimate.
-        if (realSizes.length >= 3) {
-          final avg = realSizes.reduce((a, b) => a + b) / realSizes.length;
-          final refined = (avg * total).round();
-          if (refined > estimatedTotal || estimatedTotal == 0) {
-            estimatedTotal = refined;
+        final segDur = (i < parsed.segments.length) ? parsed.segments[i].duration : 0.0;
+        if (segDur > 0) segmentDurations.add(segDur);
+        final durationDone = segmentDurations.fold<double>(0, (a, b) => a + b);
+        // Refine estimate: duration-weighted extrapolation, only after >=3 segments
+        // and >=5% of total duration. Smooth with EMA.
+        if (segmentDurations.length >= 3 &&
+            totalDuration > 0 &&
+            durationDone / totalDuration >= 0.05) {
+          final bytesPerSec = durationDone > 0 ? doneBytes / durationDone : 0.0;
+          final raw = (bytesPerSec * totalDuration).round();
+          if (estimatedTotal > 0) {
+            // EMA smoothing.
+            estimatedTotal = (0.3 * raw + 0.7 * estimatedTotal).round();
+          } else if (bandwidth == null || bandwidth <= 0) {
+            estimatedTotal = raw;
           }
-          if (estimatedTotal < doneBytes) estimatedTotal = doneBytes;
+          if (estimatedTotal > 0 && estimatedTotal < doneBytes) {
+            estimatedTotal = doneBytes;
+          }
         }
-        if (estimatedTotal == 0) estimatedTotal = doneBytes;
+        // Never fall back to bytes downloaded as the total.
+        // (leave estimatedTotal as-is, possibly 0)
         // Persist progress + resume state.
         await _db.updateDownload(entry.copyWith(
           status: 'running',

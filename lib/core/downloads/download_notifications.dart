@@ -100,7 +100,9 @@ class DownloadNotificationManager {
     if (!_running) await start();
     final progress = totalBytes > 0
         ? '${formatBytes(doneBytes)} of ${formatBytes(totalBytes)}'
-        : formatBytes(doneBytes);
+        : (doneBytes > 0
+            ? '${formatBytes(doneBytes)} · estimating size…'
+            : 'estimating size…');
     final queue = queued > 0 ? ' · $current of $queued' : '';
     try {
       await FlutterForegroundTask.updateService(
