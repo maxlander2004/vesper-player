@@ -762,11 +762,21 @@ class DownloadService {
       final doneLen = await doneFile.length();
       // Give the finished file a proper, single-file name instead of a hash.part.
       final desiredName = _fileNameFor(entry, resultPath ?? target.path);
-      final renamedFile = File(p.join(doneFile.parent.path, desiredName));
+      // Avoid clobbering an existing file with the same name (e.g. two episodes
+      // that sanitize to the same stem): pick a clash-safe name.
+      var finalName = desiredName;
+      var clash = 1;
+      while (await File(p.join(doneFile.parent.path, finalName)).exists() &&
+          p.join(doneFile.parent.path, finalName) != doneFile.path) {
+        final ext = p.extension(desiredName);
+        final stem = p.basenameWithoutExtension(desiredName);
+        finalName = '$stem ($clash)$ext';
+        clash++;
+      }
+      final renamedFile = File(p.join(doneFile.parent.path, finalName));
       File finalFile = doneFile;
       try {
         if (doneFile.path != renamedFile.path) {
-          if (await renamedFile.exists()) await renamedFile.delete();
           await doneFile.rename(renamedFile.path);
           finalFile = renamedFile;
         }
@@ -851,60 +861,58 @@ class DownloadService {
       final setting = await _db.setting('downloadSubtitles');
       if (setting == 'false') return;
     } catch (_) {}
-    final tracks = parseSubtitlesJson(entry.subtitlesJson);
+        final tracks = parseSubtitlesJson(entry.subtitlesJson);
     if (tracks.isEmpty) return;
     final jobHash = sha256
         .convert(utf8.encode(entry.key))
         .toString()
         .substring(0, 16);
-    var count = 0;
-    for (final t in tracks) {
-      if (count >= 12) break;
+
+    Future<bool> writeTrack(Map<String, dynamic> t) async {
       final url = (t['url'] ?? '').toString();
-      if (url.trim().isEmpty) continue;
+      if (url.trim().isEmpty) return false;
       final lang = (t['language'] ?? 'und').toString();
       final format = (t['format'] ?? 'srt').toString().toLowerCase();
       final isVtt = format == 'vtt';
       final ext = isVtt ? 'srt' : (format == 'ass' ? 'ass' : (format == 'ssa' ? 'ssa' : 'srt'));
       final tempFile = File(p.join(jobDir.path, '$jobHash.$lang.$ext'));
-      if (await tempFile.exists()) {
-        count++;
-        continue;
-      }
-      try {
-        final bytes = await _fetchBytes(url, entry.headers, token);
-        if (bytes.length > 2 * 1024 * 1024) continue;
-        if (isVtt || utf8.decode(bytes.take(64).toList(), allowMalformed: true).trimLeft().startsWith('WEBVTT')) {
-          var content = utf8.decode(bytes, allowMalformed: true);
-          if (content.startsWith('\uFEFF')) content = content.substring(1);
-          content = webVttToSrt(content);
-          await tempFile.writeAsString(content, encoding: utf8);
-        } else {
-          // Normalize encoding: strip BOM; keep as-is otherwise.
-          var bytes2 = bytes;
-          if (bytes2.length >= 3 &&
-              bytes2[0] == 0xEF &&
-              bytes2[1] == 0xBB &&
-              bytes2[2] == 0xBF) {
-            bytes2 = bytes2.sublist(3);
-          }
-          await tempFile.writeAsBytes(bytes2);
+      if (await tempFile.exists()) return true;
+      final bytes = await _fetchBytes(url, entry.headers, token);
+      if (bytes.length > 2 * 1024 * 1024) return false;
+      if (isVtt || utf8.decode(bytes.take(64).toList(), allowMalformed: true).trimLeft().startsWith('WEBVTT')) {
+        var content = utf8.decode(bytes, allowMalformed: true);
+        if (content.startsWith('\uFEFF')) content = content.substring(1);
+        content = webVttToSrt(content);
+        await tempFile.writeAsString(content, encoding: utf8);
+      } else {
+        var bytes2 = bytes;
+        if (bytes2.length >= 3 &&
+            bytes2[0] == 0xEF &&
+            bytes2[1] == 0xBB &&
+            bytes2[2] == 0xBF) {
+          bytes2 = bytes2.sublist(3);
         }
-        count++;
+        await tempFile.writeAsBytes(bytes2);
+      }
+      return true;
+    }
+
+    var count = 0;
+    for (final t in tracks) {
+      if (count >= 12) break;
+      try {
+        if (await writeTrack(t)) count++;
       } catch (e) {
         try {
           await _db.updateDownload(entry.copyWith(
-            debugLog: '${entry.debugLog ?? ''}\nSubtitle $lang failed: $e',
+            debugLog: '${entry.debugLog ?? ''}\nSubtitle ${(t['language'] ?? 'und')} failed: $e',
           ));
         } catch (_) {}
-        // retry once at end of job: schedule by leaving file absent; caller may retry.
       }
     }
-    // Retry failed subtitles once at the end.
+    // Retry failed tracks once.
     for (final t in tracks) {
       if (count >= 12) break;
-      final url = (t['url'] ?? '').toString();
-      if (url.trim().isEmpty) continue;
       final lang = (t['language'] ?? 'und').toString();
       final format = (t['format'] ?? 'srt').toString().toLowerCase();
       final isVtt = format == 'vtt';
@@ -912,17 +920,7 @@ class DownloadService {
       final tempFile = File(p.join(jobDir.path, '$jobHash.$lang.$ext'));
       if (await tempFile.exists()) continue;
       try {
-        final bytes = await _fetchBytes(url, entry.headers, token);
-        if (bytes.length > 2 * 1024 * 1024) continue;
-        if (isVtt || utf8.decode(bytes.take(64).toList(), allowMalformed: true).trimLeft().startsWith('WEBVTT')) {
-          var content = utf8.decode(bytes, allowMalformed: true);
-          if (content.startsWith('\uFEFF')) content = content.substring(1);
-          content = webVttToSrt(content);
-          await tempFile.writeAsString(content, encoding: utf8);
-        } else {
-          await tempFile.writeAsBytes(bytes);
-        }
-        count++;
+        if (await writeTrack(t)) count++;
       } catch (e) {
         try {
           await _db.updateDownload(entry.copyWith(
@@ -931,7 +929,7 @@ class DownloadService {
         } catch (_) {}
       }
     }
-}
+  }
 
 
   /// Progressive file with Range resume: a partial file continues where it
@@ -1076,6 +1074,14 @@ class DownloadService {
     }
 
     final append = existing > 0 && response.statusCode == 206;
+    final is200 = response.statusCode == 200;
+    final hasRangeTotal = rangeTotal != null && rangeTotal > 0;
+    // A Content-Length on a 206 (range) response measures the chunk that was
+    // returned, not the whole file. Treating it as the total makes downloads
+    // stop early (often around 1 MB when a host caps range chunks). Only a
+    // 200 response's Content-Length or an explicit Content-Range total is a
+    // credible whole-file size.
+    final credibleTotal = is200 || hasRangeTotal;
     var length = int.tryParse(
           response.headers.value(Headers.contentLengthHeader) ?? '',
         ) ??
@@ -1085,8 +1091,9 @@ class DownloadService {
         : (length != null && length > 0
             ? (append ? existing + length : length)
             : 0);
+    if (!credibleTotal) total = 0;
     // Never fall back to "bytes downloaded so far" as the total.
-    if (total > 0 && total <= existing && rangeTotal == null) {
+    if (total > 0 && total <= existing) {
       total = 0;
     }
 
@@ -1115,8 +1122,8 @@ class DownloadService {
             ));
           }
         }
-        // Stop as soon as the known Content-Length/Range total is reached.
-        if (total > 0 && done >= total) {
+        // Stop as soon as a *credible* total is reached.
+        if (credibleTotal && total > 0 && done >= total) {
           await progress(done, total);
           break;
         }

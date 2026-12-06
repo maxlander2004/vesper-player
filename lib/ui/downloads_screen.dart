@@ -497,6 +497,12 @@ class _DownloadsV2State extends State<_DownloadsV2> {
           if (e is! File) continue;
           final name = p.basename(e.path);
           if (!name.startsWith(stem)) continue;
+          final rest = name.substring(stem.length);
+          if (rest.isNotEmpty &&
+              !rest.startsWith('.') &&
+              !rest.startsWith(' ')) {
+            continue;
+          }
           final lower = name.toLowerCase();
           if (!(lower.endsWith('.srt') ||
               lower.endsWith('.vtt') ||
