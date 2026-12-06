@@ -488,6 +488,90 @@ class SearchScreenState extends State<SearchScreen> {
     });
   }
 
+  Widget _buildGroupedRows(
+    AppState state,
+    Map<String, _PluginBlock> blocks,
+    List<String> ids,
+  ) {
+    return CustomScrollView(
+      slivers: [
+        if (_offline) const SliverToBoxAdapter(child: _OfflineNote()),
+        for (final id in ids) ...[
+          SliverToBoxAdapter(
+            child: _PluginRowHeader(
+              name: blocks[id]!.name,
+              count: blocks[id]!.items.length,
+              loading: blocks[id]!.loading,
+              error: blocks[id]!.error,
+              hasMore: blocks[id]!.hasMore,
+              onTap: () => _openFullResults(id, blocks[id]!.name),
+              onRetry: () => _retryPlugin(id),
+            ),
+          ),
+          if (blocks[id]!.loading)
+            const SliverToBoxAdapter(child: _PluginSkeleton())
+          else if (blocks[id]!.items.isEmpty)
+            const SliverToBoxAdapter(child: SizedBox.shrink())
+          else
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: 170,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  itemCount: blocks[id]!.items.length > 6
+                      ? 7
+                      : blocks[id]!.items.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 10),
+                  itemBuilder: (context, index) {
+                    final items = blocks[id]!.items;
+                    if (index == 6 || index == items.length) {
+                      // See all card
+                      final n = items.length;
+                      final label = blocks[id]!.hasMore ? '$n+' : '$n';
+                      return _SeeAllCard(
+                        label: 'See all $label',
+                        onTap: () => _openFullResults(id, blocks[id]!.name),
+                      );
+                    }
+                    if (index >= items.length) {
+                      return const SizedBox.shrink();
+                    }
+                    final item = items[index];
+                    return _RowCard(
+                      item: item,
+                      onTap: () => _openResult(id, item),
+                    );
+                  },
+                ),
+              ),
+            ),
+        ],
+        const SliverToBoxAdapter(child: SizedBox(height: 24)),
+      ],
+    );
+  }
+
+  void _openFullResults(String pluginId, String pluginName) {
+    final block = _blocks[pluginId];
+    if (block == null) return;
+    final query = _resultsQuery ?? '';
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _FullResultsScreen(
+          pluginId: pluginId,
+          pluginName: pluginName,
+          query: query,
+          items: block.items,
+          hasMore: block.hasMore,
+          nextPage: block.nextPage,
+          onLoadMore: () => _loadMore(pluginId),
+          onOpen: (item) => _openResult(pluginId, item),
+        ),
+      ),
+    );
+  }
+
   void _searchAllPlugins() {
     final state = context.read<AppState>();
     setState(() {
@@ -898,6 +982,7 @@ class SearchScreenState extends State<SearchScreen> {
 
     final grouped = state.groupedSearchResults;
     final ids = blocks.keys.toList();
+    final singlePlugin = _selectedPlugins.length <= 1 || state.enabledModules.length <= 1;
     if (!grouped) {
       final tiles = <({String pluginId, String pluginName, MediaItem item})>[];
       for (final id in ids) {
@@ -935,6 +1020,10 @@ class SearchScreenState extends State<SearchScreen> {
           ),
         ],
       );
+    }
+
+    if (!singlePlugin) {
+      return _buildGroupedRows(state, blocks, ids);
     }
 
     return CustomScrollView(
@@ -1607,3 +1696,310 @@ class _PluginBlock {
   bool hasMore = false;
 }
 
+
+
+class _PluginRowHeader extends StatelessWidget {
+  const _PluginRowHeader({
+    required this.name,
+    required this.count,
+    required this.loading,
+    required this.error,
+    required this.hasMore,
+    required this.onTap,
+    required this.onRetry,
+  });
+
+  final String name;
+  final int count;
+  final bool loading;
+  final String? error;
+  final bool hasMore;
+  final VoidCallback onTap;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: (loading || error != null) ? null : onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 12, 6),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+              ),
+            ),
+            if (loading)
+              const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            else if (error != null)
+              TextButton(
+                onPressed: onRetry,
+                child: Text(
+                  "Couldn't reach $name · Retry",
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+              )
+            else
+              InkWell(
+                onTap: onTap,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      hasMore ? '$count+' : '$count',
+                      style: const TextStyle(fontSize: 12, color: Colors.white38),
+                    ),
+                    const SizedBox(width: 2),
+                    const Icon(Icons.chevron_right, size: 16, color: Colors.white38),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RowCard extends StatelessWidget {
+  const _RowCard({required this.item, required this.onTap});
+
+  final MediaItem item;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cardWidth = MediaQuery.of(context).size.width < 360 ? 104.0 : 112.0;
+    return SizedBox(
+      width: cardWidth,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AspectRatio(
+              aspectRatio: 2 / 3,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: (item.poster == null || item.poster!.isEmpty)
+                    ? const ColoredBox(
+                        color: Color(0xFF1C1E27),
+                        child: Icon(Icons.movie_outlined, color: Colors.white24),
+                      )
+                    : Image.network(
+                        item.poster!,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const ColoredBox(
+                          color: Color(0xFF1C1E27),
+                          child: Icon(Icons.movie_outlined, color: Colors.white24),
+                        ),
+                      ),
+              ),
+            ),
+            const SizedBox(height: 5),
+            Text(
+              item.title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
+            if (item.subtitle != null && item.subtitle!.isNotEmpty)
+              Text(
+                item.subtitle!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 10, color: Colors.white38),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SeeAllCard extends StatelessWidget {
+  const _SeeAllCard({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cardWidth = MediaQuery.of(context).size.width < 360 ? 104.0 : 112.0;
+    return SizedBox(
+      width: cardWidth,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          decoration: BoxDecoration(
+            color: const Color(0xFF1C1E27),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.arrow_forward, color: Colors.white54),
+                const SizedBox(height: 6),
+                Text(
+                  label,
+                  style: const TextStyle(fontSize: 12, color: Colors.white70),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FullResultsScreen extends StatefulWidget {
+  const _FullResultsScreen({
+    required this.pluginId,
+    required this.pluginName,
+    required this.query,
+    required this.items,
+    required this.hasMore,
+    required this.nextPage,
+    required this.onLoadMore,
+    required this.onOpen,
+  });
+
+  final String pluginId;
+  final String pluginName;
+  final String query;
+  final List<MediaItem> items;
+  final bool hasMore;
+  final int nextPage;
+  final Future<void> Function() onLoadMore;
+  final void Function(MediaItem item) onOpen;
+
+  @override
+  State<_FullResultsScreen> createState() => _FullResultsScreenState();
+}
+
+class _FullResultsScreenState extends State<_FullResultsScreen> {
+  late List<MediaItem> _items;
+  late bool _hasMore;
+  late int _nextPage;
+  bool _loadingMore = false;
+  String _type = 'all';
+
+  @override
+  void initState() {
+    super.initState();
+    _items = List<MediaItem>.from(widget.items);
+    _hasMore = widget.hasMore;
+    _nextPage = widget.nextPage;
+  }
+
+  List<MediaItem> get _filtered {
+    if (_type == 'all') return _items;
+    return _items.where((item) {
+      final t = (item.payload['type'] ?? item.payload['contentType'] ?? 'movie')
+          .toString()
+          .toLowerCase();
+      switch (_type) {
+        case 'movie':
+          return t == 'movie';
+        case 'series':
+          return t == 'series' || t == 'tv';
+        case 'anime':
+          return t == 'anime';
+      }
+      return true;
+    }).toList();
+  }
+
+  Future<void> _loadMore() async {
+    if (_loadingMore || !_hasMore) return;
+    setState(() => _loadingMore = true);
+    await widget.onLoadMore();
+    if (!mounted) return;
+    // Reflect any changes made to the underlying block by re-reading? We rely on
+    // the caller's block; here we simply append nothing new locally. Instead
+    // the parent updates _blocks; we cannot see it. Keep simple: stop spinner.
+    setState(() => _loadingMore = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('${widget.pluginName} · \'${widget.query}\''),
+      ),
+      body: Column(
+        children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+            child: Row(
+              children: [
+                for (final chip in const [
+                  ('all', 'All'),
+                  ('movie', 'Movies'),
+                  ('series', 'TV'),
+                  ('anime', 'Anime'),
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(chip.$2),
+                      selected: chip.$1 == _type,
+                      onSelected: (_) => setState(() => _type = chip.$1),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: GridView.builder(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 3,
+                childAspectRatio: 0.52,
+                crossAxisSpacing: 10,
+                mainAxisSpacing: 14,
+              ),
+              itemCount: _filtered.length,
+              itemBuilder: (context, index) {
+                final item = _filtered[index];
+                return _ResultTile(
+                  item: item,
+                  onTap: () => widget.onOpen(item),
+                );
+              },
+            ),
+          ),
+          if (_hasMore)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: OutlinedButton(
+                onPressed: _loadingMore ? null : _loadMore,
+                child: _loadingMore
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Load more'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

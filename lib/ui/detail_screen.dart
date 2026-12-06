@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -234,30 +235,66 @@ class _DetailScreenState extends State<DetailScreen> {
         : '${mb.toStringAsFixed(0)} MB';
   }
 
-  Future<StreamSource?> _pickSource(List<StreamSource> sources, {int maxBytes = 0}) {
+  Future<List<StreamSource>> _expandSources(List<StreamSource> sources) async {
     final expanded = <StreamSource>[];
     for (final source in sources) {
-      expanded.add(source);
-      if (source.isHls) {
-        for (final q in const ['360', '480', '720']) {
-          if (source.quality.toLowerCase().contains(q)) continue;
-          expanded.add(
-            StreamSource(
-              url: source.url,
-              type: source.type,
-              quality: q,
-              headers: source.headers,
-              subtitles: source.subtitles,
-              streamType: source.streamType,
-              contentType: source.contentType,
-              serverName: source.serverName,
-              language: source.language,
-              requiresHeaders: source.requiresHeaders,
-            ),
-          );
+      if (!source.isHls) {
+        expanded.add(source);
+        continue;
+      }
+      // Fetch master playlist to list REAL variants.
+      try {
+        final dio = Dio();
+        final resp = await dio.get<String>(
+          source.url,
+          options: Options(
+            responseType: ResponseType.plain,
+            headers: source.headers,
+            validateStatus: (s) => s != null && s < 500,
+          ),
+        );
+        final text = resp.data ?? '';
+        if (text.contains('#EXT-X-STREAM-INF')) {
+          final variants = parseHlsVariants(text);
+          final base = resp.realUri?.toString() ?? source.url;
+          if (variants.isNotEmpty) {
+            for (final v in variants) {
+              final resolved = _resolveUrl(base, v.uri);
+              expanded.add(StreamSource(
+                url: resolved,
+                type: source.type,
+                quality: v.qualityLabel,
+                headers: source.headers,
+                subtitles: source.subtitles,
+                streamType: source.streamType,
+                contentType: source.contentType,
+                serverName: source.serverName,
+                language: source.language,
+                requiresHeaders: source.requiresHeaders,
+              ));
+            }
+            continue;
+          }
         }
+        // Single media playlist: one row.
+        expanded.add(source);
+      } catch (_) {
+        expanded.add(source);
       }
     }
+    return expanded;
+  }
+
+  String _resolveUrl(String base, String reference) {
+    if (reference.startsWith('http://') || reference.startsWith('https://')) {
+      return reference;
+    }
+    return Uri.parse(base).resolve(reference).toString();
+  }
+
+  Future<StreamSource?> _pickSource(List<StreamSource> sources, {int maxBytes = 0}) async {
+    final expanded = await _expandSources(sources);
+    if (!mounted) return null;
     return showModalBottomSheet<StreamSource>(
       context: context,
       showDragHandle: true,
@@ -270,20 +307,44 @@ class _DetailScreenState extends State<DetailScreen> {
             future: _probeSource(source),
             builder: (context, snapshot) {
               final probe = snapshot.data;
+              final loading = snapshot.connectionState != ConnectionState.done;
               final total = probe?.total ?? 0;
-              final sizeText = total <= 0
-                  ? (source.isHls ? 'HLS stream' : 'Unknown size')
-                  : '${probe!.isEstimate ? '~' : ''}${formatBytes(total)}';
+              String sizeText;
+              if (loading) {
+                sizeText = '…';
+              } else if (total <= 0) {
+                sizeText = source.isHls
+                    ? 'Size unavailable - ${probe?.source ?? 'unknown'}'
+                    : 'Unknown size';
+              } else {
+                sizeText =
+                    '${probe!.isEstimate ? '~' : ''}${formatBytes(total)}';
+              }
+              final showTryAnyway = !loading && total <= 0;
               return ListTile(
-                leading: Icon(
-                  source.isHls ? Icons.hd_outlined : Icons.movie_outlined,
-                ),
+                leading: loading
+                    ? const SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(
+                        source.isHls ? Icons.hd_outlined : Icons.movie_outlined,
+                      ),
                 title: Text(
                   '${source.quality.isEmpty ? 'auto' : source.quality}  ·  $sizeText',
                 ),
                 subtitle: Text(
-                  source.isHls ? 'HLS stream' : 'Direct file',
+                  (source.serverName != null && source.serverName!.isNotEmpty)
+                      ? source.serverName!
+                      : (source.isHls ? 'HLS stream' : 'Direct file'),
                 ),
+                trailing: showTryAnyway
+                    ? TextButton(
+                        onPressed: () => Navigator.of(context).pop(source),
+                        child: const Text('Try anyway'),
+                      )
+                    : null,
                 onTap: () => Navigator.of(context).pop(source),
               );
             },

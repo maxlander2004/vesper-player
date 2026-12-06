@@ -750,6 +750,14 @@ class DownloadService {
             attempt = 0;
             continue;
           }
+          // A 403/401 refusal is not retried 6 times: fail fast with a clear
+          // message (the header ladder is the first line of defense).
+          final errText = error.toString().toLowerCase();
+          if (errText.contains('refused the download') ||
+              errText.contains('(403)') ||
+              errText.contains('(401)')) {
+            rethrow;
+          }
           attempt++;
           if (attempt >= maxAttempts) rethrow;
           await Future<void>.delayed(
@@ -998,10 +1006,10 @@ class DownloadService {
     }
 
     final statusCode = response.statusCode ?? 0;
+    final host = Uri.tryParse(entry.url)?.host ?? '';
     if (statusCode == 401 || statusCode == 403) {
       throw DownloadException(
-        'Server refused the download ($statusCode). The link may have expired '
-        'or the host expects a different referer.',
+        'Blocked by $host ($statusCode). Tried header profiles.',
       );
     }
     if (statusCode == 404 || statusCode == 410) {
@@ -1168,6 +1176,18 @@ class DownloadService {
       throw DownloadException(
         'That link opened a web page, not a video playlist. Try another '
         'source for this episode.',
+      );
+    }
+
+    // DRM detection: refuse protected streams before any bytes are transferred.
+    final lower = text.toLowerCase();
+    if (lower.contains('sample-aes') ||
+        lower.contains('widevine') ||
+        lower.contains('playready') ||
+        RegExp(r'ext-x-session-key', caseSensitive: false).hasMatch(text) &&
+            !RegExp(r'keyformat="identity"', caseSensitive: false).hasMatch(text)) {
+      throw DownloadException(
+        'This stream is protected and can\'t be downloaded. Try another source.',
       );
     }
 
@@ -1623,8 +1643,10 @@ class DownloadService {
   Map<String, String> _mergedHeaders(Map<String, String> pluginHeaders, String url) {
     final result = Map<String, String>.from(pluginHeaders);
     final uri = Uri.tryParse(url);
-    result.putIfAbsent('Referer', () => url);
-    if (uri != null) {
+    // Never default Referer to the URL being requested (it may be a segment's
+    // own URL). Default only to the origin.
+    if (uri != null && uri.host.isNotEmpty) {
+      result.putIfAbsent('Referer', () => '${uri.scheme}://${uri.host}/');
       result.putIfAbsent('Origin', () => '${uri.scheme}://${uri.host}');
     }
     result.putIfAbsent(
@@ -1809,9 +1831,9 @@ class DownloadService {
     return text.contains('404') ||
         text.contains('410') ||
         text.contains('expired') ||
-        // A page or a refusal usually means the signed link went stale.
-        text.contains('html page') ||
-        text.contains('refused the download');
+                 // A page usually means the signed link went stale. A 403 refusal is
+         // handled by the header ladder and is NOT treated as expired.
+         text.contains('html page');
   }
 
   Future<DownloadEntry?> _refreshEntry(DownloadEntry entry) async {

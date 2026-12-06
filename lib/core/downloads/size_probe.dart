@@ -112,8 +112,11 @@ Map<String, String> playbackHeaders(Map<String, String> pluginHeaders, String ur
 Map<String, String> mergedDownloadHeaders(Map<String, String> pluginHeaders, String url) {
   final result = Map<String, String>.from(pluginHeaders);
   final uri = Uri.tryParse(url);
-  result.putIfAbsent('Referer', () => url);
-  if (uri != null) {
+  // Never default Referer to the URL being requested (it may be a segment's
+  // own URL). Default only to the origin, and only when the plugin did not
+  // supply one.
+  if (uri != null && uri.host.isNotEmpty) {
+    result.putIfAbsent('Referer', () => '${uri.scheme}://${uri.host}/');
     result.putIfAbsent('Origin', () => '${uri.scheme}://${uri.host}');
   }
   result.putIfAbsent(
@@ -300,8 +303,21 @@ int? estimateHlsSizeFromText({
   return null;
 }
 
+/// Result of an HLS size estimate, including why it failed.
+class HlsSizeResult {
+  const HlsSizeResult({
+    required this.bytes,
+    required this.isEstimate,
+    required this.reason,
+  });
+
+  final int bytes;
+  final bool isEstimate;
+  final String reason;
+}
+
 /// Estimates an HLS stream's total size from its playlist.
-Future<int?> estimateHlsSize({
+Future<HlsSizeResult> estimateHlsSize({
   required String url,
   required Map<String, String> headers,
   String quality = 'auto',
@@ -351,13 +367,24 @@ Future<int?> estimateHlsSize({
 
     final masterForParse = text;
     final variantForParse = variantText;
-    return estimateHlsSizeFromText(
+    final bytes = estimateHlsSizeFromText(
       masterText: masterForParse,
       variantText: variantForParse,
       quality: quality,
     );
-  } on Object {
-    return null;
+    return HlsSizeResult(
+      bytes: bytes ?? 0,
+      isEstimate: true,
+      reason: bytes != null && bytes > 0
+          ? 'HLS estimate'
+          : 'Size unavailable - no BANDWIDTH',
+    );
+  } on Object catch (e) {
+    return HlsSizeResult(
+      bytes: 0,
+      isEstimate: true,
+      reason: 'Size unavailable - $e',
+    );
   }
 }
 
@@ -389,14 +416,14 @@ Future<ProbeResult> probeSize({
   if (isHls) {
     lines.add('HEAD: skipped (HLS)');
     lines.add('Range probe: skipped (HLS)');
-    final hlsTotal = await estimateHlsSize(url: url, headers: headers, quality: quality, dio: d);
-    if (hlsTotal != null && hlsTotal > 0) {
-      total = hlsTotal;
-      isEstimate = true;
+    final hlsResult = await estimateHlsSize(url: url, headers: headers, quality: quality, dio: d);
+    if (hlsResult.bytes > 0) {
+      total = hlsResult.bytes;
+      isEstimate = hlsResult.isEstimate;
       source = 'HLS estimate';
-      lines.add('HLS estimate: $total');
+      lines.add('HLS estimate: $total (${hlsResult.reason})');
     } else {
-      lines.add('HLS estimate: none');
+      lines.add('HLS estimate: none (${hlsResult.reason})');
     }
   } else {
     final merged = mergedDownloadHeaders(headers, url);
