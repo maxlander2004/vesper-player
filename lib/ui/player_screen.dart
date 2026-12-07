@@ -13,6 +13,7 @@ import '../core/app_state.dart';
 import '../core/db/app_database.dart';
 import '../core/feature_flags.dart';
 import '../core/models.dart';
+import '../core/pip.dart';
 import '../core/downloads/subtitle_helpers.dart';
 import '../core/downloads/size_probe.dart';
 import 'downloads_screen.dart';
@@ -899,6 +900,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         title: Text(_titleText, maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
           IconButton(tooltip: 'Download', icon: const Icon(Icons.download_outlined), onPressed: _download),
+          IconButton(tooltip: 'Picture in Picture', icon: const Icon(Icons.picture_in_picture_alt), onPressed: () => PictureInPicture.enter()),
         ],
       ),
       body: Column(
