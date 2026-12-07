@@ -1,5 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import 'core/app_state.dart';
+import 'core/deep_link.dart';
+import 'core/db/app_database.dart';
+import 'core/models.dart';
+import 'ui/detail_screen.dart';
 import 'ui/shell.dart';
 
 /// Dark by default, with a small accent set borrowed from the catalogue icons:
@@ -24,6 +30,43 @@ class VesperApp extends StatelessWidget {
       theme: _theme(),
       darkTheme: _theme(),
       home: const Shell(),
+      onGenerateRoute: (settings) => _routeFor(context, settings),
+    );
+  }
+
+  Route<dynamic>? _routeFor(BuildContext context, RouteSettings settings) {
+    final name = settings.name;
+    if (name == null || name.isEmpty) return null;
+    final link = DeepLink.parse(name);
+    if (link == null) return null;
+    final state = context.read<AppState>();
+    InstalledModule? module;
+    for (final m in state.installed) {
+      if (m.moduleId == link.moduleId) {
+        module = m;
+        break;
+      }
+    }
+    if (module == null) {
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('Module not installed')),
+          body: Center(
+            child: Text('Module ${link.moduleId} is not installed.'),
+          ),
+        ),
+      );
+    }
+    if (!link.isItem) {
+      // Module-only links just open the shell; nothing more to do.
+      return null;
+    }
+    final resolvedModule = module!;
+    final item = link.toItem();
+    return MaterialPageRoute<void>(
+      settings: settings,
+      builder: (_) => DetailScreen(module: resolvedModule, item: item),
     );
   }
 

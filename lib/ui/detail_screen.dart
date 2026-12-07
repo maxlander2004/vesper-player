@@ -2,9 +2,11 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_state.dart';
+import '../core/deep_link.dart';
 import '../core/db/app_database.dart';
 import '../core/models.dart';
 import '../core/module/module_runtime.dart';
@@ -860,6 +862,20 @@ class _DetailScreenState extends State<DetailScreen> {
             : AppBar(
                 title: Text(widget.item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                 actions: [
+                  IconButton(
+                    tooltip: 'Share link',
+                    icon: const Icon(Icons.share_outlined),
+                    onPressed: () async {
+                      final link = DeepLink.item(
+                        widget.module.moduleId,
+                        widget.item.id,
+                        title: widget.item.title,
+                      ).toUrl();
+                      await Clipboard.setData(ClipboardData(text: link));
+                      if (!context.mounted) return;
+                      showSnack(context, 'Link copied: $link');
+                    },
+                  ),
                   IconButton(
                     tooltip: saved ? 'Remove from library' : 'Save to library',
                     icon: Icon(saved ? Icons.bookmark : Icons.bookmark_border),

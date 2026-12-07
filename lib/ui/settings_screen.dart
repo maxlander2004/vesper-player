@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 
 import '../core/app_state.dart';
 import '../core/crash_log.dart';
+import '../core/deep_link.dart';
 import '../core/telemetry.dart';
 import '../core/feature_flags.dart';
 import 'diagnostics_screen.dart';
@@ -693,6 +694,43 @@ class SettingsScreen extends StatelessWidget {
             },
           ),
           const _TelemetryToggle(),
+          ListTile(
+            title: const Text('Open deep link'),
+            subtitle: const Text('Paste a vesper:// link to open a title.'),
+            trailing: const Icon(Icons.link),
+            onTap: () async {
+              final controller = TextEditingController();
+              final link = await showDialog<String>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: const Text('Open deep link'),
+                  content: TextField(
+                    controller: controller,
+                    decoration: const InputDecoration(
+                      hintText: 'vesper://module/.../item/...',
+                    ),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      child: const Text('Cancel'),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.of(context).pop(controller.text.trim()),
+                      child: const Text('Open'),
+                    ),
+                  ],
+                ),
+              );
+              if (link == null || link.isEmpty) return;
+              if (DeepLink.parse(link) == null) {
+                if (context.mounted) showSnack(context, 'Not a valid vesper:// link.');
+                return;
+              }
+              if (!context.mounted) return;
+              Navigator.of(context).pushNamed(link);
+            },
+          ),
           ListTile(
             title: const Text('Crash log'),
             subtitle: const Text('View local error log captured on this device.'),
