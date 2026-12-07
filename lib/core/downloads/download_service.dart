@@ -1017,7 +1017,10 @@ class DownloadService {
       );
       await _db.updateDownload(current);
     } finally {
-      _tokens.remove(id);
+      // Only drop the token we own: a resumed run may have replaced it, and
+      // removing the new run's token here would make a later pause silently
+      // fail to cancel.
+      if (_tokens[id] == token) _tokens.remove(id);
       _paused.remove(id);
       _changes.add(null);
     }
@@ -1278,6 +1281,12 @@ class DownloadService {
       // A stalled connection (no bytes for 20s) becomes an error so the retry
       // and alternate-server paths can run. There is no overall time limit.
       await for (final chunk in body.stream.timeout(const Duration(seconds: 20))) {
+        // A cancelled token (pause/cancel) must not be mistaken for a finished
+        // transfer: stop reading now so the caller can mark the row paused
+        // instead of 'done' with a short file.
+        if (token.isCancelled) {
+          throw DownloadException('Download cancelled.');
+        }
         sink.add(chunk);
         done += chunk.length;
         final now = DateTime.now();
@@ -1301,6 +1310,12 @@ class DownloadService {
           break;
         }
         await progress(done, total);
+      }
+      // A short or dropped connection must not be reported as finished: the
+      // file on disk would be smaller than the row claims. Throw so the retry
+      // and resume paths run instead of marking a partial file 'done'.
+      if (credibleTotal && total > 0 && done < total) {
+        throw DownloadException('Incomplete download: $done of $total bytes.');
       }
     } finally {
       await sink.flush();
