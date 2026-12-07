@@ -16,6 +16,7 @@ import 'feature_flags.dart';
 import 'catalogue/module_installer.dart';
 import 'db/app_database.dart';
 import 'downloads/download_service.dart';
+import 'downloads/source_diagnostics.dart';
 import 'downloads/size_probe.dart';
 import 'models.dart';
 import 'module/module_runtime.dart';
@@ -91,6 +92,12 @@ class AppState extends ChangeNotifier {
       <String, Future<ModuleRuntime>>{};
   final List<String> _runtimeOrder = <String>[];
   final Set<String> _busyModules = <String>{};
+
+  /// Last known per-module health result, keyed by module id. Populated by
+  /// [checkModuleHealth] and by the full source-diagnostics run. Never blocks
+  /// the UI: an absent entry simply means "not probed yet".
+  final Map<String, PluginSourceDiagnostics> moduleHealth =
+      <String, PluginSourceDiagnostics>{};
   static const int _maxLiveRuntimes = 4;
 
   /// The most recently used module runtime, exposed so the UI can keep its
@@ -264,6 +271,22 @@ class AppState extends ChangeNotifier {
         ));
     installed = await db.installedModules();
     notifyListeners();
+  }
+
+  /// Records a per-module health result and notifies listeners so any surface
+  /// showing that module's status can refresh.
+  void recordModuleHealth(PluginSourceDiagnostics result) {
+    moduleHealth[result.pluginId] = result;
+    notifyListeners();
+  }
+
+  /// Probes a single installed module through the shared source diagnostics
+  /// runner and caches the result. Returns the probe result.
+  Future<PluginSourceDiagnostics> checkModuleHealth(InstalledModule module) async {
+    final runner = SourceDiagnosticsRunner(this);
+    final result = await runner.probeModule(module);
+    recordModuleHealth(result);
+    return result;
   }
 
   /// Loads (or reuses) the runtime for a module: the WebView host that runs the

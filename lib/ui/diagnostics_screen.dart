@@ -61,6 +61,7 @@ class _SourceDiagnosticsScreenState extends State<SourceDiagnosticsScreen> {
         },
         onPluginDone: (result) {
           if (mounted) setState(() => _plugins.add(result));
+          context.read<AppState>().recordModuleHealth(result);
         },
       );
       if (!mounted) return;
@@ -135,7 +136,7 @@ class _SourceDiagnosticsScreenState extends State<SourceDiagnosticsScreen> {
                 : ListView.builder(
                     padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
                     itemCount: _plugins.length,
-                    itemBuilder: (context, index) => _PluginDiagnosticsCard(
+                    itemBuilder: (context, index) => PluginDiagnosticsCard(
                       result: _plugins[index],
                     ),
                   ),
@@ -146,8 +147,8 @@ class _SourceDiagnosticsScreenState extends State<SourceDiagnosticsScreen> {
   }
 }
 
-class _PluginDiagnosticsCard extends StatelessWidget {
-  const _PluginDiagnosticsCard({required this.result});
+class PluginDiagnosticsCard extends StatelessWidget {
+  const PluginDiagnosticsCard({required this.result});
 
   final PluginSourceDiagnostics result;
 

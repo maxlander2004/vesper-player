@@ -4,7 +4,9 @@ import 'package:provider/provider.dart';
 import '../core/app_state.dart';
 import '../core/db/app_database.dart';
 import '../core/models.dart';
+import '../core/downloads/source_diagnostics.dart';
 import '../core/module/package_runtime.dart';
+import 'diagnostics_screen.dart';
 import 'widgets.dart';
 
 class ModulesScreen extends StatelessWidget {
@@ -100,6 +102,22 @@ class _ModulesPanelState extends State<ModulesPanel> {
     } finally {
       if (mounted) setState(() => _installing = null);
     }
+  }
+
+  String _healthSuffix(AppState state, InstalledModule module) {
+    final result = state.moduleHealth[module.moduleId];
+    if (result == null) return '';
+    if (result.error.isNotEmpty) return '  ·  health: ${result.error}';
+    final total = result.sources.length;
+    if (total == 0) return '  ·  health: no sources';
+    return '  ·  health: ${result.okCount}/$total sources OK';
+  }
+
+  Future<void> _showHealth(InstalledModule module) async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => _ModuleHealthDialog(module: module),
+    );
   }
 
   Future<void> _inspect(InstalledModule module) async {
@@ -239,12 +257,29 @@ class _ModulesPanelState extends State<ModulesPanel> {
                 title: Text(module.name),
                 subtitle: Text(
                   'v${module.version}  ·  '
-                  '${module.enabled ? 'enabled' : 'disabled'}',
+                  '${module.enabled ? 'enabled' : 'disabled'}'
+                  '${_healthSuffix(state, module)}',
                 ),
                 onTap: () => _inspect(module),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    Builder(
+                      builder: (context) {
+                        final cached = state.moduleHealth[module.moduleId];
+                        Color color = Colors.white54;
+                        if (cached != null) {
+                          color = (cached.error.isNotEmpty || cached.hasFailure)
+                              ? Colors.redAccent
+                              : const Color(0xFF39D2A4);
+                        }
+                        return IconButton(
+                          tooltip: 'Module health',
+                          icon: Icon(Icons.monitor_heart_outlined, color: color),
+                          onPressed: () => _showHealth(module),
+                        );
+                      },
+                    ),
                     IconButton(
                       tooltip: module.pinned ? 'Unpin' : 'Pin',
                       icon: Icon(module.pinned ? Icons.push_pin : Icons.push_pin_outlined),
@@ -307,6 +342,101 @@ class _ModulesPanelState extends State<ModulesPanel> {
       backgroundColor: const Color(0xFF1C1E27),
       backgroundImage: NetworkImage(url),
       onBackgroundImageError: (_, __) {},
+    );
+  }
+}
+
+class _ModuleHealthDialog extends StatefulWidget {
+  const _ModuleHealthDialog({required this.module});
+
+  final InstalledModule module;
+
+  @override
+  State<_ModuleHealthDialog> createState() => _ModuleHealthDialogState();
+}
+
+class _ModuleHealthDialogState extends State<_ModuleHealthDialog> {
+  bool _running = false;
+  PluginSourceDiagnostics? _result;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final cached =
+        context.read<AppState>().moduleHealth[widget.module.moduleId];
+    if (cached != null) {
+      _result = cached;
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _run());
+    }
+  }
+
+  Future<void> _run() async {
+    if (_running) return;
+    setState(() {
+      _running = true;
+      _error = null;
+    });
+    try {
+      final result = await context.read<AppState>().checkModuleHealth(widget.module);
+      if (!mounted) return;
+      setState(() {
+        _result = result;
+        _running = false;
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.toString();
+        _running = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('${widget.module.name} health'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (_running) const LinearProgressIndicator(),
+            if (_running)
+              const Padding(
+                padding: EdgeInsets.only(top: 12),
+                child: Text('Probing…'),
+              ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(_error!, style: const TextStyle(color: Colors.redAccent)),
+              ),
+            if (!_running && _result != null) ...[
+              const SizedBox(height: 8),
+              PluginDiagnosticsCard(result: _result!),
+            ],
+            if (!_running && _result == null && _error == null)
+              const Padding(
+                padding: EdgeInsets.only(top: 12),
+                child: Text('No health data yet.'),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _running ? null : _run,
+          child: const Text('Re-run'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Close'),
+        ),
+      ],
     );
   }
 }

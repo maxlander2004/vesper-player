@@ -202,6 +202,11 @@ class SourceDiagnosticsRunner {
     return report;
   }
 
+  /// Probes a single installed module. Reusable by health surfaces that need
+  /// per-module status without running the whole diagnostics report.
+  Future<PluginSourceDiagnostics> probeModule(InstalledModule module) =>
+      _runPlugin(module);
+
   Future<PluginSourceDiagnostics> _runPlugin(InstalledModule module) async {
     final stopwatch = Stopwatch()..start();
     _Pick pick;
