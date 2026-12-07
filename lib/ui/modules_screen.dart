@@ -210,7 +210,11 @@ class _ModulesPanelState extends State<ModulesPanel> {
           for (final module in catalogue)
             ListTile(
               leading: _icon(module.iconUrl),
-              title: Text(module.title),
+              title: Text(
+                moduleDisplayName(module.title, version: module.version),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
               subtitle: Text(
                 '${module.category}  ·  v${module.version}'
                 '${module.sourceLabel.isEmpty ? '' : '  ·  ${module.sourceLabel}'}'
@@ -259,7 +263,11 @@ class _ModulesPanelState extends State<ModulesPanel> {
             for (final module in state.installed)
               ListTile(
                 leading: _icon(module.iconUrl),
-                title: Text(module.name),
+                title: Text(
+                  moduleDisplayName(module.name, version: module.version),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 subtitle: Text(
                   'v${module.version}  ·  '
                   '${module.enabled ? 'enabled' : 'disabled'}'
@@ -271,80 +279,87 @@ class _ModulesPanelState extends State<ModulesPanel> {
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Builder(
-                      builder: (context) {
-                        final cached = state.moduleHealth[module.moduleId];
-                        Color color = Colors.white54;
-                        if (cached != null) {
-                          color = (cached.error.isNotEmpty || cached.hasFailure)
-                              ? Colors.redAccent
-                              : const Color(0xFF39D2A4);
-                        }
-                        return IconButton(
-                          tooltip: 'Module health',
-                          icon: Icon(Icons.monitor_heart_outlined, color: color),
-                          onPressed: () => _showHealth(module),
-                        );
-                      },
-                    ),
-                    if (module.rollbackVersion != null)
-                      IconButton(
-                        tooltip: 'Roll back to v${module.rollbackVersion}',
-                        icon: const Icon(Icons.restore),
-                        onPressed: () async {
-                          try {
-                            await state.rollbackModule(module);
-                            if (!mounted) return;
-                            showSnack(context, 'Rolled back to v${module.rollbackVersion}.');
-                          } on Object catch (error) {
-                            if (!mounted) return;
-                            showSnack(context, error.toString());
-                          }
-                        },
-                      ),
-                    IconButton(
-                      tooltip: module.pinnedVersion != null
-                          ? 'Unpin version'
-                          : 'Pin current version',
-                      icon: Icon(
-                        module.pinnedVersion != null
-                            ? Icons.lock
-                            : Icons.lock_open_outlined,
-                      ),
-                      onPressed: () async {
-                        try {
-                          if (module.pinnedVersion != null) {
-                            await state.unpinModuleVersion(module);
-                          } else {
-                            await state.pinModuleVersion(module);
-                          }
-                          if (!mounted) return;
-                          showSnack(
-                            context,
-                            module.pinnedVersion != null
-                                ? 'Version unpinned.'
-                                : 'Pinned to v${module.version}.',
-                          );
-                        } on Object catch (error) {
-                          if (!mounted) return;
-                          showSnack(context, error.toString());
-                        }
-                      },
-                    ),
-                    IconButton(
-                      tooltip: module.pinned ? 'Unpin' : 'Pin',
-                      icon: Icon(module.pinned ? Icons.push_pin : Icons.push_pin_outlined),
-                      onPressed: () => state.setModulePinned(module, !module.pinned),
-                    ),
                     Switch(
                       value: module.enabled,
                       onChanged: (value) =>
                           state.setModuleEnabled(module, value),
                     ),
-                    IconButton(
-                      tooltip: 'Remove',
-                      icon: const Icon(Icons.delete_outline),
-                      onPressed: () => state.uninstallModule(module),
+                    PopupMenuButton<String>(
+                      tooltip: 'Module actions',
+                      icon: const Icon(Icons.more_vert),
+                      onSelected: (action) async {
+                        switch (action) {
+                          case 'health':
+                            await _showHealth(module);
+                            break;
+                          case 'rollback':
+                            try {
+                              await state.rollbackModule(module);
+                              if (!mounted) return;
+                              showSnack(context, 'Rolled back to v${module.rollbackVersion}.');
+                            } on Object catch (error) {
+                              if (!mounted) return;
+                              showSnack(context, error.toString());
+                            }
+                            break;
+                          case 'pinVersion':
+                            try {
+                              if (module.pinnedVersion != null) {
+                                await state.unpinModuleVersion(module);
+                              } else {
+                                await state.pinModuleVersion(module);
+                              }
+                              if (!mounted) return;
+                              showSnack(
+                                context,
+                                module.pinnedVersion != null
+                                    ? 'Version unpinned.'
+                                    : 'Pinned to v${module.version}.',
+                              );
+                            } on Object catch (error) {
+                              if (!mounted) return;
+                              showSnack(context, error.toString());
+                            }
+                            break;
+                          case 'pin':
+                            await state.setModulePinned(module, !module.pinned);
+                            break;
+                          case 'remove':
+                            await state.uninstallModule(module);
+                            break;
+                        }
+                      },
+                      itemBuilder: (context) => [
+                        const PopupMenuItem(
+                          value: 'health',
+                          child: Text('Module health'),
+                        ),
+                        if (module.rollbackVersion != null)
+                          PopupMenuItem(
+                            value: 'rollback',
+                            child: Text(
+                              'Roll back to v${module.rollbackVersion}',
+                            ),
+                          ),
+                        PopupMenuItem(
+                          value: 'pinVersion',
+                          child: Text(
+                            module.pinnedVersion != null
+                                ? 'Unpin version'
+                                : 'Pin current version',
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: 'pin',
+                          child: Text(
+                            module.pinned ? 'Unpin from Home' : 'Pin to Home',
+                          ),
+                        ),
+                        const PopupMenuItem(
+                          value: 'remove',
+                          child: Text('Remove module'),
+                        ),
+                      ],
                     ),
                   ],
                 ),

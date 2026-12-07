@@ -501,6 +501,35 @@ class StreamSource {
       };
 }
 
+/// A friendly module name for lists: never the zip filename or a version
+/// string. `AniKoto.5.0.6-beta.3.v5.0.6-beta.3` becomes `AniKoto`.
+String moduleDisplayName(String raw, {String version = ''}) {
+  var name = raw.trim();
+  if (name.toLowerCase().endsWith('.zip')) {
+    name = name.substring(0, name.length - 4);
+  }
+  if (version.trim().isNotEmpty) {
+    name = name.replaceAll(version.trim(), '');
+  }
+  // Strip one or more trailing version tokens (e.g. `-1.0.5-beta.3` or
+  // `.5.0.6-beta.3.v5.0.6-beta.3`). Repeat because a name can carry the
+  // version twice, dotted and prefixed with `v`.
+  final trailing = RegExp(
+    r'[._\-\s]*v?\d+\.\d+(\.\d+)?([.\-+][A-Za-z0-9]+)*$',
+    caseSensitive: false,
+  );
+  for (var i = 0; i < 3; i++) {
+    final match = trailing.firstMatch(name);
+    if (match == null || match.start <= 0) break;
+    name = name.substring(0, match.start);
+  }
+  name = name
+      .replaceAll(RegExp(r'[._]+'), ' ')
+      .replaceAll(RegExp(r'\s{2,}'), ' ')
+      .trim();
+  return name.isEmpty ? raw.trim() : name;
+}
+
 /// The newest module contract this build can host.
 ///
 /// Every module ships `module.json` with a `contractVersion`, which is the
