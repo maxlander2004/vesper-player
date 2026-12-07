@@ -119,6 +119,9 @@ class ModulePackageRuntime implements ModuleRuntime {
   Future<List<StreamSource>> sources(MediaItem item, {Episode? episode}) async =>
       _notRunnable('sources');
 
+  @override
+  Future<List<String>> images(MediaItem item) async => const <String>[];
+
   Never _notRunnableSections(String call) {
     final module = _module;
     final contents = _contents;

@@ -12,6 +12,7 @@ import '../core/downloads/size_probe.dart';
 import '../core/feature_flags.dart';
 import 'downloads_screen.dart';
 import 'player_screen.dart';
+import 'image_reader_screen.dart';
 import '../core/format.dart';
 import 'widgets.dart';
 
@@ -30,6 +31,7 @@ class _DetailScreenState extends State<DetailScreen> {
   bool _loading = true;
   bool _busy = false;
   String? _error;
+  List<String> _images = const <String>[];
   bool _selectionMode = false;
   final Set<String> _selectedEpisodeIds = <String>{};
   int _selectedSeason = 0;
@@ -48,9 +50,16 @@ class _DetailScreenState extends State<DetailScreen> {
     try {
       final runtime = await state.runtimeFor(widget.module);
       final detail = await runtime.detail(widget.item);
+      List<String> images = const <String>[];
+      try {
+        images = await runtime.images(widget.item);
+      } on Object {
+        images = const <String>[];
+      }
       if (!mounted) return;
       setState(() {
         _detail = detail;
+        _images = images;
         _loading = false;
         if (detail.episodes.isNotEmpty) {
           final s = detail.episodes.first.season;
@@ -1096,6 +1105,23 @@ class _DetailScreenState extends State<DetailScreen> {
                   icon: const Icon(Icons.download_outlined),
                   label: const Text('Download'),
                 ),
+                if (_images.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    onPressed: _busy
+                        ? null
+                        : () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => ImageReaderScreen(
+                                  title: widget.item.title,
+                                  images: _images,
+                                ),
+                              ),
+                            ),
+                    icon: const Icon(Icons.menu_book_outlined),
+                    label: const Text('Read'),
+                  ),
+                ],
                 const SizedBox(width: 4),
                 IconButton(
                   tooltip: 'Select episodes',

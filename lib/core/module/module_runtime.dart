@@ -30,6 +30,10 @@ abstract class ModuleRuntime {
   Future<MediaDetail> detail(MediaItem item);
   Future<List<StreamSource>> sources(MediaItem item, {Episode? episode});
 
+  /// Optional list of image URLs for image/manga content. Defaults to empty
+  /// so runtimes that do not support images keep working.
+  Future<List<String>> images(MediaItem item) async => const <String>[];
+
   /// One line describing how this runtime is executing the module, shown in
   /// the Modules screen so the state is never a mystery.
   String get describe;

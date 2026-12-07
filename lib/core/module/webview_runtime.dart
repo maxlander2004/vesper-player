@@ -469,6 +469,37 @@ class ModuleWebViewRuntime implements ModuleRuntime {
     return streams;
   }
 
+  @override
+  Future<List<String>> images(MediaItem item) async {
+    if (!await _has('extractImages')) return const <String>[];
+    final href = _hrefOf(item);
+    try {
+      final raw = await _invoke('extractImages', [href]);
+      final out = <String>[];
+      if (raw is List) {
+        for (final e in raw) {
+          final url = e is Map
+              ? (e['url'] ?? e['image'] ?? e['src'] ?? '').toString()
+              : e.toString();
+          if (url.trim().isNotEmpty) out.add(url.trim());
+        }
+      } else if (raw is Map) {
+        final list = raw['images'] ?? raw['pages'];
+        if (list is List) {
+          for (final e in list) {
+            final url = e is Map
+                ? (e['url'] ?? e['image'] ?? e['src'] ?? '').toString()
+                : e.toString();
+            if (url.trim().isNotEmpty) out.add(url.trim());
+          }
+        }
+      }
+      return out;
+    } on Object {
+      return const <String>[];
+    }
+  }
+
   // ── helpers ────────────────────────────────────────────────────────────────
 
   Future<bool> _has(String function) async =>
