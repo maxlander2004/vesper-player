@@ -8,6 +8,7 @@ import '../models.dart';
 import '../plugin/plugin.dart';
 import 'module_runtime.dart';
 import 'webview_bridge.dart';
+import 'network_health.dart';
 
 /// [ModuleRuntime] backed by the WebView JavaScript host.
 ///
@@ -70,6 +71,7 @@ class ModuleWebViewRuntime implements ModuleRuntime {
 
     final engine = _engine ?? WebviewJsEngine();
     _engine = engine;
+    engine.moduleName = module.name;
     try {
       await engine.start();
       await engine.loadScript(source);
@@ -93,6 +95,27 @@ class ModuleWebViewRuntime implements ModuleRuntime {
     _engine = engine;
     _module = module;
     _manifest = manifest;
+
+    // Optional mirror/alternate domains from the module contract (read-only).
+    final mirrors = <String>[];
+    for (final key in const <String>['mirrors', 'domains', 'mirror', 'domain']) {
+      final value = manifest[key];
+      if (value is List) {
+        mirrors.addAll(value.map((e) => e.toString()));
+      } else if (value is String && value.trim().isNotEmpty) {
+        mirrors.add(value.trim());
+      }
+      final config = manifest['config'];
+      if (config is Map) {
+        final runtime = config['runtime'];
+        if (runtime is Map) {
+          final m = runtime[key] ?? runtime['mirrors'] ?? runtime['domains'];
+          if (m is List) mirrors.addAll(m.map((e) => e.toString()));
+          if (m is String && m.trim().isNotEmpty) mirrors.add(m.trim());
+        }
+      }
+    }
+    engine.mirrors = mirrors;
   }
 
   @override
@@ -510,7 +533,20 @@ class ModuleWebViewRuntime implements ModuleRuntime {
     if (engine == null) {
       throw ModuleRuntimeException('No module is loaded.');
     }
-    final text = await engine.call(function, args);
+    String text;
+    try {
+      text = await engine.call(function, args);
+    } on ModuleRuntimeException catch (error) {
+      if (error.message.contains('HTTP 0')) {
+        final host = hostFromText(error.message);
+        final reason = (host != null ? HostHealth.reasonFor(host) : null) ??
+            'Cannot reach the server';
+        if (host != null) HostHealth.record(host, reason);
+        NetworkRequestLog.add(_module?.name ?? 'module', host ?? '', reason);
+        throw ModuleRuntimeException(reason, code: error.code);
+      }
+      rethrow;
+    }
     if (text.isEmpty) return null;
     try {
       return jsonDecode(text);

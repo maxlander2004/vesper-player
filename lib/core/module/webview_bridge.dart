@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import 'module_runtime.dart';
+import 'network_health.dart';
 
 /// Runs a Contract V4 module script inside the Android WebView.
 ///
@@ -52,6 +53,12 @@ class WebviewJsEngine {
   WebViewController? _controller;
   var _seq = 0;
   var _started = false;
+
+  /// Set by the runtime so network failures can be attributed to a module.
+  String? moduleName;
+
+  /// Alternate base URLs from the module manifest (mirrors/domains).
+  List<String> mirrors = const <String>[];
 
   /// Exposed so a [WebViewWidget] can be attached to the widget tree: an
   /// unattached WebView never runs its JavaScript, which is what left the home
@@ -270,7 +277,7 @@ class WebviewJsEngine {
     final controller = _controller;
     if (id == null || controller == null) return;
 
-    Object result;
+    Object result = const <String, dynamic>{};
     try {
       final url = payload['url']?.toString() ?? '';
       if (url.isEmpty) {
@@ -295,44 +302,111 @@ class WebviewJsEngine {
       }
       final method = (payload['method']?.toString() ?? 'GET').toUpperCase();
       final body = payload['body']?.toString();
-      final response = await _dio.request<String>(
-        url,
-        data: (method == 'GET' || method == 'HEAD') ? null : body,
-        options: Options(
-          method: method,
-          headers: headers,
-          responseType: ResponseType.plain,
-          followRedirects: true,
-          maxRedirects: 5,
-          receiveDataWhenStatusError: true,
-          validateStatus: (_) => true,
-        ),
-      );
-      final text = response.data ?? '';
-      final status = response.statusCode ?? 0;
-      final bodyText =
-          text.length > _maxBodyLength ? text.substring(0, _maxBodyLength) : text;
-      final result_ = <String, dynamic>{
-        'ok': status >= 200 && status < 400,
-        'status': status,
-        'body': bodyText,
-        'contentType': response.headers.value(Headers.contentTypeHeader) ?? '',
-        'headers': <String, String>{
-          for (final entry in response.headers.map.entries)
-            entry.key.toLowerCase(): entry.value.join(', '),
-        },
-      };
-      final trimmed = bodyText.trimLeft();
-      if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-        try {
-          result_['json'] = jsonDecode(bodyText);
-        } catch (_) {
-          // Not JSON after all: the module reads body instead.
+      final uri = Uri.tryParse(url);
+      final host = uri?.host.toLowerCase() ?? '';
+
+      // Per-host memory: skip the network entirely for hosts that failed
+      // recently. A "Retry" clears this entry.
+      final cachedReason = host.isEmpty ? null : HostHealth.reasonFor(host);
+      if (cachedReason != null) {
+        result = <String, dynamic>{'__error': cachedReason};
+        NetworkRequestLog.add(moduleName ?? 'module', host, cachedReason);
+      } else {
+        // Build the list of URLs to try: the original, then one automatic
+        // retry of the original after 1 s for connection errors, then any
+        // mirror base URLs from the module manifest.
+        final mirrorUrls = <String>[];
+        for (final base in mirrors) {
+          try {
+            final mirrorUri = Uri.parse(base);
+            if (uri != null) {
+              mirrorUrls.add(uri.replace(host: mirrorUri.host, scheme: mirrorUri.scheme).toString());
+            }
+          } catch (_) {
+            // Ignore malformed mirror entries.
+          }
+        }
+
+        Object? lastError;
+        String lastReason = 'Network error';
+        bool succeeded = false;
+        // Attempts: 0 = first try, 1 = retry after 1 s, then mirrors.
+        final attemptUrls = <String>[url, ...mirrorUrls];
+        for (var i = 0; i < attemptUrls.length; i++) {
+          if (i == 1 && mirrorUrls.isEmpty && attemptUrls.length == 1) {
+            // ensure at least one retry of the original for connection errors
+          }
+          final tryUrl = attemptUrls[i];
+          // Automatic retry delay before the second attempt on the original URL.
+          if (i == 1 && tryUrl == url) {
+            await Future<void>.delayed(const Duration(seconds: 1));
+          }
+          try {
+            final response = await _dio.request<String>(
+              tryUrl,
+              data: (method == 'GET' || method == 'HEAD') ? null : body,
+              options: Options(
+                method: method,
+                headers: headers,
+                responseType: ResponseType.plain,
+                followRedirects: true,
+                maxRedirects: 5,
+                receiveDataWhenStatusError: true,
+                validateStatus: (_) => true,
+              ),
+            );
+            final text = response.data ?? '';
+            final status = response.statusCode ?? 0;
+            final bodyText =
+                text.length > _maxBodyLength ? text.substring(0, _maxBodyLength) : text;
+            final result_ = <String, dynamic>{
+              'ok': status >= 200 && status < 400,
+              'status': status,
+              'body': bodyText,
+              'contentType': response.headers.value(Headers.contentTypeHeader) ?? '',
+              'headers': <String, String>{
+                for (final entry in response.headers.map.entries)
+                  entry.key.toLowerCase(): entry.value.join(', '),
+              },
+            };
+            final trimmed = bodyText.trimLeft();
+            if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+              try {
+                result_['json'] = jsonDecode(bodyText);
+              } catch (_) {
+                // Not JSON after all: the module reads body instead.
+              }
+            }
+            result = result_;
+            succeeded = true;
+            break;
+          } catch (error) {
+            lastError = error;
+            lastReason = classifyNetworkError(error);
+            if (host.isNotEmpty) HostHealth.record(host, lastReason);
+            NetworkRequestLog.add(moduleName ?? 'module', host, lastReason);
+            // Only fall through to mirrors/retry for connection-style errors.
+            if (!isConnectionErrorText(lastReason)) {
+              break;
+            }
+            // If this was the original URL, ensure a retry attempt exists.
+            if (i == 0 && !attemptUrls.contains(url + '#retry')) {
+              // insert a retry of the original url right after
+              attemptUrls.insert(i + 1, url);
+            }
+          }
+        }
+
+        if (!succeeded) {
+          // If mirrors were tried, note it.
+          final suffix = mirrorUrls.isNotEmpty ? ' (tried mirrors)' : '';
+          result = <String, dynamic>{'__error': '$lastReason$suffix'};
         }
       }
-      result = result_;
     } catch (error) {
-      result = <String, dynamic>{'__error': error.toString()};
+      final reason = classifyNetworkError(error);
+      result = <String, dynamic>{'__error': reason};
+      NetworkRequestLog.add(moduleName ?? 'module', '', reason);
     }
 
     await controller.runJavaScript(

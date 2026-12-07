@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -10,6 +11,8 @@ import '../core/deep_link.dart';
 import '../core/db/app_database.dart';
 import '../core/models.dart';
 import '../core/module/module_runtime.dart';
+import '../core/module/network_health.dart';
+import 'modules_screen.dart';
 import '../core/downloads/size_probe.dart';
 import '../core/feature_flags.dart';
 import 'downloads_screen.dart';
@@ -33,6 +36,8 @@ class _DetailScreenState extends State<DetailScreen> {
   bool _loading = true;
   bool _busy = false;
   String? _error;
+  String? _errorHost;
+  String? _errorReason;
   List<String> _images = const <String>[];
   bool _selectionMode = false;
   final Set<String> _selectedEpisodeIds = <String>{};
@@ -47,42 +52,134 @@ class _DetailScreenState extends State<DetailScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
-  Future<void> _load() async {
-    final state = context.read<AppState>();
-    try {
-      final runtime = await state.runtimeFor(widget.module);
-      final detail = await runtime.detail(widget.item);
-      List<String> images = const <String>[];
-      try {
-        images = await runtime.images(widget.item);
-      } on Object {
-        images = const <String>[];
-      }
-      if (!mounted) return;
-      setState(() {
-        _detail = detail;
-        _images = images;
-        _loading = false;
-        if (detail.episodes.isNotEmpty) {
-          final s = detail.episodes.first.season;
-          _selectedSeason = s <= 0 ? 1 : s;
-        } else {
-          _selectedSeason = 1;
-        }
-      });
-    } on ModuleRuntimeException catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _error = error.message;
-        _loading = false;
-      });
-    } on Object catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _error = error.toString();
-        _loading = false;
-      });
+  Future<void> _load({bool force = false}) async {
+    if (force) {
+      final host = _errorHost ?? hostFromText(_error ?? '');
+      if (host != null) HostHealth.clear(host);
     }
+    if (!mounted) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+      _errorHost = null;
+      _errorReason = null;
+    });
+    final state = context.read<AppState>();
+    var attempt = 0;
+    while (true) {
+      try {
+        final runtime = await state.runtimeFor(widget.module);
+        final detail = await runtime.detail(widget.item);
+        List<String> images = const <String>[];
+        try {
+          images = await runtime.images(widget.item);
+        } on Object {
+          images = const <String>[];
+        }
+        if (!mounted) return;
+        setState(() {
+          _detail = detail;
+          _images = images;
+          _loading = false;
+          if (detail.episodes.isNotEmpty) {
+            final s = detail.episodes.first.season;
+            _selectedSeason = s <= 0 ? 1 : s;
+          } else {
+            _selectedSeason = 1;
+          }
+        });
+        return;
+      } on ModuleRuntimeException catch (error) {
+        final raw = error.message;
+        final host = hostFromText(raw) ?? _errorHost;
+        final reason = raw.contains('HTTP 0')
+            ? (host != null ? (HostHealth.reasonFor(host) ?? 'Cannot reach the server') : 'Cannot reach the server')
+            : raw;
+        if (host != null) HostHealth.record(host, reason);
+        NetworkRequestLog.add(widget.module.name, host ?? '', reason);
+        // One automatic retry for connection errors.
+        if (attempt == 0 && isConnectionErrorText(reason)) {
+          attempt++;
+          await Future<void>.delayed(const Duration(seconds: 1));
+          continue;
+        }
+        if (!mounted) return;
+        setState(() {
+          _error = raw;
+          _errorHost = host;
+          _errorReason = reason;
+          _loading = false;
+        });
+        return;
+      } on Object catch (error) {
+        final raw = error.toString();
+        final host = hostFromText(raw);
+        if (!mounted) return;
+        setState(() {
+          _error = raw;
+          _errorHost = host;
+          _errorReason = raw;
+          _loading = false;
+        });
+        return;
+      }
+    }
+  }
+
+  Future<void> _tryAnotherSource() async {
+    final state = context.read<AppState>();
+    final title = widget.item.title;
+    InstalledModule? bestModule;
+    MediaItem? bestItem;
+    for (final m in state.enabledModules.where((m) => m.moduleId != widget.module.moduleId)) {
+      try {
+        final items = await state.withRuntime(m, (r) => r.search(title));
+        if (items.isNotEmpty) {
+          bestModule = m;
+          bestItem = items.first;
+          break;
+        }
+      } catch (_) {}
+    }
+    if (bestModule == null || bestItem == null || !mounted) {
+      showSnack(context, 'No other source found for this title.');
+      return;
+    }
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(
+        builder: (_) => DetailScreen(module: bestModule!, item: bestItem!),
+      ),
+    );
+  }
+
+  Future<void> _checkConnection() async {
+    final host = _errorHost;
+    if (host == null || host.isEmpty) {
+      showSnack(context, 'No host to diagnose.');
+      return;
+    }
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => _ConnectionDiagnosisSheet(host: host),
+    );
+  }
+
+  Future<void> _copyDetails() async {
+    final text = 'Module: ${widget.module.name}\nHost: ${_errorHost ?? ''}\nReason: ${_errorReason ?? _error ?? ''}\nDetails: ${_error ?? ''}';
+    await Clipboard.setData(ClipboardData(text: text));
+    if (mounted) showSnack(context, 'Details copied.');
+  }
+
+  Future<void> _checkModuleUpdates() async {
+    final state = context.read<AppState>();
+    await state.refreshCatalogue();
+    if (!mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const ModulesScreen()),
+    );
   }
 
   // ---- helpers ----
@@ -902,7 +999,16 @@ class _DetailScreenState extends State<DetailScreen> {
             else if (_error != null)
               Padding(
                 padding: const EdgeInsets.all(16),
-                child: NoticeCard(title: 'This build cannot open the title', body: _error!),
+                child: _ModuleErrorCard(
+                  host: _errorHost,
+                  reason: _errorReason ?? _error!,
+                  details: _error!,
+                  onRetry: () => _load(force: true),
+                  onTryAnother: _tryAnotherSource,
+                  onCheckConnection: _checkConnection,
+                  onCopy: _copyDetails,
+                  onCheckUpdates: _checkModuleUpdates,
+                ),
               )
             else if (detail == null)
               const SizedBox.shrink()
@@ -1413,7 +1519,16 @@ class _DetailScreenState extends State<DetailScreen> {
                   child: Center(child: CircularProgressIndicator()),
                 )
               else if (_error != null)
-                NoticeCard(title: 'This build cannot open the title', body: _error!)
+                _ModuleErrorCard(
+                  host: _errorHost,
+                  reason: _errorReason ?? _error!,
+                  details: _error!,
+                  onRetry: () => _load(force: true),
+                  onTryAnother: _tryAnotherSource,
+                  onCheckConnection: _checkConnection,
+                  onCopy: _copyDetails,
+                  onCheckUpdates: _checkModuleUpdates,
+                )
               else if (detail == null || detail.episodes.isEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1929,4 +2044,207 @@ String _resolveVariantUrl(String base, String reference) {
     return reference;
   }
   return Uri.parse(base).resolve(reference).toString();
+}
+class _ModuleErrorCard extends StatelessWidget {
+  const _ModuleErrorCard({
+    required this.host,
+    required this.reason,
+    required this.details,
+    required this.onRetry,
+    required this.onTryAnother,
+    required this.onCheckConnection,
+    required this.onCopy,
+    required this.onCheckUpdates,
+  });
+
+  final String? host;
+  final String reason;
+  final String details;
+  final VoidCallback onRetry;
+  final VoidCallback onTryAnother;
+  final VoidCallback onCheckConnection;
+  final VoidCallback onCopy;
+  final VoidCallback onCheckUpdates;
+
+  @override
+  Widget build(BuildContext context) {
+    final titleHost = (host == null || host!.isEmpty) ? 'this source' : host!;
+    return Card(
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.cloud_off, size: 18, color: Colors.white54),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    "Can't reach $titleHost",
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              reason,
+              style: const TextStyle(
+                color: Colors.white60,
+                fontSize: 12.5,
+                height: 1.4,
+              ),
+            ),
+            if (reason.toLowerCase().contains('dns') ||
+                reason.toLowerCase().contains('cannot find'))
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  'This site may have changed its address or be blocked on '
+                  'your network. Check for a module update.',
+                  style: const TextStyle(
+                    color: Colors.white38,
+                    fontSize: 11.5,
+                    height: 1.4,
+                  ),
+                ),
+              ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.tonal(
+                  onPressed: onRetry,
+                  child: const Text('Retry'),
+                ),
+                OutlinedButton(
+                  onPressed: onTryAnother,
+                  child: const Text('Try another source'),
+                ),
+                OutlinedButton(
+                  onPressed: onCheckConnection,
+                  child: const Text('Check connection'),
+                ),
+                OutlinedButton(
+                  onPressed: onCopy,
+                  child: const Text('Copy details'),
+                ),
+                TextButton(
+                  onPressed: onCheckUpdates,
+                  child: const Text('Check for module updates'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ConnectionDiagnosisSheet extends StatefulWidget {
+  const _ConnectionDiagnosisSheet({required this.host});
+  final String host;
+
+  @override
+  State<_ConnectionDiagnosisSheet> createState() =>
+      _ConnectionDiagnosisSheetState();
+}
+
+class _ConnectionDiagnosisSheetState extends State<_ConnectionDiagnosisSheet> {
+  ConnectionDiagnosis? _result;
+  bool _running = true;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_run());
+  }
+
+  Future<void> _run() async {
+    final r = await diagnoseHost(widget.host);
+    if (!mounted) return;
+    setState(() {
+      _result = r;
+      _running = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final result = _result;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Connection diagnosis',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              widget.host,
+              style: const TextStyle(color: Colors.white54, fontSize: 12),
+            ),
+            const SizedBox(height: 12),
+            if (_running)
+              const Center(child: CircularProgressIndicator())
+            else ...[
+              for (final step in result!.steps)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        step.ok ? Icons.check_circle : Icons.cancel,
+                        size: 16,
+                        color: step.ok
+                            ? const Color(0xFF39D2A4)
+                            : Colors.redAccent,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              step.name,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(
+                              step.detail,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Colors.white54,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: 8),
+              Text(
+                result.conclusion,
+                style: const TextStyle(fontSize: 12.5, height: 1.4),
+              ),
+            ],
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
+  }
 }

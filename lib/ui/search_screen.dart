@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../core/app_state.dart';
 import '../core/db/app_database.dart';
 import '../core/models.dart';
+import '../core/module/network_health.dart';
 import '../core/search/search_engine.dart';
 import '../core/search/search_text.dart';
 import '../core/search/suggestions.dart';
@@ -414,7 +415,17 @@ class SearchScreenState extends State<SearchScreen> {
 
   String _shortError(Object error) {
     final text = error.toString();
-    if (text.contains('TimeoutException')) return 'Timed out';
+    if (text.contains('HTTP 0')) {
+      final host = hostFromText(text);
+      final reason = (host != null ? HostHealth.reasonFor(host) : null) ??
+          'Cannot reach the server';
+      if (host != null) HostHealth.record(host, reason);
+      NetworkRequestLog.add('search', host ?? '', reason);
+      return reason;
+    }
+    if (text.contains('TimeoutException') || text.contains('Timed out')) {
+      return 'Timed out';
+    }
     return text.length > 120 ? '${text.substring(0, 120)}…' : text;
   }
 

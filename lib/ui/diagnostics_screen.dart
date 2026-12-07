@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../core/app_state.dart';
 import '../core/diagnostic_bundle.dart';
 import '../core/downloads/source_diagnostics.dart';
+import '../core/module/network_health.dart';
 import 'widgets.dart';
 
 /// Settings → Diagnostics. Probes every installed plugin's sources through
@@ -149,6 +150,7 @@ class _SourceDiagnosticsScreenState extends State<SourceDiagnosticsScreen> {
             ),
           ),
           Expanded(
+            flex: 2,
             child: _plugins.isEmpty
                 ? Center(
                     child: Text(
@@ -164,6 +166,38 @@ class _SourceDiagnosticsScreenState extends State<SourceDiagnosticsScreen> {
                     ),
                   ),
           ),
+          if (NetworkRequestLog.entries.isNotEmpty) ...[
+            const Divider(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              child: Text(
+                'Failed module requests',
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+            ),
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                itemCount: NetworkRequestLog.entries.length,
+                itemBuilder: (context, index) {
+                  final e = NetworkRequestLog.entries[index];
+                  return ListTile(
+                    dense: true,
+                    title: Text(
+                      '${e.module} · ${e.host}',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    subtitle: Text(
+                      '${e.time.toIso8601String()} · ${e.reason}',
+                      style: const TextStyle(fontSize: 10.5),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
         ],
       ),
     );
