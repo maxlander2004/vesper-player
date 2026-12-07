@@ -328,6 +328,9 @@ class AppState extends ChangeNotifier {
       await currentDir.delete(recursive: true);
     }
     await _disposeRuntimeFor(module.moduleId);
+    // The cached health result belonged to the version we just rolled back
+    // from; drop it so the UI does not keep showing a stale failure.
+    moduleHealth.remove(module.moduleId);
     installed = await db.installedModules();
     notifyListeners();
   }
