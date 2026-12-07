@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_state.dart';
+import '../core/diagnostic_bundle.dart';
 import '../core/downloads/source_diagnostics.dart';
 import 'widgets.dart';
 
@@ -91,6 +92,23 @@ class _SourceDiagnosticsScreenState extends State<SourceDiagnosticsScreen> {
     showSnack(context, 'Diagnostics report copied.');
   }
 
+  Future<void> _exportBundle() async {
+    try {
+      final state = context.read<AppState>();
+      final text = await DiagnosticBundle.build(
+        state: state,
+        sourceReport: _plugins.isEmpty ? null : _report,
+      );
+      final path = await DiagnosticBundle.writeToFile(text);
+      await Clipboard.setData(ClipboardData(text: path));
+      if (!mounted) return;
+      showSnack(context, 'Diagnostic bundle saved: $path (path copied)');
+    } on Object catch (error) {
+      if (!mounted) return;
+      showSnack(context, 'Export failed: $error');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final report = _report;
@@ -102,6 +120,11 @@ class _SourceDiagnosticsScreenState extends State<SourceDiagnosticsScreen> {
             tooltip: 'Copy report',
             onPressed: _plugins.isEmpty ? null : _copy,
             icon: const Icon(Icons.copy_outlined),
+          ),
+          IconButton(
+            tooltip: 'Export diagnostic bundle',
+            onPressed: _exportBundle,
+            icon: const Icon(Icons.file_download_outlined),
           ),
           IconButton(
             tooltip: 'Run again',

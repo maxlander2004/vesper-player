@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_state.dart';
+import '../core/telemetry.dart';
 import '../core/feature_flags.dart';
 import '../core/db/app_database.dart';
 import '../core/models.dart';
@@ -33,6 +34,10 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _loading = false;
   String? _error;
   int _loadToken = 0;
+
+  // Stale-while-revalidate cache keyed by active module id.
+  static final Map<String, List<HomeSection>> _homeCache =
+      <String, List<HomeSection>>{};
 
   PluginManager? _manager;
   String? _activeId;
@@ -78,7 +83,16 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _load() async {
     final token = ++_loadToken;
     final manager = context.read<PluginManager>();
-    if (mounted) {
+    final activeId = manager.active?.id;
+    final cached =
+        activeId == null ? null : _homeCache[activeId];
+    if (cached != null && mounted) {
+      setState(() {
+        _sections = List<HomeSection>.from(cached);
+        _loading = false;
+        _error = null;
+      });
+    } else if (mounted) {
       setState(() {
         _loading = true;
         _error = null;
@@ -86,6 +100,9 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     final sections = await manager.loadSections();
     if (!mounted || token != _loadToken) return;
+    if (activeId != null) {
+      _homeCache[activeId] = List<HomeSection>.from(sections);
+    }
     setState(() {
       _sections = sections;
       _loading = false;
@@ -240,6 +257,10 @@ class _HomeScreenState extends State<HomeScreen> {
       }
       if (!mounted) return;
       if (sources.isEmpty) {
+        unawaited(Telemetry.recordPlaybackFailure(
+          context: 'home',
+          error: 'module returned no playable sources',
+        ));
         showSnack(context, 'The module returned no playable sources.');
         return;
       }

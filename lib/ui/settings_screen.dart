@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 
 import '../core/app_state.dart';
 import '../core/crash_log.dart';
+import '../core/telemetry.dart';
 import '../core/feature_flags.dart';
 import 'diagnostics_screen.dart';
 import '../core/update/update_controller.dart';
@@ -685,6 +686,7 @@ class SettingsScreen extends StatelessWidget {
               }
             },
           ),
+          const _TelemetryToggle(),
           ListTile(
             title: const Text('Crash log'),
             subtitle: const Text('View local error log captured on this device.'),
@@ -771,6 +773,41 @@ class SettingsScreen extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _TelemetryToggle extends StatefulWidget {
+  const _TelemetryToggle();
+
+  @override
+  State<_TelemetryToggle> createState() => _TelemetryToggleState();
+}
+
+class _TelemetryToggleState extends State<_TelemetryToggle> {
+  bool _enabled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Telemetry.isEnabled().then((v) {
+      if (mounted) setState(() => _enabled = v);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SwitchListTile(
+      title: const Text('Opt-in crash & playback telemetry'),
+      subtitle: const Text(
+        'Records playback failures to the local crash log. Nothing leaves '
+        'this device.',
+      ),
+      value: _enabled,
+      onChanged: (v) async {
+        await Telemetry.setEnabled(v);
+        if (mounted) setState(() => _enabled = v);
+      },
     );
   }
 }
