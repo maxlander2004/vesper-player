@@ -1,6 +1,6 @@
 {
-  "version": "0.1.73",
-  "build": 10256,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.73/app-release.apk",
+  "version": "0.1.74-debug",
+  "build": 10267,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.74-debug/app-release.apk",
   "changelog": []
 }
