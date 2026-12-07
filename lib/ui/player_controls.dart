@@ -8,7 +8,9 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import 'package:volume_controller/volume_controller.dart';
 
+import '../core/cast.dart';
 import '../core/models.dart';
+import '../core/pip.dart';
 
 const Color _accent = Color(0xFF2979FF);
 
@@ -88,6 +90,7 @@ class SynthetiqControls extends StatefulWidget {
 
 class _SynthetiqControlsState extends State<SynthetiqControls> {
   bool _visible = true;
+  bool _castAvailable = false;
   Timer? _hideTimer;
   bool _locked = false;
   double _speed = 1.0;
@@ -127,6 +130,9 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
     _locked = widget.locked;
     _startHideTimer();
     _initLevels();
+    Casting.isAvailable().then((v) {
+      if (mounted) setState(() => _castAvailable = v);
+    });
   }
 
   Future<void> _initLevels() async {
@@ -820,6 +826,17 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
                 ),
               ),
               IconButton(icon: const Icon(Icons.download_outlined, color: Colors.white), onPressed: widget.onDownload),
+              IconButton(
+                icon: const Icon(Icons.picture_in_picture_alt, color: Colors.white),
+                tooltip: 'Picture in Picture',
+                onPressed: () => PictureInPicture.enter(),
+              ),
+              if (_castAvailable)
+                IconButton(
+                  icon: const Icon(Icons.cast, color: Colors.white),
+                  tooltip: 'Cast',
+                  onPressed: () => Casting.showCastDialog(),
+                ),
               IconButton(
                 icon: Icon(
                   widget.autoplayNext ? Icons.playlist_play : Icons.playlist_remove,
