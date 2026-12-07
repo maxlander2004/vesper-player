@@ -4,6 +4,10 @@ on:
   push:
     branches: [ main ]
     tags: [ 'v*' ]
+    paths-ignore:
+      - 'check.json'
+      - '**.md'
+      - 'docs/**'
   workflow_dispatch:
     inputs:
       arm64_small:
@@ -15,6 +19,10 @@ on:
           - 'false'
           - 'true'
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
@@ -23,29 +31,23 @@ jobs:
     runs-on: ubuntu-latest
     env:
       BUILD_ARM64_ONLY: ${{ github.event.inputs.arm64_small || 'false' }}
-    # A stuck Gradle job used to sit here for the better part of an hour.
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # Pinned, not `channel: stable`. Flutter 3.47.9 is the last stable that
-      # builds this dependency set (see comment in the original scaffold step).
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.47.9'
           channel: stable
           cache: false
 
-      # This repo ships no android/ folder. Generate the platform files per run
-      # and copy in only android/. Pin the package id explicitly here AND patch
-      # it into build.gradle.kts below so it can never silently drift again.
-      # DO NOT CHANGE applicationId: com.synthetiq.vesper_player (see
-      # docs/PACKAGE_ID.txt). Changing it forces every user to uninstall.
       - name: Generate Android platform scaffold
         run: |
           flutter create --platforms=android --org com.synthetiq --project-name vesper_player __scaffold
@@ -53,7 +55,6 @@ jobs:
           cp -r __scaffold/android/. android/
           chmod +x android/gradlew
           rm -rf __scaffold
-          # flutter create writes INTERNET only into the debug manifest.
           sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET" />\n    <application#' android/app/src/main/AndroidManifest.xml
           python3 - <<'PY'
           from pathlib import Path
@@ -74,7 +75,6 @@ jobs:
               s = s.replace(marker, marker + '\n' + extra, 1)
           if 'requestLegacyExternalStorage' not in s:
               s = s.replace('<application', '<application android:requestLegacyExternalStorage="true"', 1)
-          # Safety net for in-place updates / reinstalls.
           if 'android:allowBackup' not in s:
               s = s.replace('<application', '<application android:allowBackup="true"', 1)
           if 'android:hasFragileUserData' not in s:
@@ -102,26 +102,19 @@ jobs:
           PY
           grep -q 'android.permission.INTERNET' android/app/src/main/AndroidManifest.xml
 
-      # Patch the generated build.gradle.kts: pin applicationId/namespace and use
-      # an explicit release signingConfig backed by the committed keystore.
-      # DO NOT remove the signingConfig block: Flutter's default "debug" fallback
-      # is what produced mismatched signers across releases.
       - name: Pin package id and signing config
         run: |
           python3 - <<'PY'
           from pathlib import Path
           p = Path('android/app/build.gradle.kts')
           s = p.read_text()
-          # Pin namespace/applicationId explicitly.
           if 'namespace = ' in s:
               s = s.replace('namespace = "com.synthetiq.vesper_player"', 'namespace = "com.synthetiq.vesper_player"')
           if 'applicationId' not in s:
               s = s.replace('namespace = "com.synthetiq.vesper_player"',
                             'namespace = "com.synthetiq.vesper_player"\n    defaultConfig {\n        applicationId = "com.synthetiq.vesper_player"\n    }', 1)
-          # Ensure applicationId is set even if defaultConfig exists.
           if 'applicationId = "com.synthetiq.vesper_player"' not in s:
               s = s.replace('defaultConfig {', 'defaultConfig {\n        applicationId = "com.synthetiq.vesper_player"', 1)
-          # Add an explicit release signingConfig (Flutter's template has none).
           if 'create("release")' not in s and "create('release')" not in s:
               s = s.replace('buildTypes {', 'signingConfigs {\n        create("release") {\n            storeFile = file("${rootProject.projectDir}/android_debug.keystore")\n            storePassword = "android"\n            keyAlias = "androiddebugkey"\n            keyPassword = "android"\n        }\n    }\n\n    buildTypes {', 1)
           if 'signingConfig = signingConfigs.getByName("release")' not in s:
@@ -141,12 +134,9 @@ jobs:
           chmod 600 "$HOME/.android/debug.keystore"
           cp android_debug.keystore android/android_debug.keystore
 
-      - name: Optional arm64-only + minify (labelled workflow option)
+      - name: Optional arm64-only + minify
         if: env.BUILD_ARM64_ONLY == 'true'
         run: |
-          # Restrict native libs to arm64-v8a so media_kit/libmpv's other ABIs
-          # (armeabi-v7a, x86_64) are not packaged, and enable R8 + resource
-          # shrinking for the smaller build. Kept behind an explicit opt-in.
           python3 - <<'PY'
           from pathlib import Path
           p = Path('android/app/build.gradle.kts')
@@ -173,32 +163,47 @@ jobs:
         continue-on-error: true
         run: flutter analyze
 
-      # Single APK type for users: universal only. Per-ABI splits are not
-      # attached to the release (their versionCode offsets caused downgrade
-      # failures when mixed with the universal APK).
+      - name: Compute version
+        id: version
+        run: |
+          set -euo pipefail
+          git fetch --tags --force
+          LATEST_TAG="$(git tag --list 'v*' | sort -V | tail -1)"
+          if [ -n "$LATEST_TAG" ]; then
+            LATEST_VER="${LATEST_TAG#v}"
+          else
+            LATEST_VER="0.0.0"
+          fi
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$LATEST_VER"
+          PATCH="${PATCH:-0}"
+          TAG_VER="${MAJOR}.${MINOR}.$((PATCH + 1))"
+          PUB_VER="$(sed -n 's/^version: *//p' pubspec.yaml | head -1 | cut -d+ -f1)"
+          HIGHER="$(printf '%s\n%s\n' "$TAG_VER" "$PUB_VER" | sort -V | tail -1)"
+          if [ "$HIGHER" = "$PUB_VER" ] && [ "$PUB_VER" != "$TAG_VER" ]; then
+            VERSION="$PUB_VER"
+          else
+            VERSION="$TAG_VER"
+          fi
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          BUILD_NUMBER=$((10000 + GITHUB_RUN_NUMBER))
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build_number=$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "previous_tag=$LATEST_TAG" >> "$GITHUB_OUTPUT"
+          echo "Computed version=$VERSION build_number=$BUILD_NUMBER previous_tag=$LATEST_TAG"
+
       - name: Build release APK
         run: |
           set -o pipefail
-          BUILD_NUMBER=$((10000 + GITHUB_RUN_NUMBER))
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            BUILD_NAME="${GITHUB_REF_NAME#v}"
-          else
-            BUILD_NAME="$(sed -n 's/^version: *//p' pubspec.yaml | head -1 | cut -d+ -f1)"
-          fi
+          VERSION="${{ steps.version.outputs.version }}"
+          BUILD_NUMBER="${{ steps.version.outputs.build_number }}"
           TARGET_PLATFORM=""
           if [ "${BUILD_ARM64_ONLY}" = "true" ]; then
             TARGET_PLATFORM="--target-platform android-arm64"
           fi
-          echo "Building with build-name=${BUILD_NAME} build-number=${BUILD_NUMBER} arm64_only=${BUILD_ARM64_ONLY}"
-          flutter build apk --release ${TARGET_PLATFORM} --build-number=$BUILD_NUMBER --build-name="${BUILD_NAME}" > build.log 2>&1 || { echo 'BUILD FAILED'; tail -60 build.log; exit 1; }
-
-      - name: Upload build log on failure
-        if: failure()
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            build.log
-            android/app/src/main/AndroidManifest.xml
+          echo "Building with build-name=${VERSION} build-number=${BUILD_NUMBER}"
+          flutter build apk --release ${TARGET_PLATFORM} --build-number="${BUILD_NUMBER}" --build-name="${VERSION}" > build.log 2>&1 || { echo 'BUILD FAILED'; tail -60 build.log; exit 1; }
 
       - name: Verify APKs and build checksums
         run: |
@@ -209,6 +214,7 @@ jobs:
           echo "Using build-tools: $BT"
           PINNED_PKG="$(cat docs/PACKAGE_ID.txt | tr -d '[:space:]')"
           PINNED_FP="$(cat docs/SIGNING_FINGERPRINT.txt | tr -d '[:space:]')"
+          VERSION="${{ steps.version.outputs.version }}"
           mkdir -p dist
           APK="build/app/outputs/flutter-apk/app-release.apk"
           if [ ! -f "$APK" ]; then
@@ -222,20 +228,15 @@ jobs:
           VC="$(echo "$BADGING" | awk -F"'" '/^package: name=/{print $4; exit}')"
           VN="$(echo "$BADGING" | grep -oP "versionName='\K[^']+" | head -1)"
           echo "package=$PKG versionCode=$VC versionName=$VN"
-          # Tag/version-name gate: the installed app's version must equal the tag.
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            TAG_VERSION="${GITHUB_REF_NAME#v}"
-            if [ "$VN" != "$TAG_VERSION" ]; then
-              echo "VERSION NAME MISMATCH: apk=$VN != tag=$TAG_VERSION" >&2
-              exit 1
-            fi
+          # Version-name gate against computed version.
+          if [ "$VN" != "$VERSION" ]; then
+            echo "VERSION NAME MISMATCH: apk=$VN != computed=$VERSION" >&2
+            exit 1
           fi
-          # Package id gate.
           if [ "$PKG" != "$PINNED_PKG" ]; then
             echo "PACKAGE ID MISMATCH: $PKG != $PINNED_PKG" >&2
             exit 1
           fi
-          # Signer gate.
           CERTS="$("$BT/apksigner" verify --print-certs "$APK" 2>/dev/null)"
           echo "$CERTS" | grep -i "SHA-256"
           FP="$(echo "$CERTS" | grep -i "SHA-256" | head -1 | sed -E 's/.*SHA-256[^:]*:[[:space:]]*//' | tr -d '[:space:]' | tr 'A-F' 'a-f')"
@@ -246,7 +247,6 @@ jobs:
           "$BT/apksigner" verify "$APK"
           "$BT/apksigner" verify --min-sdk-version 24 "$APK"
 
-          # versionCode must be strictly greater than the latest published release.
           LATEST_VC=0
           LATEST_URL="$(curl -s "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/latest" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next((a["browser_download_url"] for a in d.get("assets",[]) if a["name"].endswith(".apk")), ""))')"
           if [ -n "$LATEST_URL" ]; then
@@ -263,52 +263,76 @@ jobs:
           cd dist
           sha256sum ./*.apk > SHA256SUMS
           cat SHA256SUMS
-          # APK size must match SHA256SUMS entry.
           sha256sum -c SHA256SUMS
 
-      - name: Upload verify log on failure
+      - name: Upload logs on failure
         if: failure()
-        uses: softprops/action-gh-release@v2
+        uses: actions/upload-artifact@v4
         with:
-          files: verify.log
+          name: failure-logs
+          path: |
+            build.log
+            verify.log
+          if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
+        if: success()
         with:
           name: apk
           path: dist/*
           if-no-files-found: error
 
-      - name: Attach APK to release
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Create tag and Release
+        if: success()
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ steps.version.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: v${{ steps.version.outputs.version }}
+          make_latest: true
+          generate_release_notes: true
           files: |
             dist/*.apk
             dist/SHA256SUMS
 
-      # Keep the published update manifest pointing at the release that was
-      # just attached, so the documented check.json shape never goes stale.
-      - name: Refresh check.json for the in-app updater
-        if: startsWith(github.ref, 'refs/tags/v')
-        continue-on-error: true
+      - name: Refresh check.json
+        if: success()
         run: |
           set -e
-          TAG="${GITHUB_REF_NAME}"
-          VERSION="${TAG#v}"
-          BUILD_NUMBER=$((10000 + GITHUB_RUN_NUMBER))
-          APK_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${TAG}/app-release.apk"
+          VERSION="${{ steps.version.outputs.version }}"
+          BUILD_NUMBER="${{ steps.version.outputs.build_number }}"
+          PREV_TAG="${{ steps.version.outputs.previous_tag }}"
+          APK_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/v${VERSION}/app-release.apk"
+          SHA256="$(awk '{print $1}' dist/SHA256SUMS | head -1)"
+          SIZE_BYTES="$(stat -c%s dist/app-release.apk)"
+          if [ -n "$PREV_TAG" ]; then
+            CHANGELOG_JSON="$(git log "${PREV_TAG}..HEAD" --format='%s' | python3 -c 'import sys,json; print(json.dumps([l.rstrip() for l in sys.stdin if l.strip()]))')"
+          else
+            CHANGELOG_JSON="$(git log --format='%s' | python3 -c 'import sys,json; print(json.dumps([l.rstrip() for l in sys.stdin if l.strip()]))')"
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch origin main
           git checkout -B main origin/main
-          cat > check.json <<EOF
-          {
-            "version": "${VERSION}",
-            "build": ${BUILD_NUMBER},
-            "apkUrl": "${APK_URL}",
-            "changelog": []
+          python3 - "$VERSION" "$BUILD_NUMBER" "$APK_URL" "$SHA256" "$SIZE_BYTES" "$CHANGELOG_JSON" <<'PY'
+          import json, sys
+          version, build, apk_url, sha256, size, changelog = sys.argv[1:7]
+          data = {
+            "version": version,
+            "build": int(build),
+            "apkUrl": apk_url,
+            "sha256": sha256,
+            "sizeBytes": int(size),
+            "changelog": json.loads(changelog),
           }
-          EOF
+          with open("check.json", "w") as f:
+            json.dump(data, f, indent=2)
+            f.write("\n")
+          PY
           git add check.json
-          git commit -m "Refresh check.json for ${TAG} [skip ci]"
-          git push origin main
+          git commit -m "Refresh check.json for v${VERSION} [skip ci]" || true
+          # push with one retry
+          if ! git push origin main; then
+            git pull --rebase origin main
+            git push origin main
+          fi
