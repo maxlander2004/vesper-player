@@ -197,6 +197,11 @@ class _DetailScreenState extends State<DetailScreen> {
           final aFailed = state.failedPlaybackHosts.contains(Uri.tryParse(a.url)?.host);
           final bFailed = state.failedPlaybackHosts.contains(Uri.tryParse(b.url)?.host);
           if (aFailed != bFailed) return aFailed ? 1 : -1;
+          if (state.dataSaver) {
+            final qa = int.tryParse(a.quality.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+            final qb = int.tryParse(b.quality.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+            if (qa != qb) return qa.compareTo(qb); // lower first
+          }
           return 0;
         });
       StreamSource? chosen;
@@ -1093,10 +1098,14 @@ class _DetailScreenState extends State<DetailScreen> {
             child: Row(
               children: [
                 Expanded(
-                  child: FilledButton.icon(
+                  child: Semantics(
+                    label: 'Play',
+                    button: true,
+                    child: FilledButton.icon(
                     onPressed: _busy ? null : () => _play(detail.episodes.isEmpty ? null : detail.episodes.first),
                     icon: const Icon(Icons.play_arrow),
                     label: Text(playLabel, overflow: TextOverflow.ellipsis),
+                  ),
                   ),
                 ),
                 const SizedBox(width: 8),

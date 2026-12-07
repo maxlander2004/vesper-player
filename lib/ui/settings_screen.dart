@@ -459,6 +459,12 @@ class SettingsScreen extends StatelessWidget {
             value: state.playerAutoplayNext,
             onChanged: (v) => state.setSetting('player.autoplayNext', v ? '1' : '0'),
           ),
+          SwitchListTile(
+            title: const Text('Data saver'),
+            subtitle: const Text('Prefer lower-quality sources to save bandwidth.'),
+            value: state.dataSaver,
+            onChanged: (v) => state.setSetting('player.dataSaver', v ? '1' : '0'),
+          ),
           ListTile(
             title: const Text('Skip-forward seconds'),
             subtitle: Text('Current: ${state.playerSkipIntroSeconds}s'),

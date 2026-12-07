@@ -791,6 +791,9 @@ class AppState extends ChangeNotifier {
 
   /// Ask which source before playing (default OFF): auto-play otherwise.
   bool get askSourceBeforePlay => settings['player.askSource'] == '1';
+
+  /// Data saver: prefer lower-quality sources when enabled.
+  bool get dataSaver => settings['player.dataSaver'] == '1';
   String get preferredAudioLang => settings['player.audioLang'] ?? '';
   String get preferredSubtitleLang => settings['player.subtitleLang'] ?? '';
   bool get playerAutoRotate => settings[_kPlayerAutoRotate] != '0';
