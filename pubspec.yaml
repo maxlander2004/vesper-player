@@ -65,6 +65,10 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  # On-device smoke test (integration_test/smoke_test.dart), run by
+  # .github/workflows/android-smoke.yml against an emulator before a release.
+  integration_test:
+    sdk: flutter
   flutter_lints: ^4.0.0
 
 flutter:

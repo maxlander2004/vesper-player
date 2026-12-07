@@ -1,0 +1,163 @@
+name: Android device smoke test
+
+# Proof that a build actually works on a device, not just that it compiles.
+#
+# The job boots an emulator, runs integration_test/smoke_test.dart (Home renders
+# a module's feed, search returns its result, an interrupted download resumes
+# from its partial file), then installs the *release* APK on the same emulator
+# and checks it launches without crashing. The runtime and download fixes of
+# 0.1.72 were exactly the kind of change that only shows up on a device.
+#
+# Kept separate from the release workflow on purpose: emulator jobs are slow and
+# occasionally flaky, and they must never block publishing a hotfix.
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+    paths:
+      - 'lib/**'
+      - 'integration_test/**'
+      - 'pubspec.yaml'
+      - '.github/workflows/android-smoke.yml'
+  pull_request:
+    paths:
+      - 'lib/**'
+      - 'integration_test/**'
+      - 'pubspec.yaml'
+      - '.github/workflows/android-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      PACKAGE_ID: com.synthetiq.vesper_player
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: false
+
+      # This repo ships no android/ folder (see .gitignore); the release
+      # workflow generates it per run. The debug build needs the same manifest
+      # the release gets, otherwise the foreground download service is missing
+      # and the smoke test fails on a detail the shipped APK does not have.
+      - name: Generate Android platform scaffold
+        run: |
+          flutter create --platforms=android --org com.synthetiq --project-name vesper_player __scaffold
+          mkdir -p android
+          cp -r __scaffold/android/. android/
+          chmod +x android/gradlew
+          rm -rf __scaffold
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('android/app/src/main/AndroidManifest.xml')
+          s = p.read_text()
+          extra = (
+              '    <uses-permission android:name="android.permission.INTERNET" />\n'
+              '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n'
+              '    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />\n'
+              '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n'
+              '    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />\n'
+              '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n'
+              '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />\n'
+              '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n'
+          )
+          if 'FOREGROUND_SERVICE_DATA_SYNC' not in s:
+              s = s.replace('<application', extra + '    <application', 1)
+          if 'networkSecurityConfig' not in s:
+              s = s.replace('<application', '<application android:networkSecurityConfig="@xml/network_security_config"', 1)
+          if 'com.pravera.flutter_foreground_task.service.ForegroundService' not in s:
+              service = (
+                  '    <service android:name="com.pravera.flutter_foreground_task.service.ForegroundService"\n'
+                  '        android:foregroundServiceType="dataSync"\n'
+                  '        android:exported="false" />\n'
+              )
+              s = s.replace('</application>', service + '    </application>', 1)
+          p.write_text(s)
+          PY
+          mkdir -p android/app/src/main/res/xml
+          printf '%s\n' '<?xml version="1.0" encoding="utf-8"?>' '<network-security-config>' '    <base-config cleartextTrafficPermitted="true">' '        <trust-anchors>' '            <certificates src="system" />' '        </trust-anchors>' '    </base-config>' '</network-security-config>' > android/app/src/main/res/xml/network_security_config.xml
+
+      - name: Resolve dependencies
+        run: flutter pub get
+
+      # The emulator needs hardware acceleration; GitHub's Linux runners expose
+      # /dev/kvm, but the runner user is not always in the kvm group.
+      - name: Enable KVM access
+        run: |
+          if [ ! -e /dev/kvm ]; then
+            echo "::error::/dev/kvm is missing; this runner cannot accelerate an emulator."
+            exit 1
+          fi
+          sudo chmod 666 /dev/kvm
+          ls -l /dev/kvm
+
+      - name: Boot emulator, run the smoke test, then launch the release APK
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: true
+          emulator-options: >-
+            -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+            -camera-back none -camera-front none
+          script: |
+            set -euo pipefail
+
+            echo "=== integration test on $(adb devices | sed -n 2p) ==="
+            flutter test integration_test/smoke_test.dart -d emulator-5554 --no-pub 2>&1 | tee smoke.log
+
+            echo "=== release APK ==="
+            flutter build apk --release --build-number=$((10000 + GITHUB_RUN_NUMBER)) 2>&1 | tee release-build.log
+            APK="build/app/outputs/flutter-apk/app-release.apk"
+            test -f "$APK"
+
+            # The debug build from the integration test uses a different signer.
+            adb uninstall "$PACKAGE_ID" || true
+            adb install -r "$APK"
+
+            adb logcat -c
+            adb shell am start -W -n "$PACKAGE_ID/.MainActivity" | tee launch.log
+            sleep 20
+
+            adb shell pidof "$PACKAGE_ID" | tee pid.txt
+            test -s pid.txt
+
+            adb exec-out screencap -p > launch.png
+            adb logcat -d > logcat.txt
+            if grep -q "FATAL EXCEPTION" logcat.txt; then
+              echo "::error::The release APK crashed on launch; see logcat.txt."
+              grep -A 30 "FATAL EXCEPTION" logcat.txt || true
+              exit 1
+            fi
+            echo "Release APK launched and stayed up."
+
+      - name: Upload smoke-test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-smoke
+          path: |
+            smoke.log
+            release-build.log
+            launch.log
+            launch.png
+            logcat.txt
+          if-no-files-found: warn
+          retention-days: 14
