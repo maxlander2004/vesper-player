@@ -110,7 +110,8 @@ class _ModulesPanelState extends State<ModulesPanel> {
     if (result.error.isNotEmpty) return '  ·  health: ${result.error}';
     final total = result.sources.length;
     if (total == 0) return '  ·  health: no sources';
-    return '  ·  health: ${result.okCount}/$total sources OK';
+    final ms = result.elapsedMs > 0 ? ' · ${result.elapsedMs} ms' : '';
+    return '  ·  health: ${result.okCount}/$total sources OK$ms';
   }
 
   Future<void> _showHealth(InstalledModule module) async {
