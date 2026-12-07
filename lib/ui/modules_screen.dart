@@ -227,6 +227,7 @@ class _ModulesPanelState extends State<ModulesPanel> {
                           .where((m) => m.moduleId == module.moduleId)
                           .firstOrNull;
                       final needsUpdate = installed != null &&
+                          installed.pinnedVersion == null &&
                           compareVersions(module.version, installed.version) > 0;
                       if (needsUpdate) {
                         return IconButton(
@@ -258,6 +259,8 @@ class _ModulesPanelState extends State<ModulesPanel> {
                 subtitle: Text(
                   'v${module.version}  ·  '
                   '${module.enabled ? 'enabled' : 'disabled'}'
+                  '${module.pinnedVersion != null ? '  ·  pinned to v${module.pinnedVersion}' : ''}'
+                  '${module.rollbackVersion != null ? '  ·  rollback: v${module.rollbackVersion}' : ''}'
                   '${_healthSuffix(state, module)}',
                 ),
                 onTap: () => _inspect(module),
@@ -278,6 +281,50 @@ class _ModulesPanelState extends State<ModulesPanel> {
                           icon: Icon(Icons.monitor_heart_outlined, color: color),
                           onPressed: () => _showHealth(module),
                         );
+                      },
+                    ),
+                    if (module.rollbackVersion != null)
+                      IconButton(
+                        tooltip: 'Roll back to v${module.rollbackVersion}',
+                        icon: const Icon(Icons.restore),
+                        onPressed: () async {
+                          try {
+                            await state.rollbackModule(module);
+                            if (!mounted) return;
+                            showSnack(context, 'Rolled back to v${module.rollbackVersion}.');
+                          } on Object catch (error) {
+                            if (!mounted) return;
+                            showSnack(context, error.toString());
+                          }
+                        },
+                      ),
+                    IconButton(
+                      tooltip: module.pinnedVersion != null
+                          ? 'Unpin version'
+                          : 'Pin current version',
+                      icon: Icon(
+                        module.pinnedVersion != null
+                            ? Icons.lock
+                            : Icons.lock_open_outlined,
+                      ),
+                      onPressed: () async {
+                        try {
+                          if (module.pinnedVersion != null) {
+                            await state.unpinModuleVersion(module);
+                          } else {
+                            await state.pinModuleVersion(module);
+                          }
+                          if (!mounted) return;
+                          showSnack(
+                            context,
+                            module.pinnedVersion != null
+                                ? 'Version unpinned.'
+                                : 'Pinned to v${module.version}.',
+                          );
+                        } on Object catch (error) {
+                          if (!mounted) return;
+                          showSnack(context, error.toString());
+                        }
                       },
                     ),
                     IconButton(
@@ -428,6 +475,27 @@ class _ModuleHealthDialogState extends State<_ModuleHealthDialog> {
         ),
       ),
       actions: [
+        if (!_running &&
+            _result != null &&
+            (_result!.error.isNotEmpty || _result!.hasFailure) &&
+            widget.module.rollbackVersion != null)
+          TextButton(
+            onPressed: () async {
+              try {
+                await context.read<AppState>().rollbackModule(widget.module);
+                if (!mounted) return;
+                Navigator.of(context).pop();
+                showSnack(
+                  context,
+                  'Rolled back to v${widget.module.rollbackVersion}.',
+                );
+              } on Object catch (error) {
+                if (!mounted) return;
+                showSnack(context, error.toString());
+              }
+            },
+            child: const Text('Roll back'),
+          ),
         TextButton(
           onPressed: _running ? null : _run,
           child: const Text('Re-run'),

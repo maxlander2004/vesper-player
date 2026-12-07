@@ -233,6 +233,17 @@ class AppState extends ChangeNotifier {
     if (_installingModules.contains(module.moduleId)) {
       throw StateError('Installation already in progress for ${module.moduleId}.');
     }
+    final previous = installed
+        .where((m) => m.moduleId == module.moduleId)
+        .firstOrNull;
+    if (previous != null &&
+        previous.pinnedVersion != null &&
+        previous.pinnedVersion != module.version) {
+      throw StateError(
+        '${module.title} is pinned to v${previous.pinnedVersion}. '
+        'Unpin it before updating.',
+      );
+    }
     _installingModules.add(module.moduleId);
     try {
       final result = await installer.install(
@@ -240,10 +251,25 @@ class AppState extends ChangeNotifier {
         appVersion: appVersion,
         allowIncompatible: allowIncompatible,
       );
+      // Preserve the previous version on disk as a rollback target when this
+      // is an update rather than a fresh install.
+      if (previous != null &&
+          previous.version.isNotEmpty &&
+          previous.version != result.version &&
+          previous.installPath.isNotEmpty) {
+        final rolledBack = result.copyWith(
+          rollbackVersion: previous.version,
+          rollbackPath: previous.installPath,
+        );
+        await db.upsertModule(rolledBack);
+      }
       await _disposeRuntimeFor(result.moduleId);
       installed = await db.installedModules();
       notifyListeners();
-      return result;
+      return installed.firstWhere(
+        (m) => m.moduleId == result.moduleId,
+        orElse: () => result,
+      );
     } finally {
       _installingModules.remove(module.moduleId);
     }
@@ -269,6 +295,58 @@ class AppState extends ChangeNotifier {
           where: 'module_id = ?',
           whereArgs: [module.moduleId],
         ));
+    installed = await db.installedModules();
+    notifyListeners();
+  }
+
+  /// Reverts [module] to the version kept from the last update, if any.
+  /// Uses the installed-module health data only indirectly: callers typically
+  /// offer this when a freshly updated module fails its health probe.
+  Future<void> rollbackModule(InstalledModule module) async {
+    if (module.rollbackVersion == null || module.rollbackPath == null) {
+      throw StateError('No previous version to roll back to.');
+    }
+    final rollbackPath = module.rollbackPath!;
+    final rollbackDir = Directory(rollbackPath);
+    if (!await rollbackDir.exists()) {
+      throw StateError('The previous version is no longer on disk.');
+    }
+    final root = await installer.modulesRoot();
+    if (!p.isWithin(root.path, rollbackDir.path)) {
+      throw StateError('Rollback path is outside the modules directory.');
+    }
+    final restored = module.copyWith(
+      version: module.rollbackVersion!,
+      installPath: rollbackPath,
+      clearRollback: true,
+    );
+    await db.upsertModule(restored);
+    final currentDir = Directory(module.installPath);
+    if (currentDir.path != rollbackPath &&
+        await currentDir.exists() &&
+        p.isWithin(root.path, currentDir.path)) {
+      await currentDir.delete(recursive: true);
+    }
+    await _disposeRuntimeFor(module.moduleId);
+    installed = await db.installedModules();
+    notifyListeners();
+  }
+
+  /// Locks [module] to a version (defaults to the currently installed one) so
+  /// catalogue updates are refused until it is unpinned.
+  Future<void> pinModuleVersion(
+    InstalledModule module, {
+    String? version,
+  }) async {
+    final updated = module.copyWith(pinnedVersion: version ?? module.version);
+    await db.upsertModule(updated);
+    installed = await db.installedModules();
+    notifyListeners();
+  }
+
+  Future<void> unpinModuleVersion(InstalledModule module) async {
+    final updated = module.copyWith(clearPinnedVersion: true);
+    await db.upsertModule(updated);
     installed = await db.installedModules();
     notifyListeners();
   }

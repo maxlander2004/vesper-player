@@ -18,6 +18,9 @@ class InstalledModule {
     this.sha256,
     this.enabled = true,
     this.pinned = false,
+    this.rollbackVersion,
+    this.rollbackPath,
+    this.pinnedVersion,
   });
 
   final String moduleId;
@@ -33,19 +36,46 @@ class InstalledModule {
   final bool pinned;
   final DateTime installedAt;
 
-  InstalledModule copyWith({bool? enabled, bool? pinned}) => InstalledModule(
+  /// Version + install path we can revert to if the current one breaks.
+  final String? rollbackVersion;
+  final String? rollbackPath;
+
+  /// When non-null, the module is locked to this version and catalogue
+  /// updates are refused.
+  final String? pinnedVersion;
+
+  InstalledModule copyWith({
+    bool? enabled,
+    bool? pinned,
+    String? version,
+    String? installPath,
+    String? sha256,
+    String? rollbackVersion,
+    String? rollbackPath,
+    String? pinnedVersion,
+    bool clearRollback = false,
+    bool clearPinnedVersion = false,
+  }) =>
+      InstalledModule(
         moduleId: moduleId,
         familyId: familyId,
         name: name,
-        version: version,
+        version: version ?? this.version,
         category: category,
         iconUrl: iconUrl,
         contentType: contentType,
-        installPath: installPath,
-        sha256: sha256,
+        installPath: installPath ?? this.installPath,
+        sha256: sha256 ?? this.sha256,
         enabled: enabled ?? this.enabled,
         pinned: pinned ?? this.pinned,
         installedAt: installedAt,
+        rollbackVersion: clearRollback
+            ? null
+            : (rollbackVersion ?? this.rollbackVersion),
+        rollbackPath: clearRollback ? null : (rollbackPath ?? this.rollbackPath),
+        pinnedVersion: clearPinnedVersion
+            ? null
+            : (pinnedVersion ?? this.pinnedVersion),
       );
 
   Map<String, Object?> toRow() => {
@@ -60,6 +90,9 @@ class InstalledModule {
         'sha256': sha256,
         'enabled': enabled ? 1 : 0,
         'pinned': pinned ? 1 : 0,
+        'rollback_version': rollbackVersion,
+        'rollback_path': rollbackPath,
+        'pinned_version': pinnedVersion,
         'installed_at': installedAt.millisecondsSinceEpoch,
       };
 
@@ -75,6 +108,9 @@ class InstalledModule {
         sha256: row['sha256'] as String?,
         enabled: (row['enabled'] as int?) == 1,
         pinned: (row['pinned'] as int?) == 1,
+        rollbackVersion: row['rollback_version'] as String?,
+        rollbackPath: row['rollback_path'] as String?,
+        pinnedVersion: row['pinned_version'] as String?,
         installedAt: DateTime.fromMillisecondsSinceEpoch(
           (row['installed_at'] as int?) ?? 0,
         ),
@@ -423,7 +459,7 @@ class AppDatabase {
     final path = await getDatabasesPath();
     final opened = await openDatabase(
       p.join(path, 'synthetiq.db'),
-      version: 11,
+      version: 12,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -445,6 +481,9 @@ class AppDatabase {
         sha256 TEXT,
         enabled INTEGER NOT NULL DEFAULT 1,
         pinned INTEGER NOT NULL DEFAULT 0,
+        rollback_version TEXT,
+        rollback_path TEXT,
+        pinned_version TEXT,
         installed_at INTEGER NOT NULL
       )
     ''');
@@ -534,6 +573,19 @@ class AppDatabase {
         await d.execute('ALTER TABLE downloads ADD COLUMN alt_sources_json TEXT');
       } on Object {
         // Column may already exist; ignore.
+      }
+    }
+    if (oldVersion < 12) {
+      for (final col in [
+        'ALTER TABLE modules ADD COLUMN rollback_version TEXT',
+        'ALTER TABLE modules ADD COLUMN rollback_path TEXT',
+        'ALTER TABLE modules ADD COLUMN pinned_version TEXT',
+      ]) {
+        try {
+          await d.execute(col);
+        } on Object {
+          // Column may already exist; ignore.
+        }
       }
     }
     if (oldVersion < 10) {
