@@ -1,26 +1,12 @@
 {
-  "version": "0.1.74",
-  "build": 10270,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.74/app-release.apk",
-  "sha256": "5a689e7a727b3cd247eb87fcc0c5901f16731b2e676fcfc9d411acdc05294113",
+  "version": "0.1.75",
+  "build": 10271,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.75/app-release.apk",
+  "sha256": "a50672a6363a4e55e232e5e91f00f9ca076156ac0f589b1e9f750637e594ff4a",
   "sizeBytes": 168728928,
   "changelog": [
-    "Fix auto-version: only consider stable vX.Y.Z tags",
-    "Publish release on every push to main (auto-version, check.json refresh)",
-    "Refresh check.json for v0.1.74-debug [skip ci]",
-    "Restore CI workflow (build release APK, keep native manifest)",
-    "Add GitHub Actions workflow to build APK",
-    "Add Android TV/casting scaffold (manifest + channel + controls)",
-    "Scaffold PiP (native channel + manifest + Dart helper + button)",
-    "Implement deep links end-to-end (manifest + routing + share)",
-    "Add data saver setting and basic accessibility labels",
-    "Surface per-module probe duration in health suffix",
-    "Add image/manga reader with contract images() hook",
-    "Add shareable diagnostic bundle, SWR home cache, opt-in telemetry",
-    "Clear cached module health after rollback",
-    "Add module rollback and pinned versions",
-    "Merge branch 'main' of https://github.com/maxlander2004/vesper-player",
-    "Add per-module health surface reusing source diagnostics",
-    "Refresh check.json for v0.1.73 [skip ci]"
+    "Merge remote-tracking branch 'origin/main'",
+    "Fix duplicate download runs and stabilize download UI state",
+    "Refresh check.json for v0.1.74 [skip ci]"
   ]
 }
