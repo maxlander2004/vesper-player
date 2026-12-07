@@ -127,7 +127,17 @@ void main() {
       DownloadService.safeFolderName('Fixture Download'),
       '${DownloadService.stableJobHash(running.key)}.part',
     ));
-    final partialBytes = await partFile.exists() ? await partFile.length() : 0;
+    // Let the cancelled attempt finish flushing its sink before measuring, and
+    // make sure the length has settled; a half-flushed file is not a partial
+    // download, it is a moving target.
+    var partialBytes = await partFile.exists() ? await partFile.length() : 0;
+    for (var i = 0; i < 20; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      final next = await partFile.exists() ? await partFile.length() : 0;
+      if (next == partialBytes) break;
+      partialBytes = next;
+    }
+    debugPrint('SMOKE paused: ${_describe(paused)} part=$partialBytes');
     expect(
       partialBytes,
       greaterThan(0),
@@ -143,6 +153,7 @@ void main() {
       'the download to finish',
       timeout: const Duration(minutes: 4),
     );
+    debugPrint('SMOKE done: ${_describe(done)}');
     expect(
       done.status,
       'done',
@@ -152,19 +163,33 @@ void main() {
     final finished = File(done.localPath ?? '');
     expect(await finished.exists(), isTrue, reason: 'no file at ${finished.path}');
     final bytes = await finished.readAsBytes();
-    expect(bytes.length, payload.length);
+    final detail = 'path=${finished.path} size=${bytes.length} '
+        'expected=${payload.length} partAtPause=$partialBytes '
+        'ranges=${server.rangeOffsets} row=${_describe(done)}';
+    debugPrint('SMOKE file: $detail');
+    expect(
+      bytes.length,
+      payload.length,
+      reason: 'the resumed file must contain the whole source · $detail',
+    );
     expect(
       sha256.convert(bytes).toString(),
       sha256.convert(payload).toString(),
-      reason: 'the resumed file must be byte-identical to the source',
+      reason: 'the resumed file must be byte-identical to the source · $detail',
     );
     expect(
       server.rangeOffsets.any((offset) => offset > 0),
       isTrue,
-      reason: 'the resumed request must ask for a byte range, not the whole file',
+      reason: 'the resumed request must ask for a byte range, not the whole '
+          'file · $detail',
     );
   });
 }
+
+String _describe(DownloadEntry entry) =>
+    'id=${entry.id} status=${entry.status} '
+    '${entry.bytesDone}/${entry.bytesTotal} err=${entry.error ?? ''} '
+    'log=${entry.debugLog ?? ''}';
 
 Future<void> _pumpUntil(
   WidgetTester tester,

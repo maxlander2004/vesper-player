@@ -120,15 +120,12 @@ jobs:
           script: |
             set -euo pipefail
 
-            echo "=== integration test on $(adb devices | sed -n 2p) ==="
-            flutter test integration_test/smoke_test.dart -d emulator-5554 --no-pub 2>&1 | tee smoke.log
-
+            # The release APK is checked first so a failing behavioural test
+            # cannot hide whether the artifact users install even launches.
             echo "=== release APK ==="
             flutter build apk --release --build-number=$((10000 + GITHUB_RUN_NUMBER)) 2>&1 | tee release-build.log
             APK="build/app/outputs/flutter-apk/app-release.apk"
             test -f "$APK"
-
-            # The debug build from the integration test uses a different signer.
             adb uninstall "$PACKAGE_ID" || true
             adb install -r "$APK"
 
@@ -147,6 +144,12 @@ jobs:
               exit 1
             fi
             echo "Release APK launched and stayed up."
+
+            # flutter test installs its own debug build, which uses a
+            # different signer than the release APK above.
+            adb uninstall "$PACKAGE_ID" || true
+            echo "=== integration test on $(adb devices | sed -n 2p) ==="
+            flutter test integration_test/smoke_test.dart -d emulator-5554 --no-pub 2>&1 | tee smoke.log
 
       - name: Upload smoke-test evidence
         if: always()
