@@ -55,7 +55,12 @@ globalThis.extractStreamUrl = function (href) {
 /// [AppState.init] does not wait on GitHub in the test.
 class FixtureCatalogueClient extends CatalogueClient {
   @override
-  Future<CatalogueSnapshot> load(String repositoryUrl) async {
+  Future<CatalogueSnapshot> load(
+    String repositoryUrl, {
+    String sourceUrl = '',
+    String sourceName = '',
+    bool sourceIsPrimary = false,
+  }) async {
     return CatalogueSnapshot(
       repositoryUrl: repositoryUrl,
       repository: const RepositoryIndex(

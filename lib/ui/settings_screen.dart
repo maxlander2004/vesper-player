@@ -282,6 +282,106 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
+  Future<void> _manageRepositorySources(
+    BuildContext context,
+    AppState state,
+  ) async {
+    final controller = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Additional module sources'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final source in state.repositorySources.skip(1))
+                SwitchListTile(
+                  title: Text(source.url),
+                  value: source.enabled,
+                  onChanged: (value) =>
+                      state.setRepositorySourceEnabled(source.url, value),
+                  secondary: IconButton(
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () => state.removeRepositorySource(source.url),
+                  ),
+                ),
+              TextField(
+                controller: controller,
+                decoration: const InputDecoration(
+                  hintText: 'https://github.com/owner/repo',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final url = controller.text.trim();
+              if (url.isEmpty) return;
+              try {
+                await state.addRepositorySource(url);
+                controller.clear();
+                if (context.mounted) {
+                  showSnack(context, 'Source added.');
+                }
+              } on Object catch (error) {
+                if (context.mounted) showSnack(context, error.toString());
+              }
+            },
+            child: const Text('Add'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _testRepository(BuildContext context, AppState state) async {
+    final controller = TextEditingController();
+    final url = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Test repository'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(
+            hintText: 'https://github.com/owner/repo',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(context).pop(controller.text.trim()),
+            child: const Text('Test'),
+          ),
+        ],
+      ),
+    );
+    if (url == null || url.isEmpty) return;
+    try {
+      final snapshot = await state.testRepository(url);
+      if (!context.mounted) return;
+      showSnack(
+        context,
+        'Repository OK: ${snapshot.modules.length} modules.',
+      );
+    } on Object catch (error) {
+      if (!context.mounted) return;
+      showSnack(context, 'Repository test failed: $error');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
@@ -326,6 +426,45 @@ class SettingsScreen extends StatelessWidget {
               },
             ),
           ),
+          ListTile(
+            title: const Text('Additional module sources'),
+            subtitle: Text(
+              '${state.repositorySources.length - 1} configured',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: const Icon(Icons.source_outlined),
+            onTap: () => _manageRepositorySources(context, state),
+          ),
+          ListTile(
+            title: const Text('Test a repository'),
+            subtitle: const Text(
+              'Validate a URL and load its catalogue without changing settings.',
+            ),
+            trailing: const Icon(Icons.science_outlined),
+            onTap: () => _testRepository(context, state),
+          ),
+          for (final status in state.repositorySourceStatuses)
+            ListTile(
+              dense: true,
+              title: Text(
+                status.name.isEmpty ? status.url : status.name,
+                style: const TextStyle(fontSize: 13),
+              ),
+              subtitle: Text(
+                '${status.url}\n'
+                '${status.moduleCount} modules · ${status.error ?? 'OK'}',
+                style: const TextStyle(fontSize: 11),
+              ),
+              isThreeLine: true,
+              trailing: Icon(
+                status.ok ? Icons.check_circle : Icons.error_outline,
+                color: status.ok
+                    ? const Color(0xFF39D2A4)
+                    : Colors.redAccent,
+                size: 18,
+              ),
+            ),
           ListTile(
             title: const Text('Reload catalogue'),
             subtitle: Text(

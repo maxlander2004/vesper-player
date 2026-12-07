@@ -213,6 +213,7 @@ class _ModulesPanelState extends State<ModulesPanel> {
               title: Text(module.title),
               subtitle: Text(
                 '${module.category}  ·  v${module.version}'
+                '${module.sourceLabel.isEmpty ? '' : '  ·  ${module.sourceLabel}'}'
                 '${module.purpose.isEmpty ? '' : '  ·  ${module.purpose}'}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -225,7 +226,7 @@ class _ModulesPanelState extends State<ModulesPanel> {
                     )
                   : () {
                       final installed = state.installed
-                          .where((m) => m.moduleId == module.moduleId)
+                          .where((m) => m.moduleId == module.installationModuleId)
                           .firstOrNull;
                       final needsUpdate = installed != null &&
                           installed.pinnedVersion == null &&
@@ -239,7 +240,9 @@ class _ModulesPanelState extends State<ModulesPanel> {
                               : () => _install(state, module),
                         );
                       }
-                      if (installedIds.contains(module.moduleId)) {
+                      if (state.installed.any((m) =>
+                          m.moduleId == module.installationModuleId ||
+                          (m.familyId.isNotEmpty && m.familyId == module.moduleId))) {
                         return const Icon(Icons.check_circle, color: Color(0xFF39D2A4));
                       }
                       return IconButton(

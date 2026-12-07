@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 
 import '../models.dart';
+import 'repository_source.dart';
 
 class CatalogueException implements Exception {
   CatalogueException(this.message);
@@ -23,6 +24,8 @@ class CatalogueSnapshot {
     this.sums = const {},
     this.modules = const [],
     this.warnings = const [],
+    this.sources = const <RepositorySourceStatus>[],
+    this.loadedAt,
   });
 
   final String repositoryUrl;
@@ -33,6 +36,10 @@ class CatalogueSnapshot {
   final Map<String, String> sums;
   final List<CatalogueModule> modules;
   final List<String> warnings;
+
+  /// Per-repository load status for multi-source catalogues.
+  final List<RepositorySourceStatus> sources;
+  final DateTime? loadedAt;
 
   Map<String, String> get defaultModules =>
       catalogue?.defaultModules ?? const <String, String>{};
@@ -59,7 +66,12 @@ class CatalogueClient {
   static const String defaultRepositoryUrl =
       'https://github.com/kas021/Synthetiq-Modules';
 
-  Future<CatalogueSnapshot> load(String repositoryUrl) async {
+  Future<CatalogueSnapshot> load(
+    String repositoryUrl, {
+    String sourceUrl = '',
+    String sourceName = '',
+    bool sourceIsPrimary = false,
+  }) async {
     final (owner, repo) = _parseRepository(repositoryUrl);
     final branch = await _resolveBranch(owner, repo);
     final raw = 'https://raw.githubusercontent.com/$owner/$repo/$branch';
@@ -135,6 +147,11 @@ class CatalogueClient {
       return Uri.parse(raw).resolve(trimmed).toString();
     }
 
+    final resolvedSourceUrl =
+        sourceUrl.trim().isEmpty ? repositoryUrl : sourceUrl.trim();
+    final resolvedSourceName =
+        sourceName.trim().isEmpty ? repository.name : sourceName.trim();
+
     final modules = <CatalogueModule>[
       for (final release in repository.modules)
         CatalogueModule(
@@ -152,6 +169,9 @@ class CatalogueClient {
           ),
           entry: entries[release.fileName],
           checksumFromSums: sums[release.fileName],
+          sourceUrl: resolvedSourceUrl,
+          sourceName: resolvedSourceName,
+          sourceIsPrimary: sourceIsPrimary,
         ),
     ];
 
@@ -192,6 +212,79 @@ class CatalogueClient {
       sums: sums,
       modules: List.unmodifiable(modules),
       warnings: List.unmodifiable(warnings),
+      sources: <RepositorySourceStatus>[
+        RepositorySourceStatus(
+          url: resolvedSourceUrl,
+          name: resolvedSourceName,
+          repositoryId: repository.repositoryId,
+          publishedAt: repository.publishedAt,
+          moduleCount: modules.length,
+          enabled: true,
+          loadedAt: DateTime.now(),
+        ),
+      ],
+      loadedAt: DateTime.now(),
+    );
+  }
+
+  static CatalogueSnapshot mergeCatalogueSources(
+    List<CatalogueSnapshot> loaded,
+    List<RepositorySourceStatus> statuses,
+  ) {
+    if (loaded.isEmpty) {
+      throw ArgumentError('loaded must not be empty');
+    }
+    final primary = loaded.first;
+    final seen = <String>{};
+    final merged = <CatalogueModule>[];
+    final warnings = <String>[];
+    final duplicateNotes = <String>[];
+
+    for (final snap in loaded) {
+      warnings.addAll(
+        snap.warnings.map((w) => '${snap.repository.name}: $w'),
+      );
+      for (final module in snap.modules) {
+        final duplicate = merged
+            .where((m) => m.moduleId == module.moduleId)
+            .toList(growable: false);
+        if (duplicate.isNotEmpty) {
+          duplicateNotes.add(
+            '${module.title}: available from ${module.sourceLabel} '
+            'and ${duplicate.map((m) => m.sourceLabel).join(', ')} '
+            '(versions ${[module.version, ...duplicate.map((m) => m.version)].join(', ')})',
+          );
+        }
+        final key = '${module.moduleId}|${module.sourceUrl}|${module.version}';
+        if (seen.contains(key)) continue;
+        seen.add(key);
+        merged.add(module);
+      }
+    }
+
+    merged.sort((a, b) {
+      if (a.recommended != b.recommended) return a.recommended ? -1 : 1;
+      final versionCompare = compareVersions(b.version, a.version);
+      if (versionCompare != 0) return versionCompare;
+      return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+    });
+
+    if (duplicateNotes.isNotEmpty) {
+      warnings.add(
+        'Duplicate module ids across sources were retained so the sources '
+        'can back each other up: ${duplicateNotes.join('; ')}.',
+      );
+    }
+
+    return CatalogueSnapshot(
+      repositoryUrl: primary.repositoryUrl,
+      repository: primary.repository,
+      catalogue: primary.catalogue,
+      sums: primary.sums,
+      modules: List<CatalogueModule>.unmodifiable(merged),
+      warnings: List<String>.unmodifiable(warnings),
+      sources: List<RepositorySourceStatus>.unmodifiable(statuses),
+      loadedAt: DateTime.now(),
     );
   }
 

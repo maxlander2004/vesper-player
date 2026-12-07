@@ -43,6 +43,7 @@ class ModuleInstaller {
     required String appVersion,
     bool allowIncompatible = false,
     void Function(double progress)? onProgress,
+    String? moduleIdOverride,
   }) async {
     final expected = module.checksum;
     if (expected == null) {
@@ -58,6 +59,9 @@ class ModuleInstaller {
       );
     }
 
+    final installedModuleId = (moduleIdOverride != null && moduleIdOverride.isNotEmpty)
+        ? moduleIdOverride
+        : (module.moduleId.isEmpty ? module.title : module.moduleId);
     onProgress?.call(0.05);
     final tempDir = await getTemporaryDirectory();
     final tempFile = File(p.join(tempDir.path, '${module.fileName}.part'));
@@ -96,7 +100,7 @@ class ModuleInstaller {
       final root = await modulesRoot();
       final targetDir = p.join(
         root.path,
-        _safeSegment(module.moduleId.isEmpty ? module.title : module.moduleId),
+        _safeSegment(installedModuleId),
         _safeSegment(module.version),
       );
       final target = Directory(targetDir);
@@ -122,7 +126,7 @@ class ModuleInstaller {
 
       await File(p.join(tempExtract.path, 'install.json')).writeAsString(
         const JsonEncoder.withIndent('  ').convert({
-          'moduleId': module.moduleId,
+          'moduleId': installedModuleId,
           'familyId': module.release.familyId,
           'identity': module.release.identity,
           'version': module.version,
@@ -152,7 +156,7 @@ class ModuleInstaller {
       }
 
       final installed = InstalledModule(
-        moduleId: module.moduleId.isEmpty ? module.title : module.moduleId,
+        moduleId: installedModuleId,
         familyId: module.release.familyId,
         name: module.title,
         version: module.version,

@@ -47,6 +47,10 @@ class DiagnosticBundle {
     }
     buffer.writeln();
 
+    buffer.writeln('== Repository sources ==');
+    buffer.writeln(state.repositoryDiagnostics());
+    buffer.writeln();
+
     if (sourceReport != null) {
       buffer.writeln(sourceReport.toText());
     }

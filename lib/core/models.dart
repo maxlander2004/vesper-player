@@ -240,11 +240,25 @@ class CatalogueModule {
     required this.release,
     this.entry,
     this.checksumFromSums,
+    this.sourceUrl = '',
+    this.sourceName = '',
+    this.sourceIsPrimary = true,
   });
 
   final ModuleRelease release;
   final CatalogueEntry? entry;
   final String? checksumFromSums;
+
+  /// Repository this module came from.
+  final String sourceUrl;
+  final String sourceName;
+
+  /// Primary source modules keep their normal module id. Secondary source
+  /// modules are installed under a source-specific id so the same plugin from
+  /// two repositories can coexist and back each other up during search.
+  final bool sourceIsPrimary;
+
+  String get sourceLabel => sourceName.isNotEmpty ? sourceName : sourceUrl;
 
   String get fileName => release.fileName;
   String get moduleId => release.moduleId;
@@ -273,6 +287,15 @@ class CatalogueModule {
     }
     final fallback = release.sha256;
     return (fallback == null || fallback.isEmpty) ? null : fallback.toLowerCase();
+  }
+
+  /// Installed module id. Secondary sources get a stable source-specific
+  /// suffix so duplicate plugins from different repositories can both be
+  /// installed and queried during search.
+  String get installationModuleId {
+    if (sourceIsPrimary || sourceUrl.trim().isEmpty) return moduleId;
+    final hash = sourceUrl.hashCode.abs().toRadixString(16);
+    return '${moduleId}@$hash';
   }
 
   /// True when the two published checksums disagree, which means the

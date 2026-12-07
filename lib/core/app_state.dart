@@ -12,6 +12,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'catalogue/catalogue_client.dart';
+import 'catalogue/repository_source.dart';
 import 'feature_flags.dart';
 import 'catalogue/module_installer.dart';
 import 'db/app_database.dart';
@@ -39,6 +40,8 @@ class AppState extends ChangeNotifier {
   }
 
   static const String _kRepositoryUrl = 'repositoryUrl';
+  static const String _kSecondaryRepositoryUrl = 'secondaryRepositoryUrl';
+  static const String _kRepositorySources = 'repositorySources';
   static const String _kUpdateUrl = 'updateUrl';
   static const String _kWifiOnly = 'wifiOnly';
   static const String _kAllowIncompatible = 'allowIncompatible';
@@ -61,6 +64,23 @@ class AppState extends ChangeNotifier {
   final ModuleInstaller installer;
 
   CatalogueSnapshot? snapshot;
+
+  /// Last catalogue that loaded successfully, used for rollback when a refresh
+  /// fails completely.
+  CatalogueSnapshot? _lastSuccessfulSnapshot;
+
+  /// Per-URL cache of the last successful catalogue, used when a source is
+  /// temporarily unreachable.
+  final Map<String, CatalogueSnapshot> _catalogueCache =
+      <String, CatalogueSnapshot>{};
+
+  /// Separate per-source status, available even before/without a snapshot.
+  List<RepositorySourceStatus> _repositorySourceStatuses =
+      const <RepositorySourceStatus>[];
+
+  /// Last error per source URL.
+  final Map<String, String> _repositoryErrors = <String, String>{};
+
   List<InstalledModule> installed = const [];
   List<SavedItem> library = const [];
   List<DownloadEntry> downloadList = const [];
@@ -114,6 +134,67 @@ class AppState extends ChangeNotifier {
 
   String get repositoryUrl =>
       settings[_kRepositoryUrl] ?? CatalogueClient.defaultRepositoryUrl;
+
+  /// Optional second catalogue. Empty means "disabled". Its modules are merged
+  /// into the primary catalogue, with the primary winning on duplicate module
+  /// ids, so an experimental source can be tried and removed without losing the
+  /// default one.
+  String get secondaryRepositoryUrl =>
+      (settings[_kSecondaryRepositoryUrl] ?? '').trim();
+
+  /// All configured sources, primary first. The primary source is always
+  /// enabled; additional sources can be enabled or disabled individually.
+  List<RepositorySource> get repositorySources {
+    final primary = normalizeRepositoryUrl(repositoryUrl);
+    final extras = decodeRepositorySources(settings[_kRepositorySources]);
+    final result = <RepositorySource>[
+      RepositorySource(url: primary, enabled: true, name: 'Primary'),
+    ];
+    final seen = <String>{primary};
+    for (final source in extras) {
+      final normalized = normalizeRepositoryUrl(source.url);
+      if (normalized.isEmpty || seen.contains(normalized)) continue;
+      seen.add(normalized);
+      result.add(source.copyWith(url: normalized));
+    }
+    // Migrate the old single secondary URL into the source list view.
+    final legacy = normalizeRepositoryUrl(secondaryRepositoryUrl);
+    if (legacy.isNotEmpty &&
+        legacy != primary &&
+        !result.any((s) => s.normalizedUrl == legacy)) {
+      result.add(RepositorySource(url: legacy, enabled: true, name: 'Secondary'));
+    }
+    return List<RepositorySource>.unmodifiable(result);
+  }
+
+  List<RepositorySourceStatus> get repositorySourceStatuses =>
+      List<RepositorySourceStatus>.unmodifiable(_repositorySourceStatuses);
+
+  Map<String, String> get repositoryErrors =>
+      Map<String, String>.unmodifiable(_repositoryErrors);
+
+  static String normalizeRepositoryUrl(String value) {
+    var url = value.trim();
+    while (url.endsWith('/')) {
+      url = url.substring(0, url.length - 1);
+    }
+    if (url.toLowerCase().endsWith('.git')) {
+      url = url.substring(0, url.length - 4);
+    }
+    return url;
+  }
+
+  static bool isValidRepositoryUrl(String value) {
+    final normalized = normalizeRepositoryUrl(value);
+    final uri = Uri.tryParse(normalized);
+    if (uri == null) return false;
+    if (uri.scheme.toLowerCase() != 'https') return false;
+    if (uri.host.toLowerCase() != 'github.com') return false;
+    final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+    return segments.length >= 2;
+  }
+
+  CatalogueSnapshot? get lastSuccessfulCatalogue => _lastSuccessfulSnapshot;
   String get updateUrl => settings[_kUpdateUrl] ?? UpdateChecker.defaultCheckUrl;
   bool get wifiOnly => settings[_kWifiOnly] == '1';
   bool get allowIncompatible => settings[_kAllowIncompatible] == '1';
@@ -183,7 +264,20 @@ class AppState extends ChangeNotifier {
       unawaited(_reloadDownloads());
     });
     notifyListeners();
+    await _migrateRepositorySources();
     await refreshCatalogue();
+  }
+
+  Future<void> _migrateRepositorySources() async {
+    if (settings[_kRepositorySources] != null) return;
+    final legacy = normalizeRepositoryUrl(secondaryRepositoryUrl);
+    if (legacy.isEmpty) return;
+    await setSetting(
+      _kRepositorySources,
+      encodeRepositorySources(<RepositorySource>[
+        RepositorySource(url: legacy, enabled: true, name: 'Secondary'),
+      ]),
+    );
   }
 
   Future<void> _migrateLegacyPlayerSettings() async {
@@ -216,11 +310,95 @@ class AppState extends ChangeNotifier {
   Future<void> refreshCatalogue() async {
     loadingCatalogue = true;
     catalogueError = null;
+    _repositoryErrors.clear();
     notifyListeners();
     try {
-      snapshot = await catalogue.load(repositoryUrl);
-      catalogueError = null;
+      final sources = repositorySources
+          .where((source) => source.enabled)
+          .toList(growable: false);
+      if (sources.isEmpty) {
+        throw StateError('No enabled repository sources.');
+      }
+
+      final loaded = <CatalogueSnapshot>[];
+      final statuses = <RepositorySourceStatus>[];
+      for (final source in sources) {
+        final normalized = normalizeRepositoryUrl(source.url);
+        final isPrimary = normalized == normalizeRepositoryUrl(repositoryUrl);
+        try {
+          final snap = await catalogue.load(
+            normalized,
+            sourceUrl: normalized,
+            sourceName: source.name ?? (isPrimary ? 'Primary' : 'Repository'),
+            sourceIsPrimary: isPrimary,
+          );
+          final status = RepositorySourceStatus(
+            url: normalized,
+            name: snap.repository.name,
+            repositoryId: snap.repository.repositoryId,
+            publishedAt: snap.repository.publishedAt,
+            moduleCount: snap.modules.length,
+            enabled: true,
+            loadedAt: DateTime.now(),
+          );
+          statuses.add(status);
+          _catalogueCache[normalized] = snap;
+          loaded.add(snap);
+        } on Object catch (error) {
+          final cached = _catalogueCache[normalized];
+          if (cached != null) {
+            statuses.add(RepositorySourceStatus(
+              url: normalized,
+              name: cached.repository.name,
+              repositoryId: cached.repository.repositoryId,
+              publishedAt: cached.repository.publishedAt,
+              moduleCount: cached.modules.length,
+              enabled: true,
+              error: '$error (using cached catalogue)',
+              loadedAt: DateTime.now(),
+              usedCache: true,
+            ));
+            loaded.add(cached);
+          } else {
+            statuses.add(RepositorySourceStatus(
+              url: normalized,
+              name: source.name ?? 'Repository',
+              enabled: true,
+              error: error.toString(),
+              loadedAt: DateTime.now(),
+            ));
+            _repositoryErrors[normalized] = error.toString();
+          }
+        }
+      }
+
+      if (loaded.isEmpty) {
+        if (_lastSuccessfulSnapshot != null) {
+          snapshot = _lastSuccessfulSnapshot;
+          _repositorySourceStatuses = statuses;
+          catalogueError =
+              'All repositories failed; showing last successful catalogue.';
+          loadingCatalogue = false;
+          notifyListeners();
+          return;
+        }
+        _repositorySourceStatuses = statuses;
+        throw StateError(
+          'All repositories failed: ${_repositoryErrors.values.join('; ')}',
+        );
+      }
+
+      final merged = CatalogueClient.mergeCatalogueSources(loaded, statuses);
+      snapshot = merged;
+      _lastSuccessfulSnapshot = merged;
+      _repositorySourceStatuses = statuses;
+      catalogueError = _repositoryErrors.isEmpty
+          ? null
+          : 'Some repositories failed; using available sources.';
     } on Object catch (error) {
+      if (_lastSuccessfulSnapshot != null) {
+        snapshot = _lastSuccessfulSnapshot;
+      }
       catalogueError = 'Catalogue refresh failed; showing last successful '
           'catalogue. $error';
     } finally {
@@ -229,12 +407,14 @@ class AppState extends ChangeNotifier {
     }
   }
 
+
   Future<InstalledModule> installModule(CatalogueModule module) async {
-    if (_installingModules.contains(module.moduleId)) {
-      throw StateError('Installation already in progress for ${module.moduleId}.');
+    final installId = module.installationModuleId;
+    if (_installingModules.contains(installId)) {
+      throw StateError('Installation already in progress for ${module.title}.');
     }
     final previous = installed
-        .where((m) => m.moduleId == module.moduleId)
+        .where((m) => m.moduleId == installId)
         .firstOrNull;
     if (previous != null &&
         previous.pinnedVersion != null &&
@@ -244,12 +424,13 @@ class AppState extends ChangeNotifier {
         'Unpin it before updating.',
       );
     }
-    _installingModules.add(module.moduleId);
+    _installingModules.add(installId);
     try {
       final result = await installer.install(
         module,
         appVersion: appVersion,
         allowIncompatible: allowIncompatible,
+        moduleIdOverride: installId,
       );
       // Preserve the previous version on disk as a rollback target when this
       // is an update rather than a fresh install.
@@ -271,7 +452,7 @@ class AppState extends ChangeNotifier {
         orElse: () => result,
       );
     } finally {
-      _installingModules.remove(module.moduleId);
+      _installingModules.remove(installId);
     }
   }
 
@@ -842,7 +1023,11 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> setSetting(String key, String value) async {
-    await db.setSetting(key, value);
+    var normalized = value;
+    if (key == _kRepositoryUrl || key == _kSecondaryRepositoryUrl) {
+      normalized = normalizeRepositoryUrl(value);
+    }
+    await db.setSetting(key, normalized);
     settings = await db.allSettings();
     notifyListeners();
   }
@@ -1294,6 +1479,80 @@ class AppState extends ChangeNotifier {
   Future<void> resetRepositoryUrl() async {
     await setSetting(_kRepositoryUrl, CatalogueClient.defaultRepositoryUrl);
     await refreshCatalogue();
+  }
+
+  Future<void> resetSecondaryRepositoryUrl() async {
+    await setSetting(_kSecondaryRepositoryUrl, '');
+    await setSetting(_kRepositorySources, '');
+    await refreshCatalogue();
+  }
+
+  Future<void> addRepositorySource(String url) async {
+    final normalized = normalizeRepositoryUrl(url);
+    if (!isValidRepositoryUrl(normalized)) {
+      throw ArgumentError('Invalid repository URL: $url');
+    }
+    final existing = decodeRepositorySources(settings[_kRepositorySources]);
+    if (existing.any((s) => s.normalizedUrl == normalized)) return;
+    final updated = <RepositorySource>[
+      ...existing,
+      RepositorySource(url: normalized, enabled: true),
+    ];
+    await setSetting(_kRepositorySources, encodeRepositorySources(updated));
+    await refreshCatalogue();
+  }
+
+  Future<void> removeRepositorySource(String url) async {
+    final normalized = normalizeRepositoryUrl(url);
+    final existing = decodeRepositorySources(settings[_kRepositorySources]);
+    final updated = existing
+        .where((s) => s.normalizedUrl != normalized)
+        .toList(growable: false);
+    await setSetting(_kRepositorySources, encodeRepositorySources(updated));
+    await refreshCatalogue();
+  }
+
+  Future<void> setRepositorySourceEnabled(String url, bool enabled) async {
+    final normalized = normalizeRepositoryUrl(url);
+    final existing = decodeRepositorySources(settings[_kRepositorySources]);
+    final updated = existing
+        .map((s) => s.normalizedUrl == normalized
+            ? s.copyWith(enabled: enabled)
+            : s)
+        .toList(growable: false);
+    await setSetting(_kRepositorySources, encodeRepositorySources(updated));
+    await refreshCatalogue();
+  }
+
+  Future<CatalogueSnapshot> testRepository(String url) async {
+    final normalized = normalizeRepositoryUrl(url);
+    if (!isValidRepositoryUrl(normalized)) {
+      throw ArgumentError('Invalid repository URL: $url');
+    }
+    final snap = await catalogue.load(
+      normalized,
+      sourceUrl: normalized,
+      sourceName: 'Tested repository',
+      sourceIsPrimary: false,
+    );
+    _catalogueCache[normalized] = snap;
+    return snap;
+  }
+
+  String repositoryDiagnostics() {
+    final buffer = StringBuffer()..writeln('Repository sources');
+    for (final status in repositorySourceStatuses) {
+      buffer.writeln(
+        '${status.url} · ${status.name.isEmpty ? 'unknown' : status.name} · '
+        '${status.moduleCount} modules · '
+        '${status.error ?? 'OK'}',
+      );
+    }
+    if (snapshot != null) {
+      buffer.writeln('merged modules: ${snapshot!.modules.length}');
+      buffer.writeln('warnings: ${snapshot!.warnings.length}');
+    }
+    return buffer.toString();
   }
 
   Future<UpdateCheckResult> checkForUpdate() async {
