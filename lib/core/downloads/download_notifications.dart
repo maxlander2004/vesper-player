@@ -44,9 +44,12 @@ class DownloadNotificationManager {
   bool _initialized = false;
   bool _running = false;
 
+  /// Set when the foreground service itself cannot run on this device, so a
+  /// failed start is not retried on every progress tick.
+  bool _unavailable = false;
+
   Future<void> init() async {
     if (_initialized) return;
-    _initialized = true;
     FlutterForegroundTask.init(
       androidNotificationOptions: AndroidNotificationOptions(
         channelId: 'vesper_downloads',
@@ -66,28 +69,46 @@ class DownloadNotificationManager {
         allowWifiLock: false,
       ),
     );
+    _initialized = true;
   }
 
+  /// Starts the notification, best effort.
+  ///
+  /// Nothing here may throw: it runs from unawaited progress hooks, so a
+  /// denied or dismissed notification prompt (a PlatformException) and a
+  /// foreground service the OS refuses to start both used to surface as an
+  /// unhandled error mid-download. The transfer matters; the notification does
+  /// not.
   Future<void> start() async {
-    await init();
-    if (_running) return;
-    if (Platform.isAndroid) {
-      final perm = await FlutterForegroundTask.checkNotificationPermission();
-      if (perm != NotificationPermission.granted) {
-        await FlutterForegroundTask.requestNotificationPermission();
+    if (_unavailable) return;
+    try {
+      await init();
+      if (_running) return;
+      if (Platform.isAndroid) {
+        try {
+          final perm = await FlutterForegroundTask.checkNotificationPermission();
+          if (perm != NotificationPermission.granted) {
+            await FlutterForegroundTask.requestNotificationPermission();
+          }
+        } on Object {
+          // Prompt dismissed, permission denied, or no notification support.
+        }
       }
-    }
-    if (await FlutterForegroundTask.isRunningService) {
+      if (await FlutterForegroundTask.isRunningService) {
+        _running = true;
+        return;
+      }
+      await FlutterForegroundTask.startService(
+        serviceId: 9001,
+        notificationTitle: 'Vesper downloads',
+        notificationText: 'Starting…',
+        callback: downloadTaskCallback,
+      );
       _running = true;
-      return;
+    } on Object {
+      _running = false;
+      _unavailable = true;
     }
-    await FlutterForegroundTask.startService(
-      serviceId: 9001,
-      notificationTitle: 'Vesper downloads',
-      notificationText: 'Starting…',
-      callback: downloadTaskCallback,
-    );
-    _running = true;
   }
 
   Future<void> update({
@@ -98,6 +119,7 @@ class DownloadNotificationManager {
     required int queued,
   }) async {
     if (!_running) await start();
+    if (!_running) return;
     final progress = totalBytes > 0
         ? '${formatBytes(doneBytes)} of ${formatBytes(totalBytes)}'
         : (doneBytes > 0
