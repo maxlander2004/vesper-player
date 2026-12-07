@@ -10,6 +10,8 @@ import 'package:provider/provider.dart';
 
 import '../core/app_state.dart';
 import '../core/crash_log.dart';
+import '../core/feature_flags.dart';
+import 'diagnostics_screen.dart';
 import '../core/update/update_controller.dart';
 import 'modules_screen.dart';
 import 'update_check_row.dart';
@@ -597,6 +599,24 @@ class SettingsScreen extends StatelessWidget {
               showSnack(context, 'Removed $removed file(s).');
             },
           ),
+          if (kSourceDiagnostics) ...[
+            const Divider(),
+            const SectionHeader('Diagnostics'),
+            ListTile(
+              leading: const Icon(Icons.troubleshoot_outlined),
+              title: const Text('Plugin source diagnostics'),
+              subtitle: const Text(
+                'Probe every installed plugin\'s sources through the shared '
+                'source service and copy one report.',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const SourceDiagnosticsScreen(),
+                ),
+              ),
+            ),
+          ],
           const Divider(),
           const SectionHeader('Backup'),
           ListTile(
