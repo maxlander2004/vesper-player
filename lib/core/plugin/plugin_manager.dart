@@ -11,11 +11,16 @@ import 'plugin.dart';
 class PluginManager extends ChangeNotifier {
   PluginManager({required this.state}) {
     state.addListener(_onStateChanged);
-    _previousInstalled = state.installed.map((m) => m.moduleId).toSet();
+    _previousEnabled = state.enabledModules.map((m) => m.moduleId).toSet();
   }
 
   final AppState state;
-  Set<String> _previousInstalled = <String>{};
+
+  /// The enabled module ids the current plugin list was built from. Tracking
+  /// enabled (not merely installed) matters: enabling or disabling a module in
+  /// Settings changes what Home and Search should query, and the list used to
+  /// stay stale until the app restarted.
+  Set<String> _previousEnabled = <String>{};
 
   static const String _kActivePlugin = 'active_plugin_id';
 
@@ -42,10 +47,10 @@ class PluginManager extends ChangeNotifier {
 
   /// Rebuilds the plugin list from the currently installed+enabled modules.
   void _onStateChanged() {
-    final now = state.installed.map((m) => m.moduleId).toSet();
-    if (now.length != _previousInstalled.length ||
-        !now.containsAll(_previousInstalled)) {
-      _previousInstalled = now;
+    final now = state.enabledModules.map((m) => m.moduleId).toSet();
+    if (now.length != _previousEnabled.length ||
+        !now.containsAll(_previousEnabled)) {
+      _previousEnabled = now;
       unawaited(rebuild());
     }
   }

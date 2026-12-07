@@ -60,6 +60,7 @@ jobs:
           p = Path('android/app/src/main/AndroidManifest.xml')
           s = p.read_text()
           extra = (
+              '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n'
               '    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />\n'
               '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n'
               '    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />\n'

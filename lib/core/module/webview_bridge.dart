@@ -42,7 +42,12 @@ class WebviewJsEngine {
   final Dio _dio;
   final Map<String, Completer<String>> _calls = {};
   final StreamController<String> _logs = StreamController<String>.broadcast();
-  final Completer<void> _pageReady = Completer<void>();
+
+  /// Completes when the current page load has finished. Replaced for every
+  /// load attempt: a page that failed once used to leave a completed-with-error
+  /// future here, so every later call on the engine failed instantly.
+  Completer<void>? _pageCompleter;
+  Completer<void>? _pageReady;
 
   WebViewController? _controller;
   var _seq = 0;
@@ -59,7 +64,8 @@ class WebviewJsEngine {
 
   Future<void> start() async {
     if (_started) {
-      await _pageReady.future;
+      final ready = _pageReady;
+      if (ready != null) await ready.future;
       return;
     }
     _started = true;
@@ -73,12 +79,24 @@ class WebviewJsEngine {
       ..setNavigationDelegate(
         NavigationDelegate(
           onPageFinished: (_) {
-            if (!_pageReady.isCompleted) _pageReady.complete();
+            final ready = _pageCompleter;
+            if (ready != null && !ready.isCompleted) ready.complete();
           },
           onWebResourceError: (error) {
-            if (!_pageReady.isCompleted) {
-              _pageReady.completeError(
-                ModuleRuntimeException('The WebView could not start: ${error.description}'),
+            // Android reports a failed *subresource* through the same callback.
+            // The shell page's https base URL makes the WebView ask for a
+            // favicon on a host that never resolves, and failing the load for
+            // that kept every module from ever starting.
+            if (error.isForMainFrame == false) {
+              _log('subresource failed: ${error.description}');
+              return;
+            }
+            final ready = _pageCompleter;
+            if (ready != null && !ready.isCompleted) {
+              ready.completeError(
+                ModuleRuntimeException(
+                  'The WebView could not start: ${error.description}',
+                ),
               );
             }
           },
@@ -94,7 +112,13 @@ class WebviewJsEngine {
     // the whole module on the first frame.
     Object? lastError;
     var started = false;
-    for (var attempt = 0; attempt < 12 && !started; attempt++) {
+    var loadAttempts = 0;
+    var pageAttempts = 0;
+    // A rejected load is usually the platform view not existing yet, which a
+    // short retry covers. A page that itself reports a main-frame error is
+    // retried only twice in case it raced the same gap.
+    while (!started && loadAttempts < 12 && pageAttempts < 3) {
+      final ready = _pageCompleter = Completer<void>();
       try {
         await controller
             .loadHtmlString(
@@ -102,24 +126,55 @@ class WebviewJsEngine {
               baseUrl: 'https://module.synthetiq.invalid/',
             )
             .timeout(_pageTimeout);
+        await ready.future.timeout(_pageTimeout);
         started = true;
       } on TimeoutException {
         throw ModuleRuntimeException('The WebView did not finish starting.');
+      } on ModuleRuntimeException catch (error) {
+        lastError = error;
+        pageAttempts++;
+        await Future<void>.delayed(Duration(milliseconds: 100 * pageAttempts));
       } on Object catch (error) {
         lastError = error;
-        await Future<void>.delayed(Duration(milliseconds: 100 * (attempt + 1)));
+        loadAttempts++;
+        await Future<void>.delayed(Duration(milliseconds: 100 * loadAttempts));
       }
     }
     if (!started) {
+      _started = false;
+      _pageCompleter = null;
       throw ModuleRuntimeException(
         'The WebView could not start: ${lastError ?? 'unknown error'}',
       );
     }
-    try {
-      await _pageReady.future.timeout(_pageTimeout);
-    } on TimeoutException {
-      throw ModuleRuntimeException('The WebView did not finish starting.');
+    _pageReady = _pageCompleter;
+    await _waitForBridge();
+  }
+
+  /// `onPageFinished` can land a moment before the inline bridge is callable.
+  /// Poll briefly instead of injecting the module into a page that has no
+  /// postMessage/`__callModule` yet. Never throws: the first call then reports
+  /// its own, clearer error.
+  Future<void> _waitForBridge() async {
+    final controller = _controller;
+    if (controller == null) return;
+    for (var i = 0; i < 20; i++) {
+      try {
+        final result = await controller.runJavaScriptReturningResult(
+          'typeof window.__callModule',
+        );
+        if (result.toString().contains('function')) return;
+      } on Object {
+        // The page is not ready to run script yet; keep polling.
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 50));
     }
+    _log('the page bridge never became callable');
+  }
+
+  void _log(String message) {
+    if (_logs.isClosed) return;
+    _logs.add(message);
   }
 
   /// Injects the module's index.js. A syntax error inside it would otherwise

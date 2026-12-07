@@ -142,12 +142,26 @@ class DownloadService {
   final Set<int> _activeIds = <int>{};
   final List<Completer<void>> _slotWaiters = <Completer<void>>[];
   Completer<void>? _wakeCompleter;
+  bool _wakePending = false;
+
+  /// Wakes the pump. A resume can land in the gap between the pump deciding
+  /// there is nothing to run and going to sleep; that wake used to be dropped,
+  /// so a resumed row stayed queued until some unrelated change arrived.
   void _wake() {
     final c = _wakeCompleter;
     _wakeCompleter = null;
-    if (c != null && !c.isCompleted) c.complete();
+    if (c != null && !c.isCompleted) {
+      c.complete();
+    } else {
+      _wakePending = true;
+    }
   }
+
   Future<void> _waitForWake() {
+    if (_wakePending) {
+      _wakePending = false;
+      return Future<void>.value();
+    }
     _wakeCompleter ??= Completer<void>();
     return _wakeCompleter!.future;
   }
@@ -521,9 +535,18 @@ class DownloadService {
     }
   }
 
+  /// Whether the device is on wifi.
+  ///
+  /// A platform that cannot answer is treated as wifi: the wifi-only rule is a
+  /// courtesy, and letting a connectivity error escape here used to abort the
+  /// whole pump, so resuming a row looked like it did nothing.
   Future<bool> _isWifi() async {
-    final result = await Connectivity().checkConnectivity();
-    return result.contains(ConnectivityResult.wifi);
+    try {
+      final result = await Connectivity().checkConnectivity();
+      return result.contains(ConnectivityResult.wifi);
+    } on Object {
+      return true;
+    }
   }
 
   Future<void> _waitUntilWifi() async {
