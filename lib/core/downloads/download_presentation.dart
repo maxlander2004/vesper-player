@@ -228,7 +228,7 @@ class DownloadGroup {
   String get subtitle {
     final parts = <String>[];
     parts.add('${entries.length} episode${entries.length == 1 ? '' : 's'}');
-    if (activeCount > 0) parts.add('$activeCount active');
+    if (activeCount > 0) parts.add('$activeCount downloading');
     if (queuedCount > 0) parts.add('$queuedCount queued');
     if (pausedCount > 0) parts.add('$pausedCount paused');
     return parts.join(' · ');
