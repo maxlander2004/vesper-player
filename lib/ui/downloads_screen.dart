@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 import '../core/app_state.dart';
 import '../core/db/app_database.dart';
 import '../core/downloads/download_presentation.dart';
+import '../core/downloads/download_service.dart';
 import '../core/downloads/free_space.dart';
 import '../core/format.dart';
 import '../core/models.dart';
@@ -355,7 +356,9 @@ class _DownloadsV2State extends State<_DownloadsV2> {
       try {
         switch (action) {
           case 'pause':
-            if (entry.status == 'running' || entry.status == 'queued') {
+            if (entry.status == 'running' ||
+                entry.status == 'preparing' ||
+                entry.status == 'queued') {
               await _state.pauseDownload(entry);
               done++;
             } else {
@@ -653,7 +656,10 @@ class _DownloadsV2State extends State<_DownloadsV2> {
             count: _selected.length,
             hasRunning: _state.downloadList
                 .where((e) => _selected.contains(e.key))
-                .any((e) => e.status == 'running' || e.status == 'queued'),
+                .any((e) =>
+                    e.status == 'running' ||
+                    e.status == 'preparing' ||
+                    e.status == 'queued'),
             hasPaused: _state.downloadList
                 .where((e) => _selected.contains(e.key))
                 .any((e) => e.status == 'paused' || e.status == 'queued' || e.status == 'failed'),
@@ -851,12 +857,12 @@ class _DownloadsV2State extends State<_DownloadsV2> {
                   TextButton.icon(
                     onPressed: () {
                       Clipboard.setData(
-                        ClipboardData(text: entry.debugLog ?? ''),
+                        ClipboardData(text: downloadDiagnosticsText(entry)),
                       );
-                      showSnack(context, 'Debug log copied.');
+                      showSnack(context, 'Diagnostics copied.');
                     },
                     icon: const Icon(Icons.copy, size: 18),
-                    label: const Text('Copy log'),
+                    label: const Text('Copy diagnostics'),
                   ),
                 ],
               ),
@@ -866,6 +872,28 @@ class _DownloadsV2State extends State<_DownloadsV2> {
       ),
     );
   }
+}
+
+/// One text block for support: row state plus the per-attempt probe log
+/// (host, header profile, status, reason, timings) written by the downloader.
+String downloadDiagnosticsText(DownloadEntry entry) {
+  final buffer = StringBuffer()
+    ..writeln('Vesper download diagnostics')
+    ..writeln('title: ${entry.title}')
+    ..writeln('plugin: ${entry.moduleId}')
+    ..writeln('url host: ${Uri.tryParse(entry.url)?.host ?? ''}')
+    ..writeln('kind: ${entry.kind}')
+    ..writeln('quality: ${entry.quality}')
+    ..writeln('status: ${entry.status}')
+    ..writeln('size: ${entry.bytesDone} / ${entry.bytesTotal}'
+        '${entry.totalIsEstimate ? ' (estimate)' : ''}')
+    ..writeln('retries: ${entry.bytesDone > 0 ? 'resumed' : 'none'}')
+    ..writeln('error: ${entry.error ?? ''}')
+    ..writeln('alternates left: '
+        '${DownloadService.parseAltSources(entry.altSourcesJson).length}')
+    ..writeln()
+    ..writeln(entry.debugLog ?? 'No debug log available.');
+  return buffer.toString();
 }
 
 class _DetailRow extends StatelessWidget {
@@ -1828,7 +1856,10 @@ class _LegacyDownloadsViewState extends State<_LegacyDownloadsView>
         .where((e) => e.status == 'done')
         .fold<int>(0, (sum, e) => sum + e.bytesDone);
     final activeCount = items
-        .where((e) => e.status == 'running' || e.status == 'queued')
+        .where((e) =>
+            e.status == 'running' ||
+            e.status == 'preparing' ||
+            e.status == 'queued')
         .length;
     final resumableCount = items
         .where((e) => e.status == 'paused' || e.status == 'failed')
@@ -2183,7 +2214,9 @@ class _DownloadCard extends StatelessWidget {
                   icon: const Icon(Icons.info_outline, size: 20),
                   onPressed: () => _showDetails(context, entry),
                 ),
-                if (entry.status == 'running' || entry.status == 'queued')
+                if (entry.status == 'running' ||
+                    entry.status == 'preparing' ||
+                    entry.status == 'queued')
                   IconButton(
                     tooltip: 'Pause',
                     icon: const Icon(Icons.pause_circle_outline),
@@ -2262,12 +2295,12 @@ class _DownloadCard extends StatelessWidget {
               FilledButton.icon(
                 onPressed: () {
                   Clipboard.setData(
-                    ClipboardData(text: entry.debugLog ?? ''),
+                    ClipboardData(text: downloadDiagnosticsText(entry)),
                   );
                   Navigator.of(context).pop();
                 },
                 icon: const Icon(Icons.copy),
-                label: const Text('Copy'),
+                label: const Text('Copy diagnostics'),
               ),
             ],
           ),

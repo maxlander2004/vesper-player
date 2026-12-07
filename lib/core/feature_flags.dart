@@ -36,3 +36,9 @@ const bool kSourceDiagnostics = true;
 const bool kSearchRows = true;
 const bool kContinueWatchingRow = true;
 const bool kNewPlayerScreen = true;
+
+/// Fast, non-blocking download start: the picker probes every source once
+/// through a shared cached service, enqueue never waits on the network, and the
+/// download runner probes/prepares in its own stage with alternate-server
+/// fallback. Default ON; flip to false for the previous behaviour.
+const bool kDownloadStartV2 = true;

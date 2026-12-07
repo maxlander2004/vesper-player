@@ -26,6 +26,7 @@ enum DownloadPhase { active, queued, paused, done, failed }
 DownloadPhase phaseOf(DownloadEntry entry) {
   switch (entry.status) {
     case 'running':
+    case 'preparing':
       return DownloadPhase.active;
     case 'paused':
       return DownloadPhase.paused;
@@ -52,13 +53,12 @@ String sizeLine(DownloadEntry entry) {
   final done = entry.bytesDone;
   final total = entry.bytesTotal;
   if (entry.status == 'done' && done > 0) return formatBytes(done);
-  if (total <= 0) {
-    return '${formatBytes(done)} · estimating size…';
-  }
+  // Nothing to say yet: the row's label already reads "Starting…". Never
+  // print "0 B · estimating size…" for an idle row.
+  if (total <= 0 && done <= 0) return '';
+  if (total <= 0) return '${formatBytes(done)} · size unknown';
   // Never show a total equal to the bytes downloaded while running.
-  if (total == done && entry.status != 'done') {
-    return '${formatBytes(done)} · estimating size…';
-  }
+  if (total == done && entry.status != 'done') return formatBytes(done);
   if (done <= 0) return '${entry.totalIsEstimate ? '~' : ''}${formatBytes(total)}';
   return '${formatBytes(done)} / '
       '${entry.totalIsEstimate ? '~' : ''}${formatBytes(total)}';
@@ -109,8 +109,15 @@ StatusLine statusLineFor(DownloadEntry entry) {
   final phase = phaseOf(entry);
   switch (phase) {
     case DownloadPhase.active:
+      if (entry.status == 'preparing') {
+        return const StatusLine(label: 'Starting…');
+      }
+      final note = (entry.error ?? '').trim();
+      if (note.startsWith('Retrying') || note.startsWith('Switched to')) {
+        return StatusLine(label: note);
+      }
       return StatusLine(
-        label: 'Running',
+        label: 'Downloading',
         segments: [
           if (sizeLine(entry).isNotEmpty) sizeLine(entry),
           if (speedLine(entry) != null) speedLine(entry)!,
@@ -141,8 +148,11 @@ StatusLine statusLineFor(DownloadEntry entry) {
         ],
       );
     case DownloadPhase.failed:
+      final reason = (entry.error ?? '').trim();
       return StatusLine(
-        label: entry.status == 'canceled' ? 'Canceled' : "Couldn't download",
+        label: entry.status == 'canceled'
+            ? 'Canceled'
+            : (reason.isEmpty ? "Couldn't download" : 'Failed · $reason'),
         chip: 'Resume',
       );
   }

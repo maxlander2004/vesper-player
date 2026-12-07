@@ -16,6 +16,7 @@ import 'feature_flags.dart';
 import 'catalogue/module_installer.dart';
 import 'db/app_database.dart';
 import 'downloads/download_service.dart';
+import 'downloads/size_probe.dart';
 import 'models.dart';
 import 'module/module_runtime.dart';
 import 'module/webview_runtime.dart';
@@ -162,8 +163,10 @@ class AppState extends ChangeNotifier {
     downloadList = await db.downloads();
     // Rescue partials from older builds: adopt the largest stray .part file.
     await downloads.migratePartFiles();
-    // Recover rows left 'running' after a kill.
-    for (final e in downloadList.where((d) => d.status == 'running')) {
+    // Recover rows left 'running'/'preparing' after a kill.
+    for (final e in downloadList.where(
+      (d) => d.status == 'running' || d.status == 'preparing',
+    )) {
       await db.updateDownload(e.copyWith(status: 'queued'));
     }
     downloadList = await db.downloads();
@@ -457,11 +460,14 @@ class AppState extends ChangeNotifier {
     String? poster,
     String? payload,
     String? quality,
+    ProbeResult? probe,
+    List<StreamSource> altSources = const [],
   }) async {
     final key = '$moduleId:$itemId';
     final existing = downloadList.where((e) => e.key == key).toList();
     final blocking = existing.where((e) =>
         e.status == 'queued' ||
+        e.status == 'preparing' ||
         e.status == 'running' ||
         e.status == 'paused' ||
         e.status == 'done').toList();
@@ -479,6 +485,8 @@ class AppState extends ChangeNotifier {
         wifiOnly: wifiOnly,
         poster: poster,
         payload: payload ?? '{}',
+        probe: probe,
+        altSources: altSources,
       ),
     );
     await _reloadDownloads();

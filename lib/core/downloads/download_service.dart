@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -12,6 +13,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../db/app_database.dart';
+import '../feature_flags.dart';
 import '../models.dart';
 import 'download_notifications.dart';
 import 'size_probe.dart';
@@ -63,6 +65,8 @@ class DownloadRequest {
     this.wifiOnly = false,
     this.poster,
     this.payload = '{}',
+    this.probe,
+    this.altSources = const [],
   });
 
   final String itemKey;
@@ -74,6 +78,12 @@ class DownloadRequest {
   final bool wifiOnly;
   final String? poster;
   final String payload;
+
+  /// Size the source picker already measured, so queuing never probes again.
+  final ProbeResult? probe;
+
+  /// Other servers for the same episode, used if [source] fails to deliver.
+  final List<StreamSource> altSources;
 }
 
 /// A serial download queue.
@@ -191,8 +201,10 @@ class DownloadService {
             ? source.quality.trim()
             : requestedQuality);
 
-    // Insert the row first so the batch reaches the queue immediately; probe
-    // the size in the background and update the row afterwards.
+    // Insert the row first and return to the UI at once: no network call in
+    // enqueue. The picker's size (when it has one) is stored as-is; anything
+    // still missing is resolved by `_run` in its own preparing stage.
+    final probe = kDownloadStartV2 ? request.probe : null;
     final id = await _db.enqueueDownload(DownloadEntry(
       key: request.itemKey,
       moduleId: request.moduleId,
@@ -200,9 +212,10 @@ class DownloadService {
       url: source.url,
       kind: isHls ? 'hls' : (isDash ? 'dash' : 'file'),
       quality: quality,
-      bytesTotal: 0,
-      totalIsEstimate: true,
-      debugLog: 'estimating size…',
+      status: kDownloadStartV2 ? 'preparing' : 'queued',
+      bytesTotal: probe?.total ?? 0,
+      totalIsEstimate: probe?.isEstimate ?? true,
+      debugLog: probe?.debugLog ?? 'Starting…',
       headers: source.headers,
       createdAt: DateTime.now(),
       wifiOnly: request.wifiOnly,
@@ -210,11 +223,13 @@ class DownloadService {
       poster: request.poster,
       payload: request.payload,
       subtitlesJson: normalizeSubtitlesJson(source.subtitles),
+      altSourcesJson: request.altSources.isEmpty
+          ? null
+          : jsonEncode(request.altSources.map((s) => s.toJson()).toList()),
     ));
     if (id > 0) {
       _wifiOnlyById[id] = request.wifiOnly;
       _directoryById[id] = request.directory;
-      unawaited(_probeAndUpdate(id, source, isHls, request.quality));
     }
     _changes.add(null);
     _wake();
@@ -243,31 +258,20 @@ class DownloadService {
     }
   }
 
-  Future<void> _probeAndUpdate(int id, StreamSource source, bool isHls, String requestedQuality) async {
+  /// Parses the stored alternate servers for a row.
+  static List<StreamSource> parseAltSources(String? json) {
+    if (json == null || json.trim().isEmpty) return const <StreamSource>[];
     try {
-      final label = [source.quality, source.serverName]
-          .where((s) => s != null && s.toString().trim().isNotEmpty)
-          .join(' ');
-      final probe = await probeSize(
-        url: source.url,
-        headers: source.headers,
-        isHls: isHls,
-        label: label,
-        quality: source.quality.isNotEmpty ? source.quality : requestedQuality,
-      );
-      final entries = await _db.downloads();
-      for (final e in entries) {
-        if (e.id == id) {
-          await _db.updateDownload(e.copyWith(
-            bytesTotal: probe.total,
-            totalIsEstimate: probe.isEstimate,
-            debugLog: probe.debugLog,
-          ));
-          _changes.add(null);
-          break;
-        }
-      }
-    } catch (_) {}
+      final decoded = jsonDecode(json);
+      if (decoded is! List) return const <StreamSource>[];
+      return decoded
+          .whereType<Map>()
+          .map((raw) => StreamSource.fromJson(Map<String, dynamic>.from(raw)))
+          .where((s) => s.url.isNotEmpty)
+          .toList(growable: false);
+    } catch (_) {
+      return const <StreamSource>[];
+    }
   }
 
   void cancel(int id) {
@@ -302,7 +306,7 @@ class DownloadService {
     for (final entry in entries) {
       final id = entry.id;
       if (id == null) continue;
-      if (entry.status != 'running' && entry.status != 'queued') continue;
+      if (entry.status != 'running' && entry.status != 'queued' && entry.status != 'preparing') continue;
       _paused.add(id);
       final token = _tokens[id];
       if (token != null) {
@@ -445,7 +449,9 @@ class DownloadService {
 
   Future<DownloadEntry?> _nextRunnable() async {
     final all = await _db.downloads();
-    final queued = all.where((e) => e.status == 'queued').toList()
+    final queued = all
+        .where((e) => e.status == 'queued' || e.status == 'preparing')
+        .toList()
       ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
     if (queued.isEmpty) return null;
     final wifi = await _isWifi();
@@ -469,6 +475,7 @@ class DownloadService {
       final total = all0
           .where((e) =>
               e.status == 'queued' ||
+              e.status == 'preparing' ||
               e.status == 'running' ||
               e.status == 'paused')
           .length;
@@ -537,7 +544,12 @@ class DownloadService {
     final token = CancelToken();
     _tokens[id] = token;
     _lastHlsEstimateById.remove(id);
-    var current = entry.copyWith(status: 'running', error: '');
+    // "Starting…" until the first bytes move; _run shows a probe/prepare stage
+    // that never blocks the queue and never fails the row on its own.
+    var current = entry.copyWith(
+      status: kDownloadStartV2 ? 'preparing' : 'running',
+      error: '',
+    );
     // A "pause all" may land between claiming the row and this point.
     if (_paused.contains(id)) {
       _tokens.remove(id);
@@ -580,6 +592,51 @@ class DownloadService {
 
       if (await target.exists()) {
         current = current.copyWith(bytesDone: await target.length());
+        await _db.updateDownload(current);
+        _changes.add(null);
+      }
+
+      if (kDownloadStartV2) {
+        // Preparing stage: one cached probe (the picker usually already ran it)
+        // fills in the size and confirms the server, then the row switches to
+        // "Downloading". A dead server is swapped for an alternate here.
+        final stopwatch = Stopwatch()..start();
+        var probe = await _probeEntry(entry);
+        var hops = 0;
+        // An HTML answer is not fatal here: the downloader follows the player
+        // page to the real file. Only a refusing or dead server is swapped now.
+        while (!probe.ok && probe.status != 'html' && !probe.hasSize && hops < 3) {
+          final switched = await _switchToAlternate(
+            current,
+            reason: probe.reason.isEmpty ? 'No answer' : probe.reason,
+          );
+          if (switched == null) break;
+          entry = switched;
+          current = switched;
+          hops++;
+          probe = await _probeEntry(entry);
+        }
+        if (probe.hasSize) {
+          current = current.copyWith(
+            bytesTotal: probe.total,
+            totalIsEstimate: probe.isEstimate,
+          );
+        }
+        // Reuse the exact header profile the probe proved works, otherwise a
+        // source that needed a page Referer could pass the probe then 403.
+        final winning = probe.headers;
+        if (probe.ok && winning != null && winning.isNotEmpty) {
+          entry = entry.copyWith(headers: winning);
+          current = current.copyWith(headers: winning);
+        }
+        current = current.copyWith(
+          status: 'running',
+          error: '',
+          debugLog: '${current.debugLog ?? ''}\n'
+              'Prepared in ${stopwatch.elapsedMilliseconds}ms · ${probe.status}'
+              '${probe.reason.isEmpty ? '' : ' (${probe.reason})'}\n'
+              '${probe.debugLog}',
+        );
         await _db.updateDownload(current);
         _changes.add(null);
       }
@@ -627,11 +684,15 @@ class DownloadService {
           }
         }
         var debug = current.debugLog;
+        // Bytes are moving again: drop a "Retrying…" note so the row reads
+        // "Downloading" while it transfers.
+        final note = current.error ?? '';
         current = current.copyWith(
           bytesDone: done,
           bytesTotal: newTotal,
           totalIsEstimate: newEstimate,
           speedBps: speed,
+          error: note.startsWith('Retrying') ? '' : note,
           debugLog: debug,
         );
         await _db.updateDownload(current);
@@ -653,7 +714,7 @@ class DownloadService {
       // Paused or canceled downloads are not retried.
       var attempt = 0;
       var pageHops = 0;
-      const maxAttempts = 6;
+      const maxAttempts = 4; // one try plus three backoffs
       String? resultPath;
       while (true) {
         try {
@@ -793,8 +854,25 @@ class DownloadService {
             attempt = 0;
             continue;
           }
-          // A 403/401 refusal is not retried 6 times: fail fast with a clear
-          // message (the header ladder is the first line of defense).
+          // Nothing landed on disk yet: try the next-best server for the same
+          // episode before spending retries on a dead or refusing host.
+          if (kDownloadStartV2 && current.bytesDone <= 0) {
+            final switched = await _switchToAlternate(
+              current,
+              reason: _short(error),
+            );
+            if (switched != null) {
+              entry = switched;
+              current = switched;
+              target = File(p.join(jobDir.path, '$jobHash.part'));
+              if (await target.exists()) await target.delete();
+              attempt = 0;
+              pageHops = 0;
+              continue;
+            }
+          }
+          // A 403/401 refusal is not retried with backoff: the ladder and the
+          // alternate switch above already did their work.
           final errText = error.toString().toLowerCase();
           if (errText.contains('refused the download') ||
               errText.contains('(403)') ||
@@ -803,12 +881,31 @@ class DownloadService {
           }
           attempt++;
           if (attempt >= maxAttempts) rethrow;
+          final backoff = const [1, 3, 6][(attempt - 1).clamp(0, 2)];
+          current = current.copyWith(
+            status: 'running',
+            speedBps: 0,
+            error: 'Retrying ($attempt/${maxAttempts - 1})… ',
+            debugLog: '${current.debugLog ?? ''}\n'
+                'Attempt ${attempt + 1} failed after ${_short(error)}; '
+                'retrying in ${backoff}s',
+          );
+          await _db.updateDownload(current);
+          _changes.add(null);
           await Future<void>.delayed(
-            Duration(seconds: 2 * attempt > 30 ? 30 : 2 * attempt),
+            Duration(
+              seconds: backoff,
+              milliseconds: Random().nextInt(300),
+            ),
           );
         }
       }
 
+      if ((current.error ?? '').isNotEmpty) {
+        current = current.copyWith(error: '');
+        await _db.updateDownload(current);
+        _changes.add(null);
+      }
       final doneFile = File(resultPath ?? target.path);
       final doneLen = await doneFile.length();
       // Give the finished file a proper, single-file name instead of a hash.part.
@@ -1155,7 +1252,9 @@ class DownloadService {
     var lastFlushBytes = existing;
     var lastFlushTime = DateTime.now();
     try {
-      await for (final chunk in body.stream) {
+      // A stalled connection (no bytes for 20s) becomes an error so the retry
+      // and alternate-server paths can run. There is no overall time limit.
+      await for (final chunk in body.stream.timeout(const Duration(seconds: 20))) {
         sink.add(chunk);
         done += chunk.length;
         final now = DateTime.now();
@@ -1867,6 +1966,60 @@ class DownloadService {
         await Future<void>.delayed(const Duration(seconds: 5));
       }
     }
+  }
+
+  /// One cached probe for a row, shared with the picker and other rows.
+  Future<ProbeResult> _probeEntry(DownloadEntry entry) {
+    final label = [entry.quality, entry.title]
+        .where((s) => s != null && s.trim().isNotEmpty)
+        .join(' ');
+    return SourceInfoService.instance.info(SourceProbeRequest(
+      url: entry.url,
+      headers: entry.headers,
+      isHls: entry.kind == 'hls',
+      label: label,
+      quality: entry.quality,
+      pluginId: entry.moduleId,
+    ));
+  }
+
+  /// Swaps the row onto the next stored alternate server. Only called before
+  /// the first byte, so no partial progress is ever thrown away.
+  Future<DownloadEntry?> _switchToAlternate(
+    DownloadEntry current, {
+    required String reason,
+  }) async {
+    if (current.bytesDone > 0) return null;
+    final alts = parseAltSources(current.altSourcesJson);
+    if (alts.isEmpty) return null;
+    StreamSource? next;
+    for (final alt in alts) {
+      if (alt.url != current.url) {
+        next = alt;
+        break;
+      }
+    }
+    if (next == null) return null;
+    final remaining = alts.where((s) => s.url != next!.url).toList();
+    final host = Uri.tryParse(next.url)?.host ?? 'alternate server';
+    final updated = current.copyWith(
+      url: next.url,
+      headers: next.headers,
+      kind: next.isHls ? 'hls' : 'file',
+      quality: next.quality.trim().isNotEmpty ? next.quality : current.quality,
+      bytesDone: 0,
+      bytesTotal: 0,
+      totalIsEstimate: true,
+      altSourcesJson: jsonEncode(remaining.map((s) => s.toJson()).toList()),
+      status: 'running',
+      speedBps: 0,
+      error: '',
+      debugLog: '${current.debugLog ?? ''}\n'
+          'Switched to $host ($reason) · ${remaining.length} alternate(s) left',
+    );
+    await _db.updateDownload(updated);
+    _changes.add(null);
+    return updated;
   }
 
   bool _isExpiredError(Object error) {

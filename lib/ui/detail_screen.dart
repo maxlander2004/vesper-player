@@ -9,6 +9,7 @@ import '../core/db/app_database.dart';
 import '../core/models.dart';
 import '../core/module/module_runtime.dart';
 import '../core/downloads/size_probe.dart';
+import '../core/feature_flags.dart';
 import 'downloads_screen.dart';
 import 'player_screen.dart';
 import '../core/format.dart';
@@ -131,6 +132,7 @@ class _DetailScreenState extends State<DetailScreen> {
     if (e == null) return false;
     return e.status == 'done' ||
         e.status == 'queued' ||
+        e.status == 'preparing' ||
         e.status == 'running' ||
         e.status == 'paused';
   }
@@ -190,12 +192,13 @@ class _DetailScreenState extends State<DetailScreen> {
         });
       StreamSource? chosen;
       if (state.askSourceBeforePlay) {
-        chosen = await _pickSource(sources);
+        chosen = (await _pickSource(sources))?.source;
       } else {
         // Parallel probe: pick first passing candidate, up to 4 at a time.
         chosen = await _resolveWinner(sources);
       }
       if (chosen == null || !mounted) return;
+      final picked = chosen;
       final epIndex = episode == null
           ? 0
           : (_detail?.episodes.indexOf(episode) ?? 0);
@@ -205,9 +208,9 @@ class _DetailScreenState extends State<DetailScreen> {
             module: widget.module,
             item: widget.item,
             episode: episode,
-            source: chosen!,
+            source: picked,
             sources: sources,
-            sourceIndex: sources.indexOf(chosen!),
+            sourceIndex: sources.indexOf(picked),
             episodes: _detail?.episodes,
             episodeIndex: epIndex,
           ),
@@ -220,17 +223,18 @@ class _DetailScreenState extends State<DetailScreen> {
     }
   }
 
-  Future<ProbeResult> _probeSource(StreamSource source) async {
+  Future<ProbeResult> _probeSource(StreamSource source) {
     final label = [source.quality, source.serverName]
         .where((s) => s != null && s.toString().trim().isNotEmpty)
         .join(' ');
-    return probeSize(
+    return SourceInfoService.instance.info(SourceProbeRequest(
       url: source.url,
       headers: source.headers,
       isHls: source.isHls,
       label: label,
       quality: source.quality,
-    );
+      pluginId: widget.module.moduleId,
+    ));
   }
 
   Future<StreamSource?> _resolveWinner(List<StreamSource> sources) async {
@@ -252,10 +256,10 @@ class _DetailScreenState extends State<DetailScreen> {
       for (final (s, r) in probed) {
         if (r != null) results[s] = r;
       }
-      // First passing in this chunk wins.
+      // First server that really answers with media wins.
       for (final s in chunk) {
         final r = results[s];
-        if (r != null && (r.total > 0 || !s.isHls)) {
+        if (r != null && r.ok) {
           return s;
         }
       }
@@ -293,7 +297,7 @@ class _DetailScreenState extends State<DetailScreen> {
         final text = resp.data ?? '';
         if (text.contains('#EXT-X-STREAM-INF')) {
           final variants = parseHlsVariants(text);
-          final base = resp.realUri?.toString() ?? source.url;
+          final base = resp.realUri.toString();
           if (variants.isNotEmpty) {
             for (final v in variants) {
               final resolved = _resolveUrl(base, v.uri);
@@ -329,7 +333,35 @@ class _DetailScreenState extends State<DetailScreen> {
     return Uri.parse(base).resolve(reference).toString();
   }
 
-  Future<StreamSource?> _pickSource(List<StreamSource> sources, {int maxBytes = 0}) async {
+  /// Opens the source sheet. With [kDownloadStartV2] every row's probe is
+  /// created once and starts immediately, so scrolling or rebuilding never
+  /// restarts it and no row can spin forever.
+  Future<_SourceChoice?> _pickSource(
+    List<StreamSource> sources, {
+    int maxBytes = 0,
+  }) async {
+    if (sources.isEmpty) return null;
+    if (!kDownloadStartV2) {
+      final legacy = await _pickSourceLegacy(sources, maxBytes: maxBytes);
+      return legacy == null ? null : _SourceChoice(source: legacy);
+    }
+    final state = context.read<AppState>();
+    return showModalBottomSheet<_SourceChoice>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => _SourcePickerSheet(
+        sources: sources,
+        pluginId: widget.module.moduleId,
+        defaultQuality: state.defaultQuality,
+      ),
+    );
+  }
+
+  Future<StreamSource?> _pickSourceLegacy(
+    List<StreamSource> sources, {
+    int maxBytes = 0,
+  }) async {
     final expanded = await _expandSources(sources);
     if (!mounted) return null;
     return showModalBottomSheet<StreamSource>(
@@ -403,6 +435,7 @@ class _DetailScreenState extends State<DetailScreen> {
     }
     if (existing != null &&
         (existing.status == 'queued' ||
+            existing.status == 'preparing' ||
             existing.status == 'running' ||
             existing.status == 'paused' ||
             existing.status == 'done')) {
@@ -434,15 +467,17 @@ class _DetailScreenState extends State<DetailScreen> {
         showSnack(context, 'No downloadable source for this episode.');
         return;
       }
-      final chosen = await _pickSource(sources);
-      if (chosen == null || !mounted) return;
+      final choice = await _pickSource(sources);
+      if (choice == null || !mounted) return;
       await state.queueDownload(
         moduleId: widget.module.moduleId,
         itemId: '${widget.item.id}:${episode.id}',
         title: '${_detail?.title ?? widget.item.title} - ${episode.title}',
-        source: chosen,
+        source: choice.source,
         poster: _detail?.backdrop ?? widget.item.poster,
         payload: jsonEncode(widget.item.toJson()),
+        probe: choice.probe,
+        altSources: choice.alternates,
       );
       if (!mounted) return;
       showSnack(context, 'Queued ${episode.title}.');
@@ -552,6 +587,34 @@ class _DetailScreenState extends State<DetailScreen> {
     );
   }
 
+  Future<List<(Episode, List<StreamSource>)>> _resolveSourcesParallel(
+    dynamic runtime,
+    List<Episode> episodes,
+    int limit,
+  ) async {
+    final results = List<(Episode, List<StreamSource>)>.generate(
+      episodes.length,
+      (i) => (episodes[i], const <StreamSource>[]),
+    );
+    if (episodes.isEmpty) return results;
+    var next = 0;
+    Future<void> worker() async {
+      while (true) {
+        final index = next++;
+        if (index >= episodes.length) return;
+        final episode = episodes[index];
+        final sources = await _sourcesWithRetry(runtime, widget.item, episode);
+        results[index] = (episode, sources);
+      }
+    }
+
+    await Future.wait(List<Future<void>>.generate(
+      limit.clamp(1, episodes.length),
+      (_) => worker(),
+    ));
+    return results;
+  }
+
   Future<void> _downloadBulk(List<Episode> episodes) async {
     final detail = _detail;
     final state = context.read<AppState>();
@@ -569,24 +632,40 @@ class _DetailScreenState extends State<DetailScreen> {
     var already = 0;
     try {
       final runtime = await state.runtimeFor(widget.module);
+      // Skip rows already in the queue, then resolve the rest in parallel (four
+      // at a time). Nothing is probed here: sources are inserted immediately and
+      // the pump prepares each one, respecting the concurrency setting.
+      final pending = <Episode>[];
       for (final episode in episodes) {
         final key = '${widget.module.moduleId}:${widget.item.id}:${episode.id}';
         final exists = state.downloadList.any((e) =>
             e.key == key &&
             (e.status == 'queued' ||
                 e.status == 'running' ||
+                e.status == 'preparing' ||
                 e.status == 'paused' ||
                 e.status == 'done'));
         if (exists) {
           already++;
-          continue;
+        } else {
+          pending.add(episode);
         }
-        final sources = await _sourcesWithRetry(runtime, widget.item, episode);
+      }
+      final resolved = await _resolveSourcesParallel(
+        runtime,
+        pending,
+        kDownloadStartV2 ? 4 : 1,
+      );
+      for (final (episode, sources) in resolved) {
         if (sources.isEmpty) {
           skipped++;
           continue;
         }
         final chosen = _sourceForQuality(sources, quality);
+        final alternates = sources
+            .where((s) => s.url != chosen.url)
+            .take(5)
+            .toList(growable: false);
         await state.queueDownload(
           moduleId: widget.module.moduleId,
           itemId: '${widget.item.id}:${episode.id}',
@@ -595,6 +674,7 @@ class _DetailScreenState extends State<DetailScreen> {
           poster: detail.backdrop ?? widget.item.poster,
           payload: jsonEncode(widget.item.toJson()),
           quality: quality,
+          altSources: alternates,
         );
         queued++;
       }
@@ -1451,4 +1531,351 @@ class _DetailScreenState extends State<DetailScreen> {
     }
     return widgets;
   }
+}
+
+/// What the picker hands back: the chosen source, the size the picker already
+/// measured (so queuing never probes again) and the other servers for fallback.
+class _SourceChoice {
+  const _SourceChoice({
+    required this.source,
+    this.probe,
+    this.alternates = const <StreamSource>[],
+  });
+
+  final StreamSource source;
+  final ProbeResult? probe;
+  final List<StreamSource> alternates;
+}
+
+class _PickerRow {
+  _PickerRow(this.id, this.source, this.future);
+
+  final int id;
+  final StreamSource source;
+  Future<ProbeResult> future;
+  ProbeResult? result;
+
+  bool get pending => result == null;
+}
+
+/// The source sheet. Probes are created exactly once per row (in [initState]
+/// and when HLS variants are discovered), never inside `build`, so scrolling
+/// and rebuilds cannot restart them.
+class _SourcePickerSheet extends StatefulWidget {
+  const _SourcePickerSheet({
+    required this.sources,
+    required this.pluginId,
+    required this.defaultQuality,
+  });
+
+  final List<StreamSource> sources;
+  final String pluginId;
+  final String defaultQuality;
+
+  @override
+  State<_SourcePickerSheet> createState() => _SourcePickerSheetState();
+}
+
+class _SourcePickerSheetState extends State<_SourcePickerSheet> {
+  final List<_PickerRow> _rows = <_PickerRow>[];
+  int _nextRowId = 0;
+  bool _settled = false;
+  int? _recommendedId;
+
+  @override
+  void initState() {
+    super.initState();
+    for (final source in widget.sources) {
+      _rows.add(_makeRow(source));
+    }
+    _expandHlsMasters();
+  }
+
+  _PickerRow _makeRow(StreamSource source) {
+    final row = _PickerRow(_nextRowId++, source, _probe(source));
+    row.future.then((result) {
+      row.result = result;
+      _checkSettled();
+    }).catchError((Object _) {});
+    return row;
+  }
+
+  Future<ProbeResult> _probe(StreamSource source, {bool refresh = false}) {
+    final label = [source.quality, source.serverName]
+        .where((s) => s != null && s.trim().isNotEmpty)
+        .join(' ');
+    return SourceInfoService.instance.info(
+      SourceProbeRequest(
+        url: source.url,
+        headers: source.headers,
+        isHls: source.isHls,
+        label: label,
+        quality: source.quality,
+        pluginId: widget.pluginId,
+      ),
+      refresh: refresh,
+    );
+  }
+
+  /// Expands HLS masters into their real variants while the master probe is
+  /// already running, so the sheet never waits on expansion to show rows.
+  Future<void> _expandHlsMasters() async {
+    final masters = _rows.where((r) => r.source.isHls).toList();
+    if (masters.isEmpty) {
+      _checkSettled();
+      return;
+    }
+    final dio = Dio(BaseOptions(
+      connectTimeout: const Duration(seconds: 6),
+      receiveTimeout: const Duration(seconds: 6),
+      followRedirects: true,
+    ));
+    for (final master in masters) {
+      try {
+        final response = await dio.get<String>(
+          master.source.url,
+          options: Options(
+            responseType: ResponseType.plain,
+            headers: master.source.headers,
+            validateStatus: (status) => status != null && status < 500,
+          ),
+        );
+        final text = response.data ?? '';
+        if (!text.contains('#EXT-X-STREAM-INF')) continue;
+        final variants = parseHlsVariants(text);
+        if (variants.isEmpty) continue;
+        final base = response.realUri.toString();
+        final expanded = variants
+            .map((variant) => StreamSource(
+                  url: _resolveVariantUrl(base, variant.uri),
+                  type: master.source.type,
+                  quality: variant.qualityLabel,
+                  headers: master.source.headers,
+                  subtitles: master.source.subtitles,
+                  streamType: master.source.streamType,
+                  contentType: master.source.contentType,
+                  serverName: master.source.serverName,
+                  language: master.source.language,
+                  requiresHeaders: master.source.requiresHeaders,
+                ))
+            .toList();
+        if (!mounted) return;
+        setState(() {
+          final index = _rows.indexOf(master);
+          if (index < 0) return;
+          _rows.replaceRange(index, index + 1, expanded.map(_makeRow).toList());
+          _settled = false;
+          _recommendedId = null;
+        });
+      } catch (_) {
+        // Keep the master row; its probe still reports the estimate or reason.
+      }
+    }
+    _checkSettled();
+  }
+
+  void _checkSettled() {
+    if (!mounted) return;
+    final pending = _rows.any((row) => row.pending);
+    if (pending) {
+      if (_settled) setState(() => _settled = false);
+      return;
+    }
+    if (_settled) return;
+    setState(() {
+      _settled = true;
+      final ok = _rows.where((row) => row.result!.ok).toList();
+      final target = widget.defaultQuality.toLowerCase();
+      _PickerRow? recommended;
+      if (target != 'auto' && target != 'best') {
+        for (final row in ok) {
+          if (row.source.quality.toLowerCase() == target) {
+            recommended = row;
+            break;
+          }
+        }
+        if (recommended == null) {
+          for (final row in ok) {
+            if (row.source.quality.toLowerCase().contains(target)) {
+              recommended = row;
+              break;
+            }
+          }
+        }
+      }
+      if (recommended == null) {
+        final sized = ok.where((row) => row.result!.hasSize).toList();
+        final pool = sized.isEmpty ? ok : sized;
+        if (pool.isNotEmpty) {
+          pool.sort((a, b) => a.result!.elapsedMs.compareTo(b.result!.elapsedMs));
+          recommended = pool.first;
+        }
+      }
+      _recommendedId = recommended?.id;
+      final sorted = <_PickerRow>[
+        ..._rows.where((row) => row.result!.ok),
+        ..._rows.where((row) => !row.result!.ok),
+      ];
+      _rows
+        ..clear()
+        ..addAll(sorted);
+    });
+  }
+
+  void _retry(_PickerRow row) {
+    setState(() {
+      row.result = null;
+      row.future = _probe(row.source, refresh: true);
+      _settled = false;
+      _recommendedId = null;
+    });
+    row.future.then((result) {
+      row.result = result;
+      _checkSettled();
+    }).catchError((Object _) {});
+  }
+
+  String _sizeText(_PickerRow row) {
+    final probe = row.result;
+    if (probe == null || row.pending) return '…';
+    if (!probe.ok) return probe.reason.isEmpty ? 'Unavailable' : probe.reason;
+    if (!probe.hasSize) return 'Size unknown';
+    return '${probe.isEstimate ? '~' : ''}${formatBytes(probe.total)}';
+  }
+
+  List<StreamSource> _alternatesFor(_PickerRow chosen) => _rows
+      .where((row) => row.id != chosen.id && row.source.url != chosen.source.url)
+      .map((row) => row.source)
+      .take(5)
+      .toList(growable: false);
+
+  @override
+  Widget build(BuildContext context) {
+    final height = MediaQuery.sizeOf(context).height;
+    return SafeArea(
+      child: SizedBox(
+        height: height * 0.62,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Choose a source',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 2),
+                  const Text(
+                    'Sizes load as each server answers. Tap any row to start now.',
+                    style: TextStyle(color: Colors.white54, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView.builder(
+                itemCount: _rows.length,
+                itemBuilder: (context, index) => _buildRow(_rows[index]),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRow(_PickerRow row) {
+    final probe = row.result;
+    final pending = row.pending;
+    final failed = probe != null && !probe.ok;
+    final host = Uri.tryParse(row.source.url)?.host ?? '';
+    final quality =
+        row.source.quality.trim().isEmpty ? 'auto' : row.source.quality;
+    final recommended = _settled && _recommendedId == row.id;
+    final number = row.id + 1;
+    return ListTile(
+      key: ValueKey<int>(row.id),
+      leading: pending
+          ? const SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Icon(
+              failed
+                  ? Icons.error_outline
+                  : (row.source.isHls
+                      ? Icons.hd_outlined
+                      : Icons.movie_outlined),
+              color: failed ? Theme.of(context).colorScheme.error : null,
+            ),
+      title: Text('Source $number · $quality · ${_sizeText(row)}'),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (host.isNotEmpty)
+            Text(
+              host,
+              style: const TextStyle(color: Colors.white54, fontSize: 11),
+            ),
+          if (failed && probe.reason.isNotEmpty)
+            Text(
+              probe.reason,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.error,
+                fontSize: 11,
+              ),
+            ),
+        ],
+      ),
+      trailing: pending
+          ? null
+          : failed
+              ? IconButton(
+                  tooltip: 'Retry this source',
+                  icon: const Icon(Icons.refresh, size: 20),
+                  onPressed: () => _retry(row),
+                )
+              : recommended
+                  ? Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF4C8DFF).withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Text(
+                        'Recommended',
+                        style: TextStyle(
+                          color: Color(0xFF9CC0FF),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    )
+                  : (probe != null && probe.hasSize
+                      ? const Icon(Icons.chevron_right)
+                      : null),
+      onTap: () => Navigator.of(context).pop(
+        _SourceChoice(
+          source: row.source,
+          probe: probe,
+          alternates: _alternatesFor(row),
+        ),
+      ),
+    );
+  }
+}
+
+String _resolveVariantUrl(String base, String reference) {
+  if (reference.startsWith('http://') || reference.startsWith('https://')) {
+    return reference;
+  }
+  return Uri.parse(base).resolve(reference).toString();
 }

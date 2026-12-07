@@ -462,6 +462,20 @@ class StreamSource {
           : const [],
     );
   }
+
+  /// Round-trips through [fromJson]; used to store alternate download servers.
+  Map<String, dynamic> toJson() => {
+        'url': url,
+        'type': type,
+        'quality': quality,
+        if (headers.isNotEmpty) 'headers': headers,
+        if (subtitles.isNotEmpty) 'subtitles': subtitles,
+        if (streamType != null) 'streamType': streamType,
+        if (contentType != null) 'contentType': contentType,
+        if (serverName != null) 'serverName': serverName,
+        if (language != null) 'language': language,
+        if (requiresHeaders) 'requiresHeaders': true,
+      };
 }
 
 /// The newest module contract this build can host.

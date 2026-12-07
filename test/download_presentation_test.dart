@@ -44,8 +44,9 @@ void main() {
     });
 
     test('never prints a zero total', () {
-      expect(sizeLine(entry(done: 5 * 1024 * 1024, total: 0)), '5.0 MB · estimating size…');
-      expect(sizeLine(entry(done: 0, total: 0)), '0 B · estimating size…');
+      expect(sizeLine(entry(done: 5 * 1024 * 1024, total: 0)), '5.0 MB · size unknown');
+      // Nothing to say for an idle row: its label already reads "Starting…".
+      expect(sizeLine(entry(done: 0, total: 0)), '');
     });
 
     test('a finished row shows only its size', () {
@@ -135,10 +136,20 @@ void main() {
       final line = statusLineFor(
         entry(done: 20 * 1024 * 1024, total: 171 * 1024 * 1024, speed: 1200000),
       );
-      expect(line.label, 'Running');
+      expect(line.label, 'Downloading');
       expect(line.segments.first, '20.0 MB / 171.0 MB');
       expect(line.segments[1], '1.1 MB/s');
       expect(line.segments.last, contains('min'));
+    });
+
+    test('a preparing row says Starting without a size', () {
+      expect(statusLineFor(entry(status: 'preparing')).full, 'Starting…');
+    });
+
+    test('a retrying row shows the attempt', () {
+      final line = statusLineFor(entry(status: 'running')
+          .copyWith(error: 'Retrying (2/3)…'));
+      expect(line.full, 'Retrying (2/3)…');
     });
 
     test('paused shows no speed and no eta', () {
@@ -158,6 +169,14 @@ void main() {
     test('failed says so and offers retry', () {
       final line = statusLineFor(entry(status: 'failed'));
       expect(line.label, "Couldn't download");
+      expect(line.chip, 'Resume');
+    });
+
+    test('a failed row carries the reason', () {
+      final line = statusLineFor(
+        entry(status: 'failed').copyWith(error: 'Blocked (403)'),
+      );
+      expect(line.label, 'Failed · Blocked (403)');
       expect(line.chip, 'Resume');
     });
   });

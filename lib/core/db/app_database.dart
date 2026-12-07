@@ -241,6 +241,7 @@ class DownloadEntry {
     this.resumeSegment = 0,
     this.resumeOffset = 0,
     this.subtitlesJson,
+    this.altSourcesJson,
   });
 
   final int? id;
@@ -274,6 +275,10 @@ class DownloadEntry {
   final int resumeOffset;
   final String? subtitlesJson;
 
+  /// JSON list of the other servers offered for the same episode, so a failed
+  /// server can be swapped for the next one without re-resolving the plugin.
+  final String? altSourcesJson;
+
   double get progress =>
       bytesTotal <= 0 ? 0 : (bytesDone / bytesTotal).clamp(0.0, 1.0);
 
@@ -300,6 +305,7 @@ class DownloadEntry {
     int? resumeSegment,
     int? resumeOffset,
     String? subtitlesJson,
+    String? altSourcesJson,
   }) =>
       DownloadEntry(
         id: id ?? this.id,
@@ -328,6 +334,7 @@ class DownloadEntry {
         resumeSegment: resumeSegment ?? this.resumeSegment,
         resumeOffset: resumeOffset ?? this.resumeOffset,
         subtitlesJson: subtitlesJson ?? this.subtitlesJson,
+        altSourcesJson: altSourcesJson ?? this.altSourcesJson,
       );
 
   Map<String, Object?> toRow() => {
@@ -357,6 +364,7 @@ class DownloadEntry {
         'resume_segment': resumeSegment,
         'resume_offset': resumeOffset,
         'subtitles_json': subtitlesJson,
+        'alt_sources_json': altSourcesJson,
       };
 
   factory DownloadEntry.fromRow(Map<String, Object?> row) {
@@ -395,6 +403,7 @@ class DownloadEntry {
       resumeSegment: (row['resume_segment'] as int?) ?? 0,
       resumeOffset: (row['resume_offset'] as int?) ?? 0,
       subtitlesJson: row['subtitles_json'] as String?,
+      altSourcesJson: row['alt_sources_json'] as String?,
     );
   }
 }
@@ -414,7 +423,7 @@ class AppDatabase {
     final path = await getDatabasesPath();
     final opened = await openDatabase(
       p.join(path, 'synthetiq.db'),
-      version: 10,
+      version: 11,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -500,7 +509,8 @@ class AppDatabase {
         payload TEXT,
         resume_segment INTEGER DEFAULT 0,
         resume_offset INTEGER DEFAULT 0,
-        subtitles_json TEXT
+        subtitles_json TEXT,
+        alt_sources_json TEXT
       )
     ''');
     await d.execute('''
@@ -519,6 +529,13 @@ class AppDatabase {
   }
 
   Future<void> _onUpgrade(Database d, int oldVersion, int newVersion) async {
+    if (oldVersion < 11) {
+      try {
+        await d.execute('ALTER TABLE downloads ADD COLUMN alt_sources_json TEXT');
+      } on Object {
+        // Column may already exist; ignore.
+      }
+    }
     if (oldVersion < 10) {
       for (final col in [
         'ALTER TABLE progress ADD COLUMN thumb_url TEXT',
