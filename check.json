@@ -1,12 +1,16 @@
 {
-  "version": "0.1.77",
-  "build": 10273,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.77/app-release.apk",
-  "sha256": "a67bc30abc6c19f82a3002c1de688a15b1158064a5bdfde5752402183c559a36",
-  "sizeBytes": 168843616,
+  "version": "0.1.78",
+  "build": 10275,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.78/app-release.apk",
+  "sha256": "8a16411bc7febc097e0ce88545db469f11a7d7ed6244392847fe8499d37f1eff",
+  "sizeBytes": 169351584,
   "changelog": [
+    "Say \"downloading\" in group headers to match the rows",
+    "Route titles across primary and backup plugins",
+    "Show clean one-line module names on the Models screen",
+    "Estimate HLS size from segments when BANDWIDTH is missing",
     "Merge branch 'main' of https://github.com/maxlander2004/vesper-player",
-    "Improve playback buffering and keep download size visible",
-    "Refresh check.json for v0.1.76 [skip ci]"
+    "Add multi-source repository support and 15 follow-ups",
+    "Refresh check.json for v0.1.77 [skip ci]"
   ]
 }
