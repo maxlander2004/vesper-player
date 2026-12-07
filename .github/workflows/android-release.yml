@@ -168,7 +168,7 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --tags --force
-          LATEST_TAG="$(git tag --list 'v*' | sort -V | tail -1)"
+          LATEST_TAG="$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)"
           if [ -n "$LATEST_TAG" ]; then
             LATEST_VER="${LATEST_TAG#v}"
           else
