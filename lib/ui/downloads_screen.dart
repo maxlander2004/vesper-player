@@ -1427,7 +1427,9 @@ class _StatusText extends StatelessWidget {
         while (true) {
           painter.text = TextSpan(text: text, style: style);
           painter.layout(maxWidth: available <= 0 ? 200 : available);
-          if (!painter.didExceedMaxLines || segments.isEmpty) break;
+          // Keep at least the size segment visible so the downloaded MB is
+          // always shown, even on narrow rows; drop speed/ETA first.
+          if (!painter.didExceedMaxLines || segments.length <= 1) break;
           segments = segments.sublist(0, segments.length - 1);
           text = [line.label, ...segments].join(' · ');
         }

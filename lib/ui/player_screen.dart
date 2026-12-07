@@ -135,7 +135,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _state = context.read<AppState>();
     _player = Player(
       configuration: const PlayerConfiguration(
-        bufferSize: 64 * 1024 * 1024,
+        bufferSize: 128 * 1024 * 1024,
         logLevel: MPVLogLevel.warn,
       ),
     );
@@ -263,14 +263,16 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       'sub-color': '#FFFFFF',
       'sub-border-color': '#000000',
       'sub-border-size': '3',
-      'network-timeout': '15',
+      'network-timeout': '30',
       'stream-lavf-o':
           'reconnect=1,reconnect_streamed=1,reconnect_delay_max=4',
       'cache': 'yes',
-      'cache-pause-initial': 'no',
+      'cache-secs': '20',
+      'cache-pause': 'yes',
+      'cache-pause-initial': 'yes',
       'cache-pause-wait': '2',
-      'demuxer-max-bytes': '${64 * 1024 * 1024}',
-      'demuxer-readahead-secs': '20',
+      'demuxer-max-bytes': '${128 * 1024 * 1024}',
+      'demuxer-readahead-secs': '40',
       'hls-bitrate': 'min',
       'hwdec': 'auto-safe',
     };
