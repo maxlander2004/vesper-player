@@ -1225,7 +1225,11 @@ class _DownloadRow extends StatelessWidget {
     final line = statusLineFor(entry);
     final running = phase == DownloadPhase.active;
     final paused = phase == DownloadPhase.paused;
-    final progress = entry.bytesTotal > 0 ? entry.progress : null;
+    // Sliding bar only while preparing; once bytes flow with an unknown
+    // total, show a static (non-animated) bar.
+    final progress = entry.status == 'preparing'
+        ? null
+        : (entry.bytesTotal > 0 ? entry.progress : 0.0);
 
     return Material(
       color: selected && selectMode
@@ -1355,6 +1359,15 @@ class _InlineDetails extends StatelessWidget {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 11, color: Colors.white38),
+          ),
+        ],
+        if ((entry.debugLog ?? '').trim().isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            entry.debugLog!,
+            maxLines: 6,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 10.5, color: Colors.white38),
           ),
         ],
       ],

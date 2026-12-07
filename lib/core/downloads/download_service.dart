@@ -140,6 +140,10 @@ class DownloadService {
   }
 
   final Set<int> _activeIds = <int>{};
+  /// Number of times [_run] has started for each row id. Exposed for the
+  /// download debug sheet so duplicate runs are visible.
+  final Map<int, int> _runStartCounts = <int, int>{};
+  int runStartCount(int id) => _runStartCounts[id] ?? 0;
   final List<Completer<void>> _slotWaiters = <Completer<void>>[];
   Completer<void>? _wakeCompleter;
   bool _wakePending = false;
@@ -226,7 +230,7 @@ class DownloadService {
       url: source.url,
       kind: isHls ? 'hls' : (isDash ? 'dash' : 'file'),
       quality: quality,
-      status: kDownloadStartV2 ? 'preparing' : 'queued',
+      status: 'queued',
       bytesTotal: probe?.total ?? 0,
       totalIsEstimate: probe?.isEstimate ?? true,
       debugLog: probe?.debugLog ?? 'Starting…',
@@ -463,9 +467,18 @@ class DownloadService {
 
   Future<DownloadEntry?> _nextRunnable() async {
     final all = await _db.downloads();
-    final queued = all
-        .where((e) => e.status == 'queued' || e.status == 'preparing')
-        .toList()
+    final queued = all.where((e) {
+      final id = e.id;
+      // Never re-claim a row that this process is already running. This is
+      // the guard that prevents duplicate _run tasks for one row.
+      if (id != null && (_activeIds.contains(id) || _tokens.containsKey(id))) {
+        return false;
+      }
+      // Pump picks genuinely idle rows. 'preparing' rows left over from a
+      // previous process are recovered to 'queued' at app start, but accept
+      // them here too for safety.
+      return e.status == 'queued' || e.status == 'preparing';
+    }).toList()
       ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
     if (queued.isEmpty) return null;
     final wifi = await _isWifi();
@@ -517,10 +530,11 @@ class DownloadService {
           }
           continue;
         }
-        final claimed = next.copyWith(status: 'running');
+        // Atomic claim: refuse to start if already present.
+        if (!_activeIds.add(id)) continue;
+        final claimed = next.copyWith(status: 'preparing');
         await _db.updateDownload(claimed);
         index++;
-        _activeIds.add(id);
         final slotId = id;
         final currentIndex = index;
         unawaited(_run(claimed, index: currentIndex, total: total)
@@ -564,6 +578,21 @@ class DownloadService {
     var entry = initialEntry;
     final id = entry.id;
     if (id == null) return;
+    // Guard: never run two _run for the same id.
+    if (_tokens.containsKey(id)) return;
+    // Re-read the row so bytesDone/headers/alt sources aren't overwritten
+    // with the stale copy captured before updates.
+    try {
+      final rows = await _db.downloads();
+      for (final r in rows) {
+        if (r.id == id) {
+          entry = r;
+          break;
+        }
+      }
+    } catch (_) {}
+    initialEntry = entry;
+    _runStartCounts[id] = (_runStartCounts[id] ?? 0) + 1;
     final token = CancelToken();
     _tokens[id] = token;
     _lastHlsEstimateById.remove(id);
@@ -656,8 +685,10 @@ class DownloadService {
           status: 'running',
           error: '',
           debugLog: '${current.debugLog ?? ''}\n'
+              'run #${_runStartCounts[id] ?? 1} · host ${Uri.tryParse(entry.url)?.host ?? ''}\n'
               'Prepared in ${stopwatch.elapsedMilliseconds}ms · ${probe.status}'
               '${probe.reason.isEmpty ? '' : ' (${probe.reason})'}\n'
+              '${probe.headers == null ? 'headers: default' : 'headers: ${probe.headers}'}\n'
               '${probe.debugLog}',
         );
         await _db.updateDownload(current);
@@ -1269,6 +1300,18 @@ class DownloadService {
     // Never fall back to "bytes downloaded so far" as the total.
     if (total > 0 && total <= existing) {
       total = 0;
+    }
+    // Record the size as soon as the first response arrives, before any
+    // progress throttling, so the row shows "x MB / y MB" quickly.
+    if (id != null && total > 0) {
+      try {
+        await _db.updateDownload(entry.copyWith(
+          bytesTotal: total,
+          totalIsEstimate: false,
+          status: 'running',
+        ));
+        _changes.add(null);
+      } catch (_) {}
     }
 
     final sink = target.openWrite(

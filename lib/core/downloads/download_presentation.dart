@@ -200,10 +200,14 @@ class DownloadGroup {
   bool get isShow => entries.length > 1;
   bool get hasRunning => entries.any((e) => e.status == 'running');
 
-  int get activeCount => entries.where((e) => e.status == 'running').length;
+  int get activeCount =>
+      entries.where((e) => e.status == 'running' || e.status == 'preparing').length;
 
-  int get pausedCount =>
-      entries.where((e) => e.status == 'paused' || e.status == 'queued').length;
+  int get queuedCount => entries.where((e) => e.status == 'queued').length;
+
+  int get pausedOnlyCount => entries.where((e) => e.status == 'paused').length;
+
+  int get pausedCount => entries.where((e) => e.status == 'paused').length;
 
   /// Sum of finished bytes and the bytes already written by the rest.
   int get progressDone =>
@@ -224,8 +228,9 @@ class DownloadGroup {
   String get subtitle {
     final parts = <String>[];
     parts.add('${entries.length} episode${entries.length == 1 ? '' : 's'}');
-    if (activeCount > 0) parts.add('$activeCount downloading');
-    if (pausedCount > 0 && activeCount == 0) parts.add('$pausedCount waiting');
+    if (activeCount > 0) parts.add('$activeCount active');
+    if (queuedCount > 0) parts.add('$queuedCount queued');
+    if (pausedCount > 0) parts.add('$pausedCount paused');
     return parts.join(' · ');
   }
 }
@@ -237,7 +242,13 @@ List<DownloadGroup> groupDownloads(List<DownloadEntry> entries) {
   final order = <String>[];
   for (final entry in entries) {
     final split = splitShowTitle(entry.title);
-    final id = '${entry.moduleId}|${split.show}';
+    // Stable series key: plugin + series id (from the download key), not the
+    // (possibly changing) title text or list index.
+    final keyParts = entry.key.split(':');
+    // Stable series key when the key carries one (plugin + series id);
+    // otherwise fall back to the show title so unkeyed rows still group.
+    final seriesId = keyParts.length >= 2 ? keyParts[1] : split.show;
+    final id = '${entry.moduleId}|$seriesId';
     var group = groups[id];
     if (group == null) {
       group = DownloadGroup(

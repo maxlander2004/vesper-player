@@ -88,7 +88,7 @@ void main() {
       final show = groups.firstWhere((g) => g.show == 'One Piece');
       expect(show.isShow, isTrue);
       expect(show.entries.map((e) => e.key), ['a', 'b']);
-      expect(show.subtitle, '2 episodes · 2 downloading');
+      expect(show.subtitle, '2 episodes · 2 active');
       expect(groups.firstWhere((g) => g.show == 'Dune').isShow, isFalse);
     });
 
