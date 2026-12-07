@@ -299,6 +299,62 @@ class _DownloadsV2State extends State<_DownloadsV2> {
     });
   }
 
+  /// Lists the plugins in the selected repository set so the user can tell the
+  /// primary and secondary plugins apart.
+  void _showPluginList(BuildContext context) {
+    final secondary = _state.downloadPluginScope == 'secondary';
+    final plugins =
+        secondary ? _state.secondaryPlugins : _state.primaryPlugins;
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            ListTile(
+              title: Text(secondary ? 'Secondary plugins' : 'Primary plugins'),
+              subtitle: Text(
+                secondary
+                    ? 'Installed from a secondary repository. Downloads start '
+                        'from these when selected.'
+                    : 'Installed from the primary repository. Downloads start '
+                        'from these when selected.',
+              ),
+            ),
+            if (plugins.isEmpty)
+              const ListTile(
+                title: Text('None installed'),
+                subtitle: Text('Install a plugin from the Models screen.'),
+              )
+            else
+              for (final module in plugins)
+                ListTile(
+                  leading: const Icon(Icons.extension),
+                  title: Text(
+                    moduleDisplayName(module.name, version: module.version),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    'v${module.version}  ·  '
+                    '${secondary ? 'secondary' : 'primary'}',
+                  ),
+                  trailing: Icon(
+                    module.enabled
+                        ? Icons.check_circle
+                        : Icons.remove_circle_outline,
+                    color: module.enabled
+                        ? const Color(0xFF39D2A4)
+                        : Colors.white38,
+                  ),
+                ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _batchAction(String action) async {
     if (!_state.downloadsMultiSelect) return;
     final selectedEntries = _state.downloadList
@@ -616,6 +672,16 @@ class _DownloadsV2State extends State<_DownloadsV2> {
             _selected.clear();
           }),
           allSelected: filtered.isNotEmpty && filtered.every((e) => _selected.contains(e.key)),
+        ),
+        _PluginScopeBar(
+          scope: _state.downloadPluginScope,
+          primaryCount: _state.primaryPlugins.length,
+          secondaryCount: _state.secondaryPlugins.length,
+          onChanged: (value) async {
+            await _state.setDownloadPluginScope(value);
+            if (mounted) setState(() {});
+          },
+          onShowPlugins: () => _showPluginList(context),
         ),
         _StorageStrip(
           used: _usedBytes,
@@ -2637,6 +2703,56 @@ class _SelectionBar extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// A small Primary/Secondary switch for the download source set, plus a button
+/// that lists the plugins in the selected set so the two repositories are easy
+/// to tell apart.
+class _PluginScopeBar extends StatelessWidget {
+  const _PluginScopeBar({
+    required this.scope,
+    required this.primaryCount,
+    required this.secondaryCount,
+    required this.onChanged,
+    required this.onShowPlugins,
+  });
+
+  final String scope;
+  final int primaryCount;
+  final int secondaryCount;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onShowPlugins;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Row(
+        children: [
+          Expanded(
+            child: SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'primary', label: Text('Primary')),
+                ButtonSegment(value: 'secondary', label: Text('Secondary')),
+              ],
+              selected: {scope == 'secondary' ? 'secondary' : 'primary'},
+              showSelectedIcon: false,
+              style: const ButtonStyle(visualDensity: VisualDensity.compact),
+              onSelectionChanged: (selection) {
+                if (selection.isNotEmpty) onChanged(selection.first);
+              },
+            ),
+          ),
+          IconButton(
+            tooltip: 'Show ${scope == 'secondary' ? 'secondary' : 'primary'} '
+                'plugins ($primaryCount primary, $secondaryCount secondary)',
+            icon: const Icon(Icons.list_alt, size: 20),
+            onPressed: onShowPlugins,
+          ),
+        ],
       ),
     );
   }

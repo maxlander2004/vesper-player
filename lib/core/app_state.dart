@@ -22,6 +22,7 @@ import 'downloads/size_probe.dart';
 import 'models.dart';
 import 'module/module_runtime.dart';
 import 'module/webview_runtime.dart';
+import 'plugin/plugin_router.dart';
 import 'update/update_checker.dart';
 
 /// The single mutable place in the app.
@@ -57,11 +58,17 @@ class AppState extends ChangeNotifier {
   static const String _kPlayerSubtitleLang = 'player.subtitleLang';
   static const String _kPlayerSubtitleSize = 'player.subtitleSize';
   static const String _kPlayerSubtitleBg = 'player.subtitleBg';
+  static const String _kBackupPlugins = 'plugins.backup';
+  static const String _kPluginPriority = 'plugins.priority';
+  static const String _kDownloadPluginScope = 'plugins.downloadScope';
 
   final AppDatabase db = AppDatabase.instance;
   final CatalogueClient catalogue;
   late final DownloadService downloads;
   final ModuleInstaller installer;
+
+  /// Routes a title across the primary and backup plugins.
+  late final PluginRouter router = PluginRouter(this);
 
   CatalogueSnapshot? snapshot;
 
@@ -239,6 +246,67 @@ class AppState extends ChangeNotifier {
       installed.where((m) => m.enabled).toList(growable: false);
 
   Set<String> get installedIds => installed.map((m) => m.moduleId).toSet();
+
+  /// Whether the primary plugin's failure may be backed up by another
+  /// installed plugin. Default ON.
+  bool get backupPlugins => settings[_kBackupPlugins] != '0';
+
+  Future<void> setBackupPlugins(bool value) async {
+    await setSetting(_kBackupPlugins, value ? '1' : '0');
+  }
+
+  /// Secondary-repository modules are installed as `moduleId@hash` so the
+  /// same plugin from both repositories can coexist.
+  bool isSecondaryModule(String moduleId) => moduleId.contains('@');
+
+  List<InstalledModule> get primaryPlugins => enabledModules
+      .where((m) => !isSecondaryModule(m.moduleId))
+      .toList(growable: false);
+
+  List<InstalledModule> get secondaryPlugins => enabledModules
+      .where((m) => isSecondaryModule(m.moduleId))
+      .toList(growable: false);
+
+  /// Which plugin set a new download should ask first: `primary` or
+  /// `secondary`. Set from the Downloads screen's source toggle.
+  String get downloadPluginScope =>
+      settings[_kDownloadPluginScope] ?? 'primary';
+
+  Future<void> setDownloadPluginScope(String scope) async {
+    await setSetting(_kDownloadPluginScope, scope == 'secondary' ? 'secondary' : 'primary');
+  }
+
+  /// Installed plugin ids in the user's priority order (Settings → Plugins).
+  List<String> get pluginPriority {
+    final raw = settings[_kPluginPriority] ?? '';
+    return raw
+        .split(',')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList(growable: false);
+  }
+
+  Future<void> setPluginPriority(List<String> ids) async {
+    await setSetting(_kPluginPriority, ids.join(','));
+  }
+
+  /// Every enabled plugin, ordered by the user's priority; anything not listed
+  /// keeps its install order at the end.
+  List<InstalledModule> get pluginsByPriority {
+    final enabled = enabledModules;
+    final ordered = <InstalledModule>[];
+    for (final id in pluginPriority) {
+      for (final m in enabled) {
+        if (m.moduleId == id && !ordered.any((e) => e.moduleId == id)) {
+          ordered.add(m);
+        }
+      }
+    }
+    for (final m in enabled) {
+      if (!ordered.any((e) => e.moduleId == m.moduleId)) ordered.add(m);
+    }
+    return List<InstalledModule>.unmodifiable(ordered);
+  }
 
   Future<void> init({String? version}) async {
     if (version != null) appVersion = version;
@@ -747,6 +815,7 @@ class AppState extends ChangeNotifier {
     String? quality,
     ProbeResult? probe,
     List<StreamSource> altSources = const [],
+    String? chosenPluginId,
   }) async {
     final key = '$moduleId:$itemId';
     final existing = downloadList.where((e) => e.key == key).toList();
@@ -772,6 +841,7 @@ class AppState extends ChangeNotifier {
         payload: payload ?? '{}',
         probe: probe,
         altSources: altSources,
+        chosenPluginId: chosenPluginId,
       ),
     );
     await _reloadDownloads();

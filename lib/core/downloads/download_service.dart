@@ -67,6 +67,7 @@ class DownloadRequest {
     this.payload = '{}',
     this.probe,
     this.altSources = const [],
+    this.chosenPluginId,
   });
 
   final String itemKey;
@@ -84,6 +85,9 @@ class DownloadRequest {
 
   /// Other servers for the same episode, used if [source] fails to deliver.
   final List<StreamSource> altSources;
+
+  /// The plugin that answered for this row. Defaults to [moduleId].
+  final String? chosenPluginId;
 }
 
 /// A serial download queue.
@@ -244,6 +248,7 @@ class DownloadService {
       altSourcesJson: request.altSources.isEmpty
           ? null
           : jsonEncode(request.altSources.map((s) => s.toJson()).toList()),
+      chosenPluginId: request.chosenPluginId ?? request.moduleId,
     ));
     if (id > 0) {
       _wifiOnlyById[id] = request.wifiOnly;

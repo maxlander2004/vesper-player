@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 
 import '../core/app_state.dart';
 import '../core/crash_log.dart';
+import '../core/models.dart';
 import '../core/deep_link.dart';
 import '../core/telemetry.dart';
 import '../core/feature_flags.dart';
@@ -765,6 +766,31 @@ class SettingsScreen extends StatelessWidget {
             ),
           ],
           const Divider(),
+          const SectionHeader('Plugins'),
+          SwitchListTile(
+            title: const Text('Backup plugins'),
+            subtitle: const Text(
+              'If the primary plugin fails or returns nothing, try the other '
+              'installed plugins for the same title. Both stay installed.',
+            ),
+            value: state.backupPlugins,
+            onChanged: state.setBackupPlugins,
+          ),
+          ListTile(
+            leading: const Icon(Icons.swap_vert),
+            title: const Text('Plugin priority'),
+            subtitle: Text(
+              state.pluginsByPriority.isEmpty
+                  ? 'No plugins installed'
+                  : '${state.pluginsByPriority.length} plugin(s); '
+                      '${state.pluginsByPriority.first.name} is asked first',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _showPluginPriority(context, state),
+          ),
+          const Divider(),
           const SectionHeader('Backup'),
           ListTile(
             title: const Text('App version'),
@@ -993,4 +1019,96 @@ class _TelemetryToggleState extends State<_TelemetryToggle> {
       },
     );
   }
+}
+
+/// Bottom sheet for drag-to-reorder plugin priority. The first plugin is asked
+/// first when a title is routed; the rest back it up in order.
+void _showPluginPriority(BuildContext context, AppState state) {
+  final plugins = state.pluginsByPriority;
+  final ids = plugins.map((m) => m.moduleId).toList();
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (sheetContext) => SafeArea(
+      child: SizedBox(
+        height: MediaQuery.of(sheetContext).size.height * 0.6,
+        child: StatefulBuilder(
+          builder: (context, setLocal) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+                child: Text(
+                  'Plugin priority',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 0, 20, 12),
+                child: Text(
+                  'The first plugin is asked first. If it fails or returns '
+                  'nothing, the rest are tried in this order.',
+                  style: TextStyle(color: Colors.white54, fontSize: 12.5),
+                ),
+              ),
+              Expanded(
+                child: ids.isEmpty
+                    ? const Center(
+                        child: Text(
+                          'No plugins installed',
+                          style: TextStyle(color: Colors.white54),
+                        ),
+                      )
+                    : ReorderableListView.builder(
+                        itemCount: ids.length,
+                        onReorder: (oldIndex, newIndex) {
+                          setLocal(() {
+                            if (newIndex > oldIndex) newIndex -= 1;
+                            final moved = ids.removeAt(oldIndex);
+                            ids.insert(newIndex, moved);
+                          });
+                          state.setPluginPriority(ids);
+                        },
+                        itemBuilder: (context, index) {
+                          final module = plugins.firstWhere(
+                            (m) => m.moduleId == ids[index],
+                            orElse: () => plugins[index],
+                          );
+                          final secondary =
+                              state.isSecondaryModule(module.moduleId);
+                          return ListTile(
+                            key: ValueKey(ids[index]),
+                            leading: const Icon(Icons.drag_handle),
+                            title: Text(
+                              moduleDisplayName(
+                                module.name,
+                                version: module.version,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text(
+                              secondary
+                                  ? 'Secondary repository'
+                                  : 'Primary repository',
+                            ),
+                            trailing: Icon(
+                              module.enabled
+                                  ? Icons.check_circle
+                                  : Icons.remove_circle_outline,
+                              color: module.enabled
+                                  ? const Color(0xFF39D2A4)
+                                  : Colors.white38,
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }

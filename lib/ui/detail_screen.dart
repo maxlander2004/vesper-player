@@ -12,6 +12,7 @@ import '../core/db/app_database.dart';
 import '../core/models.dart';
 import '../core/module/module_runtime.dart';
 import '../core/module/network_health.dart';
+import '../core/plugin/plugin_router.dart';
 import 'modules_screen.dart';
 import '../core/downloads/size_probe.dart';
 import '../core/downloads/free_space.dart';
@@ -616,26 +617,64 @@ class _DetailScreenState extends State<DetailScreen> {
     setState(() => _busy = true);
     try {
       final runtime = await state.runtimeFor(widget.module);
-      final sources = await _sourcesWithRetry(runtime, widget.item, episode);
+      var sources = await _sourcesWithRetry(runtime, widget.item, episode);
+      String? chosenPluginId;
+      MediaItem queueItem = widget.item;
+      String? routedLabel;
+      String? routedReason;
+      RoutedSources? routed;
+      // Primary produced nothing: ask the backup plugins for the same title.
+      if (sources.isEmpty && state.backupPlugins) {
+        routed = await state.router.routeSources(
+          _detail?.title ?? widget.item.title,
+          episodeNumber: episode.number,
+          scope: state.downloadPluginScope,
+        );
+        if (routed != null && routed.sources.isNotEmpty) {
+          sources = routed.sources;
+          chosenPluginId = routed.module.moduleId;
+          queueItem = routed.item;
+          if (routed.usedFallback) {
+            routedLabel = routed.label;
+            routedReason = routed.primaryReason;
+          }
+        }
+      }
       if (!mounted) return;
       setState(() => _busy = false);
       if (sources.isEmpty) {
-        showSnack(context, 'No downloadable source for this episode.');
+        final reasons = (routed?.attempts ?? const <PluginAttempt>[])
+            .where((a) => !a.ok)
+            .map((a) => '${a.label}: ${a.reason}')
+            .toList(growable: false);
+        showSnack(
+          context,
+          reasons.isEmpty
+              ? 'No downloadable source for this episode.'
+              : 'No plugin returned a source:\n${reasons.join('\n')}',
+        );
         return;
       }
       final choice = await _pickSource(sources);
       if (choice == null || !mounted) return;
       if (!await _confirmSpace(choice.probe?.total ?? 0) || !mounted) return;
       await state.queueDownload(
-        moduleId: widget.module.moduleId,
-        itemId: '${widget.item.id}:${episode.id}',
+        moduleId: chosenPluginId ?? widget.module.moduleId,
+        itemId: '${queueItem.id}:${episode.id}',
         title: '${_detail?.title ?? widget.item.title} - ${episode.title}',
         source: choice.source,
         poster: _detail?.backdrop ?? widget.item.poster,
-        payload: jsonEncode(widget.item.toJson()),
+        payload: jsonEncode(queueItem.toJson()),
         probe: choice.probe,
         altSources: choice.alternates,
+        chosenPluginId: chosenPluginId,
       );
+      if (routedLabel != null && mounted) {
+        showSnack(
+          context,
+          'Using $routedLabel (primary failed: $routedReason)',
+        );
+      }
       if (!mounted) return;
       showSnack(context, 'Queued ${episode.title}.');
     } on Object catch (error) {
