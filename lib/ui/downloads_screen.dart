@@ -552,6 +552,19 @@ class _DownloadsV2State extends State<_DownloadsV2> {
         .where((e) => !_pendingDelete.contains(e.key))
         .toList(growable: false);
     final counts = downloadCounts(items);
+    var queuedBytes = 0;
+    var queuedIsEstimate = false;
+    for (final e in items) {
+      if (e.status == 'queued' ||
+          e.status == 'paused' ||
+          e.status == 'running' ||
+          e.status == 'preparing') {
+        if (e.bytesTotal > 0) {
+          queuedBytes += e.bytesTotal;
+          if (e.totalIsEstimate) queuedIsEstimate = true;
+        }
+      }
+    }
     if (_filter != 'all' && (counts[_filter] ?? 0) == 0) {
       _filter = 'all';
     }
@@ -610,6 +623,8 @@ class _DownloadsV2State extends State<_DownloadsV2> {
           count: items.length,
           done: _doneBytes,
           active: _activeBytes,
+          queued: queuedBytes,
+          queuedIsEstimate: queuedIsEstimate,
           loaded: _diskLoaded,
         ),
         _FilterRow(
@@ -935,6 +950,8 @@ class _StorageStrip extends StatelessWidget {
     required this.count,
     required this.done,
     required this.active,
+    required this.queued,
+    required this.queuedIsEstimate,
     required this.loaded,
   });
 
@@ -943,13 +960,23 @@ class _StorageStrip extends StatelessWidget {
   final int count;
   final int done;
   final int active;
+  final int queued;
+  final bool queuedIsEstimate;
   final bool loaded;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final freeText = free == null ? '' : ' · ${formatBytes(free!)} free';
+    final freeText = free == null ? '' : '${formatBytes(free!)} free';
     final downloads = '$count download${count == 1 ? '' : 's'}';
+    final queuedText = queued > 0
+        ? 'Total queued ${queuedIsEstimate ? '~' : ''}${formatBytes(queued)}'
+        : null;
+    final subtitle = [
+      downloads,
+      if (queuedText != null) queuedText,
+      if (freeText.isNotEmpty) freeText,
+    ].join('  ·  ');
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
@@ -969,7 +996,7 @@ class _StorageStrip extends StatelessWidget {
           ),
           const SizedBox(height: 2),
           Text(
-            loaded ? '$downloads$freeText' : downloads,
+            loaded ? subtitle : downloads,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 11.5, color: Colors.white54),

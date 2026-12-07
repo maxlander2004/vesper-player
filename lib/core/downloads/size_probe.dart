@@ -338,6 +338,120 @@ int? estimateHlsSizeFromText({
   return null;
 }
 
+/// Counts the media segments and sums their durations in a media playlist.
+({List<String> segments, double duration}) _parseMediaPlaylist(
+  String text,
+  String baseUrl,
+) {
+  final segments = <String>[];
+  var duration = 0.0;
+  for (final raw in text.split('\n')) {
+    final line = raw.trim();
+    if (line.isEmpty) continue;
+    if (line.startsWith('#EXTINF')) {
+      final m = RegExp(r'#EXTINF:([0-9.]+)').firstMatch(line);
+      duration += double.tryParse(m?.group(1) ?? '') ?? 0;
+      continue;
+    }
+    if (line.startsWith('#')) continue;
+    segments.add(_resolve(baseUrl, line));
+  }
+  return (segments: segments, duration: duration);
+}
+
+/// Probes one segment's size with HEAD, falling back to a `Range: bytes=0-0`
+/// GET. Returns 0 when the host will not say.
+Future<int> _segmentBytes(Dio dio, String url, Map<String, String> headers) async {
+  final merged = mergedDownloadHeaders(headers, url);
+  try {
+    final head = await dio.head<void>(url, options: Options(headers: merged));
+    final length = int.tryParse(
+      head.headers.value(Headers.contentLengthHeader) ?? '',
+    );
+    if (length != null && length > 0) return length;
+  } on Object {
+    // Fall through to a range GET.
+  }
+  try {
+    final response = await dio.get<ResponseBody>(
+      url,
+      options: Options(
+        responseType: ResponseType.stream,
+        headers: {...merged, 'Range': 'bytes=0-0'},
+      ),
+    );
+    final total =
+        parseContentRangeTotal(response.headers.value('content-range'));
+    await _cancelProbeBody(response.data);
+    if (total != null && total > 0) return total;
+    final length = int.tryParse(
+      response.headers.value(Headers.contentLengthHeader) ?? '',
+    );
+    if (length != null && length > 0) return length;
+  } on Object {
+    // Unknown.
+  }
+  return 0;
+}
+
+Future<void> _cancelProbeBody(ResponseBody? body) async {
+  if (body == null) return;
+  try {
+    await body.stream.listen(null).cancel();
+  } catch (_) {}
+}
+
+/// Fallback for an HLS media playlist that has no BANDWIDTH: measure the first
+/// few segments and extrapolate across the whole playlist. Only used when the
+/// playlist did not declare a bandwidth, so the existing estimate branch is
+/// untouched.
+Future<HlsSizeResult> estimateHlsSizeFromSegments({
+  required String mediaText,
+  required String mediaUrl,
+  required Map<String, String> headers,
+  Dio? dio,
+  int sampleCount = 3,
+}) async {
+  final d = dio ??
+      Dio(BaseOptions(
+        connectTimeout: const Duration(seconds: 15),
+        followRedirects: true,
+      ));
+  final parsed = _parseMediaPlaylist(mediaText, mediaUrl);
+  final segments = parsed.segments;
+  if (segments.isEmpty) {
+    return const HlsSizeResult(
+      bytes: 0,
+      isEstimate: true,
+      reason: 'Size unavailable - no media segments to measure',
+    );
+  }
+  final sample = segments.take(sampleCount).toList(growable: false);
+  final sizes = <int>[];
+  for (final url in sample) {
+    final bytes = await _segmentBytes(d, url, headers);
+    if (bytes > 0) sizes.add(bytes);
+  }
+  if (sizes.isEmpty) {
+    return const HlsSizeResult(
+      bytes: 0,
+      isEstimate: true,
+      reason: 'Size unavailable - segment probe failed',
+    );
+  }
+  final average = sizes.reduce((a, b) => a + b) / sizes.length;
+  final estimate = (average * segments.length).round();
+  final method = sizes.length == 1
+      ? 'HLS estimate (1 of ${segments.length} segments sampled)'
+      : 'HLS estimate (${sizes.length} of ${segments.length} segments sampled,'
+          ' ~${(average / (1024 * 1024)).toStringAsFixed(2)} MB each)';
+  return HlsSizeResult(
+    bytes: estimate,
+    isEstimate: true,
+    reason: method,
+  );
+}
+
 /// Result of an HLS size estimate, including why it failed.
 class HlsSizeResult {
   const HlsSizeResult({
@@ -407,13 +521,24 @@ Future<HlsSizeResult> estimateHlsSize({
       variantText: variantForParse,
       quality: quality,
     );
-    return HlsSizeResult(
-      bytes: bytes ?? 0,
-      isEstimate: true,
-      reason: bytes != null && bytes > 0
-          ? 'HLS estimate'
-          : 'Size unavailable - no BANDWIDTH',
+    if (bytes != null && bytes > 0) {
+      return HlsSizeResult(bytes: bytes, isEstimate: true, reason: 'HLS estimate');
+    }
+    // No BANDWIDTH declared: measure the first few media segments instead.
+    final mediaText = variantForParse ?? masterForParse;
+    final measured = await estimateHlsSizeFromSegments(
+      mediaText: mediaText,
+      mediaUrl: playlistUrl,
+      headers: headers,
+      dio: d,
     );
+    return measured.bytes > 0
+        ? measured
+        : const HlsSizeResult(
+            bytes: 0,
+            isEstimate: true,
+            reason: 'Size unavailable - no BANDWIDTH',
+          );
   } on Object catch (e) {
     return HlsSizeResult(
       bytes: 0,
@@ -1086,24 +1211,41 @@ class SourceInfoService {
           variantText = variantResponse.data ?? '';
         }
       }
-      final bytes = estimateHlsSizeFromText(
+      var bytes = estimateHlsSizeFromText(
         masterText: text,
         variantText: variantText,
         quality: request.quality,
       );
+      var methodNote = 'HLS master ${bytes == null ? 'without BANDWIDTH' : 'estimated'}: '
+          '${bytes ?? 0} bytes';
+      var sizeReason = bytes != null && bytes > 0 ? '' : 'Size unknown';
+      if (bytes == null || bytes <= 0) {
+        // No BANDWIDTH anywhere: measure the first few media segments.
+        final measured = await estimateHlsSizeFromSegments(
+          mediaText: variantText ?? text,
+          mediaUrl: playlistUrl,
+          headers: headers,
+          dio: _dio,
+        );
+        if (measured.bytes > 0) {
+          bytes = measured.bytes;
+          methodNote = measured.reason;
+          sizeReason = '';
+        } else {
+          methodNote = measured.reason;
+          sizeReason = measured.reason;
+        }
+      }
       return _ProbeAttempt(
         status: 'ok',
-        reason: bytes != null && bytes > 0 ? '' : 'Size unknown',
+        reason: sizeReason,
         source: 'HLS estimate',
         total: bytes ?? 0,
         isEstimate: true,
         profileIndex: profileIndex,
         finalUrl: playlistUrl,
         statusCode: status,
-        notes: [
-          'HLS master ${bytes == null ? 'without BANDWIDTH' : 'estimated'}: '
-              '${bytes ?? 0} bytes',
-        ],
+        notes: [methodNote],
       );
     } on Object catch (error) {
       return _fromError(error, profileIndex);

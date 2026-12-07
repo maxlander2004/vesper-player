@@ -14,6 +14,7 @@ import '../core/module/module_runtime.dart';
 import '../core/module/network_health.dart';
 import 'modules_screen.dart';
 import '../core/downloads/size_probe.dart';
+import '../core/downloads/free_space.dart';
 import '../core/feature_flags.dart';
 import 'downloads_screen.dart';
 import 'player_screen.dart';
@@ -536,6 +537,48 @@ class _DetailScreenState extends State<DetailScreen> {
     );
   }
 
+  /// Confirms there is room for a download before it is queued. An unknown
+  /// size is never blocked silently: the user sees the free space and chooses.
+  Future<bool> _confirmSpace(int estimatedBytes) async {
+    final state = context.read<AppState>();
+    int? free;
+    try {
+      final root = await state.downloads.downloadRoot();
+      free = await freeBytesOn(root.path);
+    } on Object {
+      free = null;
+    }
+    final freeText =
+        free == null ? 'free space unknown' : '${formatBytes(free)} free';
+    if (estimatedBytes > 0 && free != null && estimatedBytes <= free) {
+      return true;
+    }
+    if (!mounted) return false;
+    final title = estimatedBytes <= 0 ? 'Size unknown' : 'Not enough free space';
+    final body = estimatedBytes <= 0
+        ? 'Size unknown. $freeText. Continue?'
+        : 'This download may need about ${formatBytes(estimatedBytes)}, but '
+            'only $freeText. Continue?';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Continue'),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
   Future<void> _downloadEpisode(Episode episode) async {
     final state = context.read<AppState>();
     final key = '${widget.module.moduleId}:${widget.item.id}:${episode.id}';
@@ -582,6 +625,7 @@ class _DetailScreenState extends State<DetailScreen> {
       }
       final choice = await _pickSource(sources);
       if (choice == null || !mounted) return;
+      if (!await _confirmSpace(choice.probe?.total ?? 0) || !mounted) return;
       await state.queueDownload(
         moduleId: widget.module.moduleId,
         itemId: '${widget.item.id}:${episode.id}',
@@ -738,6 +782,7 @@ class _DetailScreenState extends State<DetailScreen> {
     if (quality == null || !mounted) return;
     await state.setSetting('defaultQuality', quality);
     if (!mounted) return;
+    if (!await _confirmSpace(0) || !mounted) return;
 
     setState(() => _busy = true);
     var queued = 0;
