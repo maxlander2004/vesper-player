@@ -94,3 +94,7 @@ const bool kPlayerSiblingAudioV2 = false;
 /// One awaited orientation decision: landscape on open unless the user turned
 /// on Auto-rotate; portrait fallback layout when the phone stays upright. ON.
 const bool kPlayerOrientationV2 = true;
+
+/// Show quality choices directly for single-episode downloads instead of the
+/// server list. OFF restores the old "Choose a source" sheet.
+const bool kDirectQualityPicker = true;

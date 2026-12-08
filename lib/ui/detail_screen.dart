@@ -789,7 +789,22 @@ class _DetailScreenState extends State<DetailScreen> {
         );
         return;
       }
-      final choice = await _pickSource(sources);
+      _SourceChoice? choice;
+      if (kDirectQualityPicker &&
+          sources.length == 1 &&
+          !sources.first.isHls) {
+        final source = sources.first;
+        final probe = await _probeSource(source);
+        if (!mounted) return;
+        choice = _SourceChoice(
+          source: source,
+          probe: probe,
+          alternates: const <StreamSource>[],
+          variant: null,
+        );
+      } else {
+        choice = await _pickSource(sources);
+      }
       if (choice == null || !mounted) return;
       final reason = choice.variant?.reason ?? '';
       if (reason.isNotEmpty) {
@@ -2122,6 +2137,7 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
   int _nextRowId = 0;
   bool _settled = false;
   int? _recommendedId;
+  bool _autoPopped = false;
 
   @override
   void initState() {
@@ -2334,6 +2350,19 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
         ..clear()
         ..addAll(sorted);
     });
+    if (kDirectQualityPicker && !_autoPopped) {
+      final distinct = _distinctQualityCount();
+      if (distinct <= 1 && _rows.isNotEmpty) {
+        _autoPopped = true;
+        final q = _rows.first.qualities.isEmpty
+            ? 'auto'
+            : _rows.first.qualities.first;
+        final row = _bestRowFor(q) ?? _rows.first;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _startQuality(row, q);
+        });
+      }
+    }
   }
 
   void _retry(_PickerRow row) {
@@ -2417,8 +2446,12 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
     final otherRows = _rows
         .where((r) => r.source.audio != 'sub' && r.source.audio != 'dub')
         .toList();
+    final directQualities = kDirectQualityPicker ? _directQualities() : const <String>[];
     final children = <Widget>[
-      if (grouped) ...[
+      if (kDirectQualityPicker && directQualities.isNotEmpty) ...[
+        for (final q in directQualities)
+          _buildDirectQualityTile(q),
+      ] else if (grouped) ...[
         _groupHeader('Original (Japanese) · English subtitles'),
         ...subRows.map(_buildRow),
         _groupHeader('English dub'),
@@ -2452,9 +2485,12 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   const SizedBox(height: 2),
-                  const Text(
-                    'Sizes load as each server answers. Tap a quality to start.',
-                    style: TextStyle(color: Colors.white54, fontSize: 12),
+                  Text(
+                    'Sizes load as each server answers. '
+                    '${(kDirectQualityPicker ? directQualities.length : _distinctQualityCount()) > 1
+                        ? 'Tap a quality to start.'
+                        : 'Tap to start.'}',
+                    style: const TextStyle(color: Colors.white54, fontSize: 12),
                   ),
                 ],
               ),
@@ -2484,6 +2520,91 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
     if (source.audio == 'dub') return ' · Dub';
     if (source.audio == 'sub') return ' · Sub';
     return '';
+  }
+
+  int _distinctQualityCount() {
+    final seen = <String>{};
+    for (final row in _rows) {
+      for (final q in row.qualities) seen.add(q);
+    }
+    return seen.length;
+  }
+
+  List<String> _directQualities() {
+    final seen = <String>{};
+    final out = <String>[];
+    for (final row in _rows) {
+      for (final q in row.qualities) {
+        if (seen.add(q)) out.add(q);
+      }
+    }
+    // Sort numerically ascending, "auto" last.
+    int rank(String q) {
+      final n = int.tryParse(q.replaceAll(RegExp(r'[^0-9]'), ''));
+      if (n == null) return 1 << 30;
+      return n;
+    }
+    out.sort((a, b) {
+      final aAuto = a.toLowerCase() == 'auto';
+      final bAuto = b.toLowerCase() == 'auto';
+      if (aAuto != bAuto) return aAuto ? 1 : -1;
+      return rank(a).compareTo(rank(b));
+    });
+    return out;
+  }
+
+  _PickerRow? _bestRowFor(String quality) {
+    _PickerRow? recommended;
+    for (final row in _rows) {
+      if (!row.qualities.contains(quality)) continue;
+      final probe = row.resultFor(quality);
+      if (probe?.ok == true) {
+        recommended ??= row;
+        if (row.id == _recommendedId) return row;
+      } else if (recommended == null) {
+        recommended = row;
+      }
+    }
+    if (recommended != null) return recommended;
+    for (final r in _rows) {
+      if (r.qualities.contains(quality)) return r;
+    }
+    return _rows.isEmpty ? null : _rows.first;
+  }
+
+  Widget _buildDirectQualityTile(String quality) {
+    final row = _bestRowFor(quality);
+    if (row == null) return const SizedBox.shrink();
+    final size = _qualitySizeText(row, quality);
+    final isDefault = _isDefaultQuality(quality);
+    final loading = row.loading;
+    return ListTile(
+      leading: loading
+          ? const SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Icon(
+              row.source.isHls ? Icons.hd_outlined : Icons.movie_outlined,
+            ),
+      title: Text(
+        quality.toLowerCase() == 'auto'
+            ? 'Download best available'
+            : 'Download ${quality}p',
+        style: TextStyle(
+          fontWeight: isDefault ? FontWeight.w700 : FontWeight.normal,
+        ),
+      ),
+      subtitle: Text(
+        (isDefault ? 'Default · ' : '') + size,
+        style: const TextStyle(color: Colors.white54, fontSize: 12),
+      ),
+      trailing: isDefault
+          ? const Icon(Icons.check, color: Color(0xFF4C8DFF))
+          : null,
+      onTap: loading ? null : () => _startQuality(row, quality),
+    );
   }
 
   Widget _buildRow(_PickerRow row) {
