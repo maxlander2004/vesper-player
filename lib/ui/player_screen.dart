@@ -20,6 +20,7 @@ import '../core/downloads/subtitle_helpers.dart';
 import '../core/downloads/size_probe.dart';
 import 'downloads_screen.dart';
 import 'player_controls.dart';
+import 'player_queue_sheet.dart';
 import 'widgets.dart';
 
 /// Friendly translator for raw mpv/network errors.
@@ -886,9 +887,27 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  Future<void> _showQueue() async {
+    if (!kPlayerQueueSheet || !mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => PlayerQueueSheet(
+        episodes: _episodes,
+        currentIndex: _currentEpisodeIndex,
+        isLive: _isLive,
+        onSelected: (i) {
+          Navigator.of(context).pop();
+          unawaited(_switchEpisode(i));
+        },
+      ),
+    );
+  }
+
   Future<void> _switchEpisode(int newIndex) async {
     if (newIndex < 0 || newIndex >= _episodes.length) return;
-    unawaited(_saveProgress());
+    if (!_isLive) unawaited(_saveProgress());
     final state = _state;
     _sawVideo = false;
     _firstFrameTimer?.cancel();
@@ -1279,6 +1298,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                   episodes: _episodes,
                   episodeIndex: _currentEpisodeIndex,
                   onEpisodeChange: (i) => unawaited(_switchEpisode(i)),
+                  onQueueTap: _showQueue,
                   subtitleTracks: _subtitleTracks,
                   failedSubtitleUrls: _failedSubtitleUrls,
                   selectedSubtitle: _selectedSubtitle,

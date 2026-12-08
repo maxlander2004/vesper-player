@@ -45,6 +45,8 @@ class SynthetiqControls extends StatefulWidget {
     required this.episodes,
     required this.episodeIndex,
     required this.onEpisodeChange,
+    this.onQueueTap,
+    this.onShowQueue,
     required this.subtitleTracks,
     this.failedSubtitleUrls = const <String>{},
     required this.selectedSubtitle,
@@ -74,6 +76,8 @@ class SynthetiqControls extends StatefulWidget {
   final List<Episode> episodes;
   final int episodeIndex;
   final ValueChanged<int> onEpisodeChange;
+  final VoidCallback? onQueueTap;
+  final VoidCallback? onShowQueue;
   final List<SubtitleTrack> subtitleTracks;
   final Set<String> failedSubtitleUrls;
   final int selectedSubtitle;
@@ -942,6 +946,12 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
                 onPressed: widget.episodeIndex + 1 < widget.episodes.length
                     ? () => widget.onEpisodeChange(widget.episodeIndex + 1)
                     : null,
+              ),
+            if (widget.episodes.isNotEmpty && kPlayerQueueSheet)
+              IconButton(
+                icon: const Icon(Icons.queue_music, color: Colors.white, size: 30),
+                tooltip: 'Queue',
+                onPressed: widget.onQueueTap ?? widget.onShowQueue,
               ),
           ],
         ),

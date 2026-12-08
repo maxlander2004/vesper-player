@@ -98,3 +98,9 @@ const bool kPlayerOrientationV2 = true;
 /// Show quality choices directly for single-episode downloads instead of the
 /// server list. OFF restores the old "Choose a source" sheet.
 const bool kDirectQualityPicker = true;
+
+/// Show the in-player queue sheet for episodes and live channels.
+const bool kPlayerQueueSheet = true;
+
+/// Enable live TV discovery, home, search and playback rules.
+const bool kLiveTvV1 = true;
