@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 
 import '../db/app_database.dart';
 import '../models.dart';
+import '../feature_flags.dart';
 import '../downloads/subtitle_helpers.dart';
 import '../plugin/plugin.dart';
 import 'module_runtime.dart';
@@ -129,7 +130,7 @@ class ModuleWebViewRuntime implements ModuleRuntime {
           !await engine.hasFunction('home') &&
           !await engine.hasFunction('getHome') &&
           !await engine.hasFunction('extractHome') &&
-          !await engine.hasFunction('liveHome')) {
+          !(kLiveTvV1 && await engine.hasFunction('liveHome'))) {
         throw ModuleRuntimeException(
           '${module.name} loaded but exported none of the Contract V4 functions.',
         );
@@ -180,12 +181,12 @@ class ModuleWebViewRuntime implements ModuleRuntime {
     _manifest = const {};
   }
 
-  static const List<String> _homeFunctions = <String>[
+  static List<String> get _homeFunctions => <String>[
     'discoveryHome',
     'extractHome',
     'home',
     'getHome',
-    'liveHome',
+    if (kLiveTvV1) 'liveHome',
   ];
 
   Future<String?> _firstHomeFunction() async {

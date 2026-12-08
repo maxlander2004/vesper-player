@@ -152,9 +152,10 @@ class _PlayerScreenState extends State<PlayerScreen>
       : '${_currentItem.title} · ${_currentEpisode!.label}';
 
   bool get _isLive =>
-      widget.item.isLive ||
-      (_currentItem.isLive) ||
-      (_currentEpisode?.isLive ?? false);
+      kLiveTvV1 &&
+      (widget.item.isLive ||
+          (_currentItem.isLive) ||
+          (_currentEpisode?.isLive ?? false));
 
   @override
   void initState() {
@@ -903,7 +904,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       builder: (_) => PlayerQueueSheet(
         episodes: _episodes,
         currentIndex: _currentEpisodeIndex,
-        isLive: false,
+        isLive: _isLive,
         onSelected: (i) {
           Navigator.of(context).pop();
           unawaited(_switchEpisode(i));
@@ -1386,6 +1387,11 @@ class _PlayerScreenState extends State<PlayerScreen>
                                 onPressed: _showSourcePicker,
                                 child: const Text('Try another source'),
                               ),
+                              if (_isLive && kPlayerQueueSheet)
+                                TextButton(
+                                  onPressed: _showQueue,
+                                  child: const Text('Try another channel'),
+                                ),
                               TextButton(
                                 onPressed: () {
                                   showModalBottomSheet<void>(
