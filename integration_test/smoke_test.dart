@@ -161,7 +161,8 @@ void main() {
     );
 
     final finished = File(done.localPath ?? '');
-    expect(await finished.exists(), isTrue, reason: 'no file at ${finished.path}');
+    expect(await finished.exists(), isTrue,
+        reason: 'no file at ${finished.path}');
     final bytes = await finished.readAsBytes();
     final detail = 'path=${finished.path} size=${bytes.length} '
         'expected=${payload.length} partAtPause=$partialBytes '
@@ -183,6 +184,89 @@ void main() {
       reason: 'the resumed request must ask for a byte range, not the whole '
           'file · $detail',
     );
+  });
+
+  testWidgets(
+      'module subtitle objects land next to the video and a 404 stays '
+      'on its row', (tester) async {
+    const srt = '1\n00:00:01,000 --> 00:00:03,000\nHello from the fixture\n';
+    final server = _LocalMediaServer(
+      _fixturePayload(256 * 1024),
+      subtitles: <String, String>{'/subs/en.srt': srt},
+    );
+    await server.start();
+    addTearDown(server.stop);
+
+    final state = AppState(catalogueClient: FixtureCatalogueClient());
+    await state.init(version: '0.0.0-smoke');
+
+    // Exactly the module shape: {url, language, label, format}.
+    await state.queueDownload(
+      moduleId: fixtureModuleId,
+      itemId: 'fixture-subtitles',
+      title: 'Fixture Subtitles',
+      source: StreamSource(
+        url: server.url,
+        type: 'mp4',
+        subtitles: [
+          SubtitleRef(
+            url: '${server.origin}/subs/en.srt',
+            language: 'en',
+            label: 'English',
+            format: 'srt',
+          ),
+          SubtitleRef(
+            url: '${server.origin}/subs/missing.srt',
+            language: 'fr',
+            format: 'srt',
+          ),
+        ],
+      ),
+      payload: '{}',
+    );
+
+    final done = await _waitForDownload(
+      (entry) =>
+          entry.key.endsWith('fixture-subtitles') &&
+          (entry.status == 'done' || entry.status == 'failed'),
+      'the subtitle fixture download to finish',
+      timeout: const Duration(minutes: 3),
+    );
+    debugPrint('SMOKE subs: ${_describe(done)} '
+        'subtitleError=${done.subtitleError ?? ''}');
+    expect(done.status, 'done',
+        reason: '${done.error}\n${done.debugLog ?? ''}');
+    expect(done.localPath, isNotNull);
+
+    final video = File(done.localPath!);
+    final stem = p.basenameWithoutExtension(video.path);
+    final sidecar = File(p.join(video.parent.path, '$stem.en.srt'));
+    expect(await sidecar.exists(), isTrue,
+        reason: 'no sidecar at ${sidecar.path} · '
+            'files=${video.parent.listSync().map((e) => p.basename(e.path)).join(', ')}');
+    expect(await sidecar.readAsString(), contains('Hello from the fixture'));
+    // The 404 track must not fail the video, and must be visible on the row.
+    expect(done.subtitleError, 'Subtitle failed: 404',
+        reason: 'subtitle failures must be readable on the row');
+
+    // The same title without subtitles must not grow a failure line.
+    await state.queueDownload(
+      moduleId: fixtureModuleId,
+      itemId: 'fixture-subtitles-none',
+      title: 'Fixture No Subtitles',
+      source: StreamSource(url: server.url, type: 'mp4'),
+      payload: '{}',
+    );
+    final plain = await _waitForDownload(
+      (entry) =>
+          entry.key.endsWith('fixture-subtitles-none') &&
+          (entry.status == 'done' || entry.status == 'failed'),
+      'the plain fixture download to finish',
+      timeout: const Duration(minutes: 3),
+    );
+    expect(plain.status, 'done');
+    expect((plain.subtitleError ?? ''), isEmpty,
+        reason: 'a video with no subtitle tracks must not report a failure');
   });
 }
 
@@ -241,9 +325,15 @@ Uint8List _fixturePayload(int bytes) {
 /// Serves one file to the app over loopback, honouring Range requests like a
 /// normal CDN, and drips the body so the test can interrupt it mid-transfer.
 class _LocalMediaServer {
-  _LocalMediaServer(this.bytes);
+  _LocalMediaServer(this.bytes, {this.subtitles = const <String, String>{}});
 
   final Uint8List bytes;
+
+  /// Path -> SRT body served with `text/plain`. Any other /subs/ path is a 404,
+  /// which is how the smoke test proves a subtitle failure never kills a video.
+  final Map<String, String> subtitles;
+
+  String get origin => 'http://127.0.0.1:${_server!.port}';
   final List<int> rangeOffsets = <int>[];
 
   HttpServer? _server;
@@ -268,6 +358,19 @@ class _LocalMediaServer {
   Future<void> _handle(HttpRequest request) async {
     final response = request.response;
     try {
+      final path = request.uri.path;
+      if (path.startsWith('/subs/')) {
+        final body = subtitles[path];
+        if (body == null) {
+          response.statusCode = HttpStatus.notFound;
+          await response.close();
+          return;
+        }
+        response.headers.set(HttpHeaders.contentTypeHeader, 'text/plain');
+        response.write(body);
+        await response.close();
+        return;
+      }
       response.headers
         ..set(HttpHeaders.etagHeader, _etag)
         ..set(HttpHeaders.acceptRangesHeader, 'bytes')
