@@ -331,6 +331,8 @@ class _PlayerScreenState extends State<PlayerScreen>
       'sub-color': '#FFFFFF',
       'sub-border-color': '#000000',
       'sub-border-size': '3',
+      'sub-pos': '100',
+      'sub-align-y': 'bottom',
       'network-timeout': '30',
       'stream-lavf-o': 'reconnect=1,reconnect_streamed=1,reconnect_delay_max=4',
       'cache': 'yes',
@@ -765,6 +767,10 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   void _refreshAudioTracks(List<AudioTrack> embedded) {
+    final selectedId = (_selectedAudio >= 0 &&
+            _selectedAudio < _audioTracks.length)
+        ? _audioTracks[_selectedAudio].id
+        : null;
     _audioTracks
       ..clear()
       ..addAll(embedded);
@@ -774,6 +780,12 @@ class _PlayerScreenState extends State<PlayerScreen>
       _audioTracks.add(track);
       _externalAudio[track.id] = sibling.path;
     }
+    if (selectedId != null) {
+      final newIndex =
+          _audioTracks.indexWhere((t) => t.id == selectedId);
+      if (newIndex >= 0) _selectedAudio = newIndex;
+    }
+    if (_selectedAudio >= _audioTracks.length) _selectedAudio = 0;
   }
 
   Future<void> _selectAudio(int index) async {
