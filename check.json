@@ -1,10 +1,12 @@
 {
-  "version": "0.1.94",
-  "build": 10291,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.94/app-release.apk",
-  "sha256": "148e4255e177953c7091f98a226ec48e7ff6eb2c147c96e21673e53e4026d65d",
-  "sizeBytes": 169761416,
+  "version": "0.1.95",
+  "build": 10292,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.95/app-release.apk",
+  "sha256": "bbe411c64e836cbc91cceb2879d360c95c51b9a9cf0950ee0266d5d07b9747a7",
+  "sizeBytes": 169777800,
   "changelog": [
-    "Harden module fetch allowlist (IPv6 loopback/private ranges)"
+    "Add kDirectQualityPicker: show quality choices directly for single downloads",
+    "Refresh check.json for v0.1.94 [skip ci]",
+    "Refresh check.json for v0.1.93 [skip ci]"
   ]
 }
