@@ -42,3 +42,9 @@ const bool kNewPlayerScreen = true;
 /// download runner probes/prepares in its own stage with alternate-server
 /// fallback. Default ON; flip to false for the previous behaviour.
 const bool kDownloadStartV2 = true;
+
+/// Piece-level HLS recovery: record the exact piece and HTTP status that
+/// stopped a download, resume from the piece list instead of zero, and
+/// re-resolve an expired/refused link once for the same episode. Default ON;
+/// flip to false for the previous whole-file retry behaviour.
+const bool kHlsRecoveryV2 = true;

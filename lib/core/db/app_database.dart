@@ -279,6 +279,7 @@ class DownloadEntry {
     this.subtitlesJson,
     this.altSourcesJson,
     this.chosenPluginId,
+    this.hlsDoneJson,
   });
 
   final int? id;
@@ -321,6 +322,11 @@ class DownloadEntry {
   /// resume can ask the right one.
   final String? chosenPluginId;
 
+  /// JSON list of HLS piece indexes already written to the partial file, so a
+  /// retry after an expired or refused link resumes at the first missing piece
+  /// instead of downloading the episode again from zero.
+  final String? hlsDoneJson;
+
   double get progress =>
       bytesTotal <= 0 ? 0 : (bytesDone / bytesTotal).clamp(0.0, 1.0);
 
@@ -349,6 +355,7 @@ class DownloadEntry {
     String? subtitlesJson,
     String? altSourcesJson,
     String? chosenPluginId,
+    String? hlsDoneJson,
   }) =>
       DownloadEntry(
         id: id ?? this.id,
@@ -379,6 +386,7 @@ class DownloadEntry {
         subtitlesJson: subtitlesJson ?? this.subtitlesJson,
         altSourcesJson: altSourcesJson ?? this.altSourcesJson,
         chosenPluginId: chosenPluginId ?? this.chosenPluginId,
+        hlsDoneJson: hlsDoneJson ?? this.hlsDoneJson,
       );
 
   Map<String, Object?> toRow() => {
@@ -410,6 +418,7 @@ class DownloadEntry {
         'subtitles_json': subtitlesJson,
         'alt_sources_json': altSourcesJson,
         'chosen_plugin_id': chosenPluginId,
+        'hls_done_json': hlsDoneJson,
       };
 
   factory DownloadEntry.fromRow(Map<String, Object?> row) {
@@ -450,6 +459,7 @@ class DownloadEntry {
       subtitlesJson: row['subtitles_json'] as String?,
       altSourcesJson: row['alt_sources_json'] as String?,
       chosenPluginId: row['chosen_plugin_id'] as String?,
+      hlsDoneJson: row['hls_done_json'] as String?,
     );
   }
 }
@@ -469,7 +479,7 @@ class AppDatabase {
     final path = await getDatabasesPath();
     final opened = await openDatabase(
       p.join(path, 'synthetiq.db'),
-      version: 13,
+      version: 14,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -560,7 +570,8 @@ class AppDatabase {
         resume_offset INTEGER DEFAULT 0,
         subtitles_json TEXT,
         alt_sources_json TEXT,
-        chosen_plugin_id TEXT
+        chosen_plugin_id TEXT,
+        hls_done_json TEXT
       )
     ''');
     await d.execute('''
@@ -579,6 +590,13 @@ class AppDatabase {
   }
 
   Future<void> _onUpgrade(Database d, int oldVersion, int newVersion) async {
+    if (oldVersion < 14) {
+      try {
+        await d.execute('ALTER TABLE downloads ADD COLUMN hls_done_json TEXT');
+      } on Object {
+        // Column may already exist; ignore.
+      }
+    }
     if (oldVersion < 13) {
       try {
         await d.execute('ALTER TABLE downloads ADD COLUMN chosen_plugin_id TEXT');

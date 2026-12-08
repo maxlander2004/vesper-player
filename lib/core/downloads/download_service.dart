@@ -41,6 +41,124 @@ class _MediaPageSignal implements Exception {
   final String pageUrl;
 }
 
+/// One failed HLS piece with enough detail to tell the server's answer apart
+/// from a bad header, an expired signed link and an HTML/JSON error page.
+class _SegmentFailure implements Exception {
+  _SegmentFailure({
+    required this.piece,
+    required this.url,
+    required this.status,
+    required this.contentType,
+    required this.bytes,
+    required this.message,
+  });
+
+  /// Zero-based piece index in the media playlist, or null for the init/key.
+  final int? piece;
+  final String url;
+  final int status;
+  final String contentType;
+  final int bytes;
+  final String message;
+
+  String get host => Uri.tryParse(url)?.host ?? '';
+
+  /// A signed link that went stale usually answers 401/403/404/410, or hands
+  /// back an HTML/JSON page where a video piece was expected.
+  bool get looksExpired {
+    final ct = contentType.toLowerCase();
+    final text = message.toLowerCase();
+    return status == 401 ||
+        status == 403 ||
+        status == 404 ||
+        status == 410 ||
+        ct.contains('html') ||
+        ct.contains('json') ||
+        text.contains('html') ||
+        text.contains('json') ||
+        text.contains('expired');
+  }
+
+  /// What the row shows: "piece 143 · HTTP 403".
+  String get short {
+    final bits = <String>[
+      if (piece != null) 'piece $piece',
+      if (status > 0) 'HTTP $status',
+      if (status <= 0 && message.isNotEmpty) message,
+    ];
+    return bits.isEmpty ? 'piece failed' : bits.join(' · ');
+  }
+
+  /// One diagnostics line: piece, host, status, type, bytes, headers, time.
+  String logLine(Map<String, String> headers) {
+    final ct = contentType.trim().isEmpty ? 'no content-type' : contentType;
+    final profile = headers.isEmpty ? 'default' : headers.keys.join(',');
+    return 'piece ${piece ?? '?'} · ${host.isEmpty ? 'unknown host' : host}'
+        ' · HTTP ${status > 0 ? status : 'none'} · $ct · ${bytes}B'
+        ' · headers: $profile · ${DateTime.now().toIso8601String()}';
+  }
+
+  _SegmentFailure forPiece(int index) => _SegmentFailure(
+        piece: piece ?? index,
+        url: url,
+        status: status,
+        contentType: contentType,
+        bytes: bytes,
+        message: message,
+      );
+
+  @override
+  String toString() => short;
+}
+
+/// Thrown when an HLS piece is refused and the episode has been re-resolved;
+/// [_run] swaps in the new entry and resumes at the last written piece.
+class _RetryWithRefreshedLink implements Exception {
+  _RetryWithRefreshedLink(this.entry, this.failure);
+
+  final DownloadEntry entry;
+  final _SegmentFailure? failure;
+}
+
+/// Keeps the most recent piece failures in the row log: at most 20 lines,
+/// with everything else (probe/prepare notes) left in order.
+String appendHlsFailureLog(String? base, String line) {
+  final lines = (base ?? '')
+      .split('\n')
+      .where((l) => l.trim().isNotEmpty)
+      .toList();
+  lines.add(line);
+  final failures = lines.where((l) => l.startsWith('piece ')).toList();
+  if (failures.length <= 20) return lines.join('\n');
+  final keep = failures.sublist(failures.length - 20).toSet();
+  final head = lines.where((l) => !l.startsWith('piece '));
+  return [...head, ...keep].join('\n');
+}
+
+/// First piece index not known to be on disk, given the stored JSON list of
+/// completed piece indexes. Falls back to [fallback] when the state is absent
+/// or corrupt.
+int hlsResumeIndex(String? doneJson, int fallback, int total) {
+  if (doneJson == null || doneJson.trim().isEmpty) return fallback;
+  final done = <int>{};
+  try {
+    final decoded = jsonDecode(doneJson);
+    if (decoded is List) {
+      for (final value in decoded) {
+        if (value is int && value >= 0 && value < total) done.add(value);
+      }
+    }
+  } on Object {
+    return fallback;
+  }
+  if (done.isEmpty) return fallback;
+  var contiguous = 0;
+  while (done.contains(contiguous)) {
+    contiguous++;
+  }
+  return contiguous > fallback ? contiguous : fallback;
+}
+
 /// Label for a download row: the real quality, plus what was asked for when
 /// the stream could not provide it exactly.
 String qualityLabel({required String requested, required String actual}) {
@@ -178,6 +296,10 @@ class DownloadService {
   // Per-download HLS results: several HLS jobs run at once now, so these can no
   // longer be single shared fields.
   final Map<int, int> _lastHlsEstimateById = <int, int>{};
+  // Piece-level resume state written by the HLS loop, so the throttled
+  // progress callback never overwrites it with a stale row copy.
+  final Map<int, String> _hlsDoneJsonById = <int, String>{};
+  final Map<int, int> _hlsResumeSegmentById = <int, int>{};
   final Map<int, HlsVariant?> _lastPickedVariantById = <int, HlsVariant?>{};
 
   Stream<void> get changes => _changes.stream;
@@ -601,6 +723,8 @@ class DownloadService {
     final token = CancelToken();
     _tokens[id] = token;
     _lastHlsEstimateById.remove(id);
+    _hlsDoneJsonById.remove(id);
+    _hlsResumeSegmentById.remove(id);
     // "Starting…" until the first bytes move; _run shows a probe/prepare stage
     // that never blocks the queue and never fails the row on its own.
     var current = entry.copyWith(
@@ -746,6 +870,8 @@ class DownloadService {
         // Bytes are moving again: drop a "Retrying…" note so the row reads
         // "Downloading" while it transfers.
         final note = current.error ?? '';
+        final hlsDone = id == null ? null : _hlsDoneJsonById[id];
+        final hlsResume = id == null ? null : _hlsResumeSegmentById[id];
         current = current.copyWith(
           bytesDone: done,
           bytesTotal: newTotal,
@@ -753,6 +879,8 @@ class DownloadService {
           speedBps: speed,
           error: note.startsWith('Retrying') ? '' : note,
           debugLog: debug,
+          resumeSegment: hlsResume ?? current.resumeSegment,
+          hlsDoneJson: hlsDone ?? current.hlsDoneJson,
         );
         await _db.updateDownload(current);
         _changes.add(null);
@@ -773,12 +901,21 @@ class DownloadService {
       // Paused or canceled downloads are not retried.
       var attempt = 0;
       var pageHops = 0;
+      // A signed link is re-resolved at most once per run; after that the
+      // failure is reported with its piece number instead of looping.
+      var linkRefreshes = 0;
       const maxAttempts = 4; // one try plus three backoffs
       String? resultPath;
       while (true) {
         try {
           if (entry.kind == 'hls') {
-            resultPath = await _downloadHls(entry, jobDir, token, progress);
+            resultPath = await _downloadHls(
+              entry,
+              jobDir,
+              token,
+              progress,
+              allowRefresh: linkRefreshes < 1,
+            );
             final picked = _lastPickedVariantById[id];
             if (picked != null) {
               current = current.copyWith(
@@ -852,13 +989,65 @@ class DownloadService {
           target = File(p.join(jobDir.path, '$jobHash.part'));
           attempt = 0;
           continue;
+        } on _RetryWithRefreshedLink catch (signal) {
+          // The HLS run already re-resolved the episode after one piece was
+          // refused. Swap in the fresh playlist and resume from the last piece
+          // written; the partial file and its piece indexes are kept.
+          linkRefreshes++;
+          entry = signal.entry;
+          final failure = signal.failure;
+          current = current.copyWith(
+            url: entry.url,
+            headers: entry.headers,
+            kind: entry.kind,
+            quality: entry.quality,
+            status: 'running',
+            speedBps: 0,
+            bytesTotal: entry.bytesTotal > 0
+                ? entry.bytesTotal
+                : current.bytesTotal,
+            totalIsEstimate: entry.totalIsEstimate,
+            error: failure?.short ?? '',
+            debugLog: '${current.debugLog ?? ''}\n'
+                'Re-resolved the link after ${failure?.short ?? 'a refusal'}; '
+                'resuming at the last completed piece',
+            resumeToken: null,
+          );
+          await _db.updateDownload(current);
+          _changes.add(null);
+          attempt = 0;
+          continue;
         } on Object catch (error) {
           if (token.isCancelled) {
             if (_paused.contains(id)) throw _PauseSignal();
             throw _CancelSignal();
           }
+          // Record exactly which piece stopped and what the server said.
+          if (error is _SegmentFailure) {
+            current = current.copyWith(
+              status: 'running',
+              error: error.short,
+              debugLog: appendHlsFailureLog(
+                  current.debugLog, error.logLine(entry.headers)),
+              resumeSegment: _hlsResumeSegmentById[id] ?? current.resumeSegment,
+              hlsDoneJson: _hlsDoneJsonById[id] ?? current.hlsDoneJson,
+            );
+            await _db.updateDownload(current);
+            _changes.add(null);
+          }
+          // Pick up the piece-level resume state _downloadHls persisted.
+          try {
+            for (final r in await _db.downloads()) {
+              if (r.id == id) {
+                entry = r;
+                break;
+              }
+            }
+          } catch (_) {}
           // Refresh an expired signed link once, then retry from scratch.
-          if (_sourceResolver != null && _isExpiredError(error)) {
+          if (_sourceResolver != null &&
+              linkRefreshes < 1 &&
+              _isExpiredError(error)) {
             final refreshed = await _refreshEntry(entry);
             if (refreshed != null) {
               entry = refreshed;
@@ -891,6 +1080,7 @@ class DownloadService {
               jobDir = Directory(p.join(root.path, safeFolderName(entry.title).isEmpty ? jobHash : safeFolderName(entry.title)));
               if (!await jobDir.exists()) await jobDir.create(recursive: true);
               target = File(p.join(jobDir.path, '$jobHash.part'));
+              linkRefreshes++;
               attempt = 0;
               continue;
             }
@@ -941,10 +1131,13 @@ class DownloadService {
           attempt++;
           if (attempt >= maxAttempts) rethrow;
           final backoff = const [1, 3, 6][(attempt - 1).clamp(0, 2)];
+          final pieceNote = kHlsRecoveryV2 && error is _SegmentFailure
+              ? ' · ${error.short}'
+              : '';
           current = current.copyWith(
             status: 'running',
             speedBps: 0,
-            error: 'Retrying ($attempt/${maxAttempts - 1})… ',
+            error: 'Retrying ($attempt/${maxAttempts - 1})$pieceNote',
             debugLog: '${current.debugLog ?? ''}\n'
                 'Attempt ${attempt + 1} failed after ${_short(error)}; '
                 'retrying in ${backoff}s',
@@ -1379,8 +1572,11 @@ class DownloadService {
     DownloadEntry entry,
     Directory jobDir,
     CancelToken token,
-    Future<void> Function(int done, int total, {bool isEstimate}) progress,
-  ) async {
+    Future<void> Function(int done, int total, {bool isEstimate}) progress, {
+    bool allowRefresh = true,
+  }) async {
+    var row = entry;
+    var refreshed = false;
     final headers = _mergedHeaders(entry.headers, entry.url);
     final fetchedMaster = await _fetchText(entry.url, headers, token);
     var playlistUrl = fetchedMaster.url;
@@ -1456,8 +1652,17 @@ class DownloadService {
         .substring(0, 16);
     final partFile = File(p.join(jobDir.path, '$jobHash.part'));
 
-    // Resume state.
+    // Resume state. Prefer the stored piece indexes: an expired link that was
+    // re-resolved resumes at the first piece that is not on disk yet.
     var startSegment = entry.resumeSegment.clamp(0, parsed.segments.length);
+    if (kHlsRecoveryV2) {
+      final fromPieces = hlsResumeIndex(
+        entry.hlsDoneJson,
+        startSegment,
+        parsed.segments.length,
+      );
+      if (fromPieces > startSegment) startSegment = fromPieces;
+    }
     var resumeOffset = entry.resumeOffset;
     if (resumeOffset <= 0) resumeOffset = entry.bytesDone;
     if (resumeOffset < 0) resumeOffset = 0;
@@ -1498,6 +1703,11 @@ class DownloadService {
       estimatedTotal = doneBytes;
     }
 
+    // Piece indexes written to the partial file, for piece-level resume.
+    final doneIndexes = <int>[for (var k = 0; k < startSegment; k++) k];
+    // Last failure per piece, so the writer can report the exact stop.
+    final failures = <int, _SegmentFailure>{};
+
     // Key cache.
     final keyCache = <String, Uint8List>{};
     Future<Uint8List?> fetchKey(String url, String? ivHex) async {
@@ -1522,8 +1732,9 @@ class DownloadService {
     Future<void> downloadOne(int i) async {
       if (i < startSegment) return;
       final seg = parsed.segments[i];
+      try {
       // Init segment for fMP4 is handled separately before first segment.
-      var bytes = await _fetchBytes(seg.url, entry.headers, token);
+      var bytes = await _fetchBytes(seg.url, entry.headers, token, piece: i);
       // Byte range handling is already in URL? No: apply Range header if needed.
       if (seg.byteRangeLength != null) {
         // Re-fetch with Range if the URL itself is the full resource. We rely on
@@ -1538,9 +1749,20 @@ class DownloadService {
           options: Options(
             responseType: ResponseType.bytes,
             headers: h,
-            validateStatus: (s) => s != null && s < 500,
+            validateStatus: (s) => s != null,
           ),
         );
+        final rangeStatus = resp.statusCode ?? 0;
+        if (rangeStatus >= 400) {
+          throw _SegmentFailure(
+            piece: i,
+            url: seg.url,
+            status: rangeStatus,
+            contentType: resp.headers.value('content-type') ?? '',
+            bytes: resp.data?.length ?? 0,
+            message: 'HTTP $rangeStatus',
+          );
+        }
         if (resp.data != null) bytes = Uint8List.fromList(resp.data!);
       }
       // AES-128 decryption.
@@ -1573,6 +1795,20 @@ class DownloadService {
       }
       segmentBuffers[i] = bytes;
       completers[i].complete();
+      } on _SegmentFailure catch (failure) {
+        failures[i] = failure.forPiece(i);
+        rethrow;
+      } on Object catch (error) {
+        failures[i] = _SegmentFailure(
+          piece: i,
+          url: seg.url,
+          status: 0,
+          contentType: '',
+          bytes: 0,
+          message: _short(error),
+        );
+        rethrow;
+      }
     }
 
     // Write init segment first for fMP4 (only if starting from 0).
@@ -1580,7 +1816,8 @@ class DownloadService {
       final initBytes = await _fetchBytes(parsed.initUri!, entry.headers, token);
       await raf.writeFrom(initBytes);
       doneBytes += initBytes.length;
-      await _db.updateDownload(entry.copyWith(status: 'running', bytesDone: doneBytes, resumeOffset: doneBytes));
+      row = row.copyWith(status: 'running', bytesDone: doneBytes, resumeOffset: doneBytes);
+      await _db.updateDownload(row);
     }
 
     // Launch workers with concurrency 3.
@@ -1594,8 +1831,8 @@ class DownloadService {
         i = queue.removeAt(0);
         try {
           await downloadOne(i);
-        } on Object {
-          completers[i!].completeError(Exception('segment failed'));
+        } on Object catch (error) {
+          completers[i!].completeError(error);
           rethrow;
         }
       }
@@ -1607,8 +1844,12 @@ class DownloadService {
     // Writer loop: write segments in order.
     final realSizes = <int>[];
     final segmentDurations = <double>[];
+    // Writers report an error for the piece the writer loop is on; that is the
+    // first piece missing from the partial file. Never jump past it.
+    var writeIndex = startSegment;
     try {
       for (var i = startSegment; i < total; i++) {
+        writeIndex = i;
         await completers[i].future;
         // If worker threw, future completes with error; catch below.
         final bytes = segmentBuffers[i];
@@ -1645,15 +1886,22 @@ class DownloadService {
         }
         // Never fall back to bytes downloaded as the total.
         // (leave estimatedTotal as-is, possibly 0)
-        // Persist progress + resume state.
-        await _db.updateDownload(entry.copyWith(
+        // Persist progress + piece-level resume state.
+        doneIndexes.add(i);
+        row = row.copyWith(
           status: 'running',
           bytesDone: doneBytes,
-          bytesTotal: estimatedTotal > 0 ? estimatedTotal : entry.bytesTotal,
+          bytesTotal: estimatedTotal > 0 ? estimatedTotal : row.bytesTotal,
           totalIsEstimate: true,
           resumeSegment: i + 1,
           resumeOffset: doneBytes,
-        ));
+          hlsDoneJson: jsonEncode(doneIndexes),
+        );
+        if (entryId != null) {
+          _hlsDoneJsonById[entryId] = row.hlsDoneJson!;
+          _hlsResumeSegmentById[entryId] = i + 1;
+        }
+        await _db.updateDownload(row);
         _changes.add(null);
         await progress(
           doneBytes,
@@ -1664,7 +1912,37 @@ class DownloadService {
     } catch (e) {
       await raf.flush();
       await raf.close();
-      // On failure, keep .part for resume; rethrow.
+      // On failure, keep .part for resume. Record the exact piece and answer.
+      final pieceIndex = writeIndex;
+      final failure = e is _SegmentFailure ? e : failures[pieceIndex];
+      if (failure != null) {
+        row = row.copyWith(
+          status: 'running',
+          error: failure.short,
+          debugLog: appendHlsFailureLog(row.debugLog, failure.logLine(row.headers)),
+          bytesDone: doneBytes,
+          resumeSegment: pieceIndex,
+          resumeOffset: doneBytes,
+        );
+        if (entryId != null) {
+          _hlsDoneJsonById[entryId] = row.hlsDoneJson ?? '';
+          _hlsResumeSegmentById[entryId] = pieceIndex;
+        }
+        await _db.updateDownload(row);
+        _changes.add(null);
+        // A refused or expired piece: re-resolve the same episode once and
+        // resume at this piece instead of re-downloading the whole stream.
+        if (kHlsRecoveryV2 &&
+            allowRefresh &&
+            !refreshed &&
+            _sourceResolver != null &&
+            failure.looksExpired) {
+          refreshed = true;
+          final next = await _refreshEntry(row);
+          if (next != null) throw _RetryWithRefreshedLink(next, failure);
+        }
+        throw failure;
+      }
       rethrow;
     }
 
@@ -1842,30 +2120,86 @@ class DownloadService {
     return out;
   }
 
-  Future<Uint8List> _fetchBytes(String url, Map<String, String> headers, CancelToken token) async {
+  Future<Uint8List> _fetchBytes(
+    String url,
+    Map<String, String> headers,
+    CancelToken token, {
+    int? piece,
+  }) async {
     final h = _mergedHeaders(headers, url);
-    final resp = await _dio.get<List<int>>(
-      url,
-      cancelToken: token,
-      options: Options(
-        responseType: ResponseType.bytes,
-        headers: h,
-        validateStatus: (s) => s != null && s < 500,
-      ),
-    );
+    Response<List<int>> resp;
+    try {
+      resp = await _dio.get<List<int>>(
+        url,
+        cancelToken: token,
+        options: Options(
+          responseType: ResponseType.bytes,
+          headers: h,
+          validateStatus: (s) => s != null,
+        ),
+      );
+    } on DioException catch (error) {
+      if (CancelToken.isCancel(error)) rethrow;
+      final status = error.response?.statusCode ?? 0;
+      final data = error.response?.data;
+      throw _SegmentFailure(
+        piece: piece,
+        url: url,
+        status: status,
+        contentType: error.response?.headers.value('content-type') ?? '',
+        bytes: data?.length ?? 0,
+        message: status > 0 ? 'HTTP $status' : (error.message ?? 'Network error'),
+      );
+    }
     final status = resp.statusCode ?? 0;
-    if (status == 401 || status == 403) {
-      throw DownloadException('Server refused the download ($status).');
-    }
-    if (status == 404 || status == 410) {
-      throw DownloadException('Link expired ($status).');
-    }
-    if (resp.data == null) throw DownloadException('Empty response body.');
     final ct = resp.headers.value('content-type') ?? '';
-    if (ct.toLowerCase().contains('text/html')) {
-      throw DownloadException('Server returned an HTML page instead of media.');
+    final data = resp.data;
+    if (status >= 400) {
+      throw _SegmentFailure(
+        piece: piece,
+        url: url,
+        status: status,
+        contentType: ct,
+        bytes: data?.length ?? 0,
+        message: status == 403
+            ? 'Server refused'
+            : status == 410
+                ? 'Link expired'
+                : 'HTTP $status',
+      );
     }
-    return Uint8List.fromList(resp.data!);
+    if (data == null) {
+      throw _SegmentFailure(
+        piece: piece,
+        url: url,
+        status: status,
+        contentType: ct,
+        bytes: 0,
+        message: 'Empty response body',
+      );
+    }
+    if (ct.toLowerCase().contains('text/html') || _looksJsonBytes(data)) {
+      throw _SegmentFailure(
+        piece: piece,
+        url: url,
+        status: status,
+        contentType: ct,
+        bytes: data.length,
+        message: 'HTML/JSON page instead of media',
+      );
+    }
+    return Uint8List.fromList(data);
+  }
+
+  /// Catches an error/JSON envelope served where a video piece was expected.
+  static bool _looksJsonBytes(List<int> data) {
+    for (final byte in data.take(64)) {
+      if (byte == 0x20 || byte == 0x09 || byte == 0x0a || byte == 0x0d) {
+        continue;
+      }
+      return byte == 0x7b || byte == 0x5b; // '{' or '['
+    }
+    return false;
   }
 
   Map<String, String> _mergedHeaders(Map<String, String> pluginHeaders, String url) {
@@ -2110,12 +2444,15 @@ class DownloadService {
 
   bool _isExpiredError(Object error) {
     final text = error.toString().toLowerCase();
-    return text.contains('404') ||
+    // A page, a refusal or a "gone" answer usually means the signed link went
+    // stale. The caller re-resolves once and resumes at the failed piece.
+    return text.contains('401') ||
+        text.contains('403') ||
+        text.contains('404') ||
         text.contains('410') ||
         text.contains('expired') ||
-                 // A page usually means the signed link went stale. A 403 refusal is
-         // handled by the header ladder and is NOT treated as expired.
-         text.contains('html page');
+        text.contains('html page') ||
+        text.contains('json instead');
   }
 
   Future<DownloadEntry?> _refreshEntry(DownloadEntry entry) async {
@@ -2141,7 +2478,7 @@ class DownloadService {
         quality: source.quality.isNotEmpty ? source.quality : entry.quality,
         bytesTotal: probe.total > 0 ? probe.total : entry.bytesTotal,
         totalIsEstimate: probe.isEstimate,
-        debugLog: probe.debugLog,
+        debugLog: '${entry.debugLog ?? ''}\n${probe.debugLog}',
         resumeToken: null,
       );
     } on Object {
