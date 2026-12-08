@@ -1473,7 +1473,7 @@ class SourceInfoService {
           ..sort((a, b) => a.key.compareTo(b.key)))
         .map((e) => '${e.key}:${e.value}')
         .join('|');
-    return '${request.pluginId}|${_hostOf(request.url)}|${request.url}|$signature';
+    return '${request.pluginId}|${_hostOf(request.url)}|${request.url}|${request.quality}|$signature';
   }
 
   static String _hostOf(String url) => Uri.tryParse(url)?.host ?? '';

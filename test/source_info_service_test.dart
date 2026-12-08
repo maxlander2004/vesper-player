@@ -39,6 +39,7 @@ SourceProbeRequest _request(
   Map<String, String> headers = const {},
   String? pageUrl,
   bool isHls = false,
+  String quality = 'auto',
 }) =>
     SourceProbeRequest(
       url: fixture.url(path),
@@ -46,6 +47,7 @@ SourceProbeRequest _request(
       isHls: isHls,
       pluginId: pluginId,
       pageUrl: pageUrl,
+      quality: quality,
     );
 
 void main() {
@@ -240,5 +242,33 @@ void main() {
     // HEAD, Range and GET are three strategies, not three probes per caller.
     expect(fixture.hits['/once'], lessThanOrEqualTo(3));
     expect(SourceInfoService.instance.networkProbeCount >= 1, isTrue);
+  });
+
+  test('probing the same URL with different qualities does not coalesce',
+      () async {
+    final fixture = await _serve((request, hits) async {
+      request.response
+        ..statusCode = 200
+        ..headers.contentType = ContentType('video', 'mp4')
+        ..contentLength = 2 * 1024 * 1024;
+      request.response.add(List<int>.filled(1024, 0x47));
+      await request.response.close();
+    });
+    addTearDown(fixture.close);
+
+    SourceInfoService.instance.clearCache();
+    final before = SourceInfoService.instance.networkProbeCount;
+    await SourceInfoService.instance.info(
+      _request(fixture, '/v', pluginId: 'qualitykey', quality: '360p'),
+    );
+    await SourceInfoService.instance.info(
+      _request(fixture, '/v', pluginId: 'qualitykey', quality: '1080p'),
+    );
+    final after = SourceInfoService.instance.networkProbeCount;
+
+    // Two distinct qualities must each probe the network; they must not share
+    // a single cached answer (which would make 360p report 1080p's size).
+    expect(after - before, greaterThanOrEqualTo(2));
+    expect(fixture.hits['/v'], greaterThanOrEqualTo(2));
   });
 }
