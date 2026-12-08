@@ -420,8 +420,19 @@ class WebviewJsEngine {
     if (uri.scheme != 'http' && uri.scheme != 'https') return false;
     final host = uri.host.toLowerCase();
     if (host.isEmpty) return false;
-    if (host == 'localhost' || host == '127.0.0.1' || host == '::1') return false;
-    if (host == '0.0.0.0') return false;
+    if (host == 'localhost' ||
+        host == '127.0.0.1' ||
+        host == '::1' ||
+        host == '0.0.0.0' ||
+        host == '::') {
+      return false;
+    }
+    if (host.startsWith('fe80:') ||
+        host.startsWith('fc') ||
+        host.startsWith('fd') ||
+        host.startsWith('::ffff:')) {
+      return false;
+    }
     // Block private ranges.
     final parts = host.split('.');
     if (parts.length == 4 && parts.every((p) => int.tryParse(p) != null)) {
