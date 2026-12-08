@@ -201,84 +201,136 @@ class _HomeScreenState extends State<HomeScreen>
             jsonDecode(entry.episodeJson!) as Map<String, dynamic>);
       } catch (_) {}
     }
-    // Backfill missing episode_json by loading details in the background.
-    List<Episode> episodes = const <Episode>[];
-    int episodeIndex = 0;
-    if (episode == null) {
-      try {
-        final runtime = await state.runtimeFor(module);
-        final detail = await runtime.detail(item);
-        if (detail.episodes.isNotEmpty) {
-          Episode? found;
-          if (entry.episodeId != null && entry.episodeId!.isNotEmpty) {
-            for (final e in detail.episodes) {
-              if (e.id == entry.episodeId) {
-                found = e;
-                break;
+    // Opening is a real wait (detail + stream), so show one honest state and
+    // remove it before the player is pushed.
+    var dialogOpen = false;
+    if (mounted) {
+      dialogOpen = true;
+      unawaited(showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const _OpeningStreamDialog(),
+      ));
+    }
+    void closeDialog() {
+      if (!dialogOpen) return;
+      dialogOpen = false;
+      if (mounted) Navigator.of(context, rootNavigator: true).pop();
+    }
+
+    try {
+      // Backfill missing episode_json by loading details in the background.
+      List<Episode> episodes = const <Episode>[];
+      int episodeIndex = 0;
+      if (episode == null) {
+        try {
+          final runtime = await state.runtimeFor(module);
+          final detail = await runtime.detail(item);
+          if (detail.episodes.isNotEmpty) {
+            Episode? found;
+            if (entry.episodeId != null && entry.episodeId!.isNotEmpty) {
+              for (final e in detail.episodes) {
+                if (e.id == entry.episodeId) {
+                  found = e;
+                  break;
+                }
               }
             }
-          }
-          if (found == null && entry.season != null && entry.episodeNumber != null) {
-            for (final e in detail.episodes) {
-              if (e.season == entry.season && e.number == entry.episodeNumber) {
-                found = e;
-                break;
+            if (found == null &&
+                entry.season != null &&
+                entry.episodeNumber != null) {
+              for (final e in detail.episodes) {
+                if (e.season == entry.season &&
+                    e.number == entry.episodeNumber) {
+                  found = e;
+                  break;
+                }
               }
             }
-          }
-          if (found == null && entry.episodeNumber != null) {
-            for (final e in detail.episodes) {
-              if (e.number == entry.episodeNumber) {
-                found = e;
-                break;
+            if (found == null && entry.episodeNumber != null) {
+              for (final e in detail.episodes) {
+                if (e.number == entry.episodeNumber) {
+                  found = e;
+                  break;
+                }
               }
             }
+            found ??= detail.episodes.first;
+            episode = found;
+            // Write back to the row.
+            unawaited(state.saveProgress(
+              entry.moduleId,
+              entry.itemId,
+              entry.positionMs,
+              entry.durationMs,
+              episodeId: found.id,
+              title: entry.title,
+              subtitle: entry.subtitle,
+              poster: entry.poster,
+              payload: entry.payload,
+              episodeJson: jsonEncode(found.toJson()),
+              season: found.season,
+              episodeNumber: found.number,
+              lastQuality: entry.lastQuality,
+              completed: entry.completed,
+            ));
           }
-          found ??= detail.episodes.first;
-          episode = found;
-          // Write back to the row.
-          unawaited(state.saveProgress(
-            entry.moduleId,
-            entry.itemId,
-            entry.positionMs,
-            entry.durationMs,
-            episodeId: found.id,
-            title: entry.title,
-            subtitle: entry.subtitle,
-            poster: entry.poster,
-            payload: entry.payload,
-            episodeJson: jsonEncode(found.toJson()),
-            season: found.season,
-            episodeNumber: found.number,
-            lastQuality: entry.lastQuality,
-            completed: entry.completed,
-          ));
-        }
-        episodes = detail.episodes;
-      } catch (_) {}
-    } else {
-      // Try to load episodes for next/prev without blocking too long.
-      try {
-        final runtime = await state.runtimeFor(module);
-        final detail = await runtime.detail(item);
-        episodes = detail.episodes;
+          episodes = detail.episodes;
+        } catch (_) {}
+      } else {
+        // Try to load episodes for next/prev without blocking too long.
+        try {
+          final runtime = await state.runtimeFor(module);
+          final detail = await runtime.detail(item);
+          episodes = detail.episodes;
+          final idx = episodes.indexWhere((e) => e.id == episode!.id);
+          if (idx >= 0) episodeIndex = idx;
+        } catch (_) {}
+      }
+      if (episode != null) {
         final idx = episodes.indexWhere((e) => e.id == episode!.id);
         if (idx >= 0) episodeIndex = idx;
-      } catch (_) {}
-    }
-    if (episode != null) {
-      final idx = episodes.indexWhere((e) => e.id == episode!.id);
-      if (idx >= 0) episodeIndex = idx;
-    }
-    try {
-      final sources = await state.resolveStreams(module, item, episode);
+      }
+
+      var playModule = module;
+      var playItem = item;
+      var sources = await state
+          .resolveStreams(module, item, episode)
+          .timeout(
+            const Duration(seconds: 45),
+            onTimeout: () => const <StreamSource>[],
+          );
+      String? usingLabel;
+      String? primaryReason;
+      // The stored plugin failed: try the backup plugins in priority order.
+      if (kPlaybackRoutingV2 && sources.isEmpty && state.backupPlugins) {
+        final routed = await state.router.routeSources(
+          entry.title,
+          episodeNumber: episode?.number ?? entry.episodeNumber,
+          scope: state.downloadPluginScope,
+        );
+        if (routed != null && routed.sources.isNotEmpty) {
+          sources = routed.sources;
+          playModule = routed.module;
+          playItem = routed.item;
+          if (routed.usedFallback) {
+            usingLabel = routed.label;
+            primaryReason = routed.primaryReason;
+          }
+        }
+      }
       if (!mounted) return;
       if (sources.isEmpty) {
         unawaited(Telemetry.recordPlaybackFailure(
           context: 'home',
           error: 'module returned no playable sources',
         ));
-        showSnack(context, 'The module returned no playable sources.');
+        closeDialog();
+        showSnack(
+          context,
+          'No plugin returned a playable stream. Check the plugin or try '
+          'another source.',
+        );
         return;
       }
       StreamSource chosen = sources.first;
@@ -286,15 +338,24 @@ class _HomeScreenState extends State<HomeScreen>
           sources.any((s) => s.quality == entry.lastQuality)) {
         chosen = sources.firstWhere((s) => s.quality == entry.lastQuality);
       }
+      final samePlugin = playModule.moduleId == module.moduleId;
+      closeDialog();
+      if (usingLabel != null) {
+        showSnack(
+          context,
+          'Using $usingLabel (primary failed: $primaryReason)',
+        );
+      }
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => PlayerScreen(
-            module: module,
-            item: item,
-            episode: episode,
+            module: playModule,
+            item: playItem,
+            episode: samePlugin ? episode : null,
             source: chosen,
-            episodes: episodes.isEmpty ? null : episodes,
-            episodeIndex: episodes.isEmpty ? null : episodeIndex,
+            episodes: samePlugin && episodes.isNotEmpty ? episodes : null,
+            episodeIndex:
+                samePlugin && episodes.isNotEmpty ? episodeIndex : null,
           ),
         ),
       );
@@ -304,8 +365,11 @@ class _HomeScreenState extends State<HomeScreen>
         state.notifyListeners();
       }
     } on Object catch (error) {
+      closeDialog();
       if (!mounted) return;
       showSnack(context, error.toString());
+    } finally {
+      closeDialog();
     }
   }
 
@@ -651,6 +715,7 @@ class _HeroSlide extends StatelessWidget {
             Image.network(
               image,
               fit: BoxFit.cover,
+              cacheWidth: 1080,
               errorBuilder: (_, __, ___) =>
                   Container(color: const Color(0xFF1C1E27)),
             )
@@ -835,6 +900,7 @@ class _ContinueWatchingRowState extends State<_ContinueWatchingRow> {
                   borderRadius: BorderRadius.circular(12),
                   child: Image.network(entry.poster!,
                       height: 120, width: double.infinity, fit: BoxFit.cover,
+                      cacheWidth: 720,
                       errorBuilder: (_, __, ___) => const SizedBox.shrink()),
                 ),
               const SizedBox(height: 8),
@@ -934,6 +1000,7 @@ class _ContinueWatchingCard extends StatelessWidget {
                       Image.network(
                         imageUrl,
                         fit: BoxFit.cover,
+                        cacheWidth: 660,
                         loadingBuilder: (context, child, progress) {
                           if (progress == null) return child;
                           return Container(
@@ -1126,6 +1193,39 @@ class _SkeletonRows extends StatelessWidget {
                 borderRadius: BorderRadius.circular(12),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown while Continue Watching resolves the stored episode and its stream.
+class _OpeningStreamDialog extends StatelessWidget {
+  const _OpeningStreamDialog();
+
+  @override
+  Widget build(BuildContext context) {
+    return const PopScope(
+      canPop: false,
+      child: Dialog(
+        backgroundColor: Color(0xFF1A1B22),
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              SizedBox(width: 16),
+              Text(
+                'Finding the stream…',
+                style: TextStyle(color: Colors.white70, fontSize: 13),
+              ),
+            ],
           ),
         ),
       ),

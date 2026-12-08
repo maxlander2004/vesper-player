@@ -180,7 +180,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       });
       // Auto-select preferred languages once tracks appear.
       if (_audioTracks.isNotEmpty) {
-        final pref = _state.preferredAudioLang.toLowerCase();
+        final pref = _state
+            .audioLangFor(widget.module.moduleId, _itemId)
+            .toLowerCase();
         if (pref.isNotEmpty) {
           for (var i = 0; i < _audioTracks.length; i++) {
             final t = _audioTracks[i];
@@ -196,7 +198,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         }
       }
       if (_subtitleTracks.isNotEmpty) {
-        final pref = _state.preferredSubtitleLang.toLowerCase();
+        final pref = _state
+            .subtitleLangFor(widget.module.moduleId, _itemId)
+            .toLowerCase();
         if (pref.isNotEmpty) {
           for (var i = 0; i < _subtitleTracks.length; i++) {
             final t = _subtitleTracks[i];

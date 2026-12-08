@@ -18,6 +18,7 @@ import 'catalogue/module_installer.dart';
 import 'db/app_database.dart';
 import 'downloads/download_service.dart';
 import 'downloads/source_diagnostics.dart';
+import 'downloads/size_memory.dart';
 import 'downloads/size_probe.dart';
 import 'models.dart';
 import 'module/module_runtime.dart';
@@ -319,6 +320,7 @@ class AppState extends ChangeNotifier {
     if (kHomeCacheV2) await HomeCache.prime(db);
     await _migrateLegacyPlayerSettings();
     settings = await db.allSettings();
+    SizeMemory.hydrate(settings[SizeMemory.settingKey]);
     downloads.maxConcurrentDownloads = downloadConcurrency;
     installed = await db.installedModules();
     library = await db.savedItems();
@@ -1106,6 +1108,28 @@ class AppState extends ChangeNotifier {
   bool get dataSaver => settings['player.dataSaver'] == '1';
   String get preferredAudioLang => settings['player.audioLang'] ?? '';
   String get preferredSubtitleLang => settings['player.subtitleLang'] ?? '';
+
+  /// The track chosen for this series last time (looked up by title, so it
+  /// carries to the next episode), falling back to the global preference.
+  String audioLangFor(String moduleId, String itemId) {
+    for (final entry in continueWatchingList) {
+      if (entry.moduleId != moduleId || entry.itemId != itemId) continue;
+      final saved = (entry.audioLang ?? '').trim();
+      if (saved.isNotEmpty) return saved;
+      break;
+    }
+    return preferredAudioLang;
+  }
+
+  String subtitleLangFor(String moduleId, String itemId) {
+    for (final entry in continueWatchingList) {
+      if (entry.moduleId != moduleId || entry.itemId != itemId) continue;
+      final saved = (entry.subtitleLang ?? '').trim();
+      if (saved.isNotEmpty) return saved;
+      break;
+    }
+    return preferredSubtitleLang;
+  }
   bool get playerAutoRotate => settings[_kPlayerAutoRotate] != '0';
   bool get playerAutoplayNext => settings[_kPlayerAutoplayNext] != '0';
   int get playerSkipIntroSeconds =>

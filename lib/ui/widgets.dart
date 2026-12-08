@@ -116,6 +116,9 @@ class _PosterImage extends StatelessWidget {
     return Image.network(
       source,
       fit: BoxFit.cover,
+      // Posters never need more than ~360 px on a phone; decoding a full
+      // 1080p file for a 120 px card is what made long rows stutter.
+      cacheWidth: 360,
       errorBuilder: (_, __, ___) => fallback,
       loadingBuilder: (context, child, progress) {
         if (progress == null) return child;

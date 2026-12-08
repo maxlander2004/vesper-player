@@ -272,6 +272,39 @@ class _DetailScreenState extends State<DetailScreen> {
     return t;
   }
 
+  DownloadEntry? _entryFor(Episode episode) {
+    final key = '${widget.module.moduleId}:${widget.item.id}:${episode.id}';
+    for (final e in context.read<AppState>().downloadList) {
+      if (e.key == key) return e;
+    }
+    return null;
+  }
+
+  /// Live download state for one episode row.
+  String _episodeStatus(DownloadEntry? entry) {
+    if (entry == null) return 'Not downloaded';
+    final percent = entry.bytesTotal > 0
+        ? ' ${(entry.progress * 100).round()}%'
+        : '';
+    switch (entry.status) {
+      case 'done':
+        return 'Downloaded';
+      case 'queued':
+        return 'Queued';
+      case 'preparing':
+        return 'Starting…';
+      case 'running':
+        return 'Downloading$percent';
+      case 'paused':
+        return 'Paused$percent';
+      case 'failed':
+        return 'Download failed · tap to retry';
+      case 'canceled':
+        return 'Not downloaded';
+    }
+    return 'Not downloaded';
+  }
+
   // ---- play/download (unchanged logic) ----
 
   /// Resolves through the shared cache: a Play followed by a Download (or a
@@ -1492,14 +1525,32 @@ class _DetailScreenState extends State<DetailScreen> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                subtitle: (episode.overview != null && episode.overview!.isNotEmpty)
-                    ? Text(
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _episodeStatus(entry),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: entry?.status == 'done'
+                            ? const Color(0xFF39D2A4)
+                            : entry?.status == 'failed'
+                                ? Colors.redAccent
+                                : Colors.white54,
+                      ),
+                    ),
+                    if (episode.overview != null && episode.overview!.isNotEmpty)
+                      Text(
                         episode.overview!,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 11, color: Colors.white38),
-                      )
-                    : null,
+                      ),
+                  ],
+                ),
                 trailing: _selectionMode
                     ? null
                     : Row(
@@ -1799,14 +1850,25 @@ class _DetailScreenState extends State<DetailScreen> {
                     ),
                   ),
             title: Text(episode.title),
-            subtitle: episode.overview != null && episode.overview!.isNotEmpty
-                ? Text(
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  _episodeStatus(_entryFor(episode)),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11, color: Colors.white54),
+                ),
+                if (episode.overview != null && episode.overview!.isNotEmpty)
+                  Text(
                     episode.overview!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 11, color: Colors.white38),
-                  )
-                : null,
+                  ),
+              ],
+            ),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [

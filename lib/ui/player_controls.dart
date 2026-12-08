@@ -5,9 +5,11 @@ import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:provider/provider.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import 'package:volume_controller/volume_controller.dart';
 
+import '../core/app_state.dart';
 import '../core/cast.dart';
 import '../core/models.dart';
 import '../core/pip.dart';
@@ -127,6 +129,15 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
   @override
   void initState() {
     super.initState();
+    // Apply the saved subtitle preferences instead of always starting medium
+    // with a background.
+    final state = Provider.of<AppState>(context, listen: false);
+    _subtitleSizeIndex = switch (state.playerSubtitleSize.toLowerCase()) {
+      'small' => 0,
+      'large' => 2,
+      _ => 1,
+    };
+    _subtitleBg = state.playerSubtitleBg;
     _locked = widget.locked;
     _startHideTimer();
     _initLevels();
