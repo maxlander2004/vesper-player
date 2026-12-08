@@ -1,11 +1,11 @@
 {
-  "version": "0.1.86",
-  "build": 10283,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.86/app-release.apk",
-  "sha256": "4fe2a82fecd58d04c441345b7df07a1d3fe7845ae20122569af7ba4b33b381ed",
-  "sizeBytes": 169695876,
+  "version": "0.1.87",
+  "build": 10284,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.87/app-release.apk",
+  "sha256": "c222901bfc0770b367291a96807efc0c9fb31facabc88f34eeab718aa1d4bf09",
+  "sizeBytes": 169695880,
   "changelog": [
-    "Add single HLS variant choice rule and store chosen variant",
-    "Refresh check.json for v0.1.85 [skip ci]"
+    "Fix probe cache key to be quality-aware",
+    "Refresh check.json for v0.1.86 [skip ci]"
   ]
 }
