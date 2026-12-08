@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 
 import 'header_ladder.dart';
 import 'size_memory.dart';
+import '../format.dart';
 
 /// Result of probing a downloadable URL for its total size.
 class ProbeResult {
@@ -57,6 +58,12 @@ class ProbeResult {
 
   /// Whether a total size is known (a zero total is "size unknown", still ok).
   bool get hasSize => total > 0;
+
+  /// Consistent label for this probe: exact size, `~` for an estimate, or
+  /// "Size unknown". "About" and "~" mean the same thing everywhere.
+  String get sizeLabel => hasSize
+      ? '${isEstimate ? '~' : ''}${formatBytes(total)}'
+      : 'Size unknown';
 }
 
 /// Parses the total from a Content-Range header such as
@@ -1569,3 +1576,7 @@ class SourceInfoService {
     }
   }
 }
+
+/// Formats a probe result the same way everywhere: exact size, `~` for an
+/// estimate, or "Size unknown".
+String formatProbeSize(ProbeResult probe) => probe.sizeLabel;

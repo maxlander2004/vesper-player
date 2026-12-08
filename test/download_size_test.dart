@@ -59,4 +59,53 @@ seg2.ts
     expect(formatBytes(0), '0 B');
     expect(formatBytes(1500000000), '1.4 GB');
   });
+
+  test('per-variant HLS sizes use their own BANDWIDTH', () {
+    const master = """#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=8000000,RESOLUTION=1920x1080
+1080.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720
+720.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360
+360.m3u8
+""";
+    const variant = """#EXTM3U
+#EXTINF:10.0,
+seg1.ts
+#EXTINF:10.0,
+seg2.ts
+""";
+    final hd = estimateHlsSizeFromText(
+      masterText: master,
+      variantText: variant,
+      quality: '1080',
+    );
+    final sd = estimateHlsSizeFromText(
+      masterText: master,
+      variantText: variant,
+      quality: '720',
+    );
+    expect(hd, 20000000);
+    expect(sd, 7500000);
+    expect(hd, isNot(sd));
+  });
+
+  test('probe size label is consistent everywhere', () {
+    final exact = ProbeResult(
+      total: 1024,
+      isEstimate: false,
+      source: 'HEAD',
+      debugLog: '',
+    );
+    final estimate = ProbeResult(
+      total: 1024,
+      isEstimate: true,
+      source: 'HLS estimate',
+      debugLog: '',
+    );
+    expect(exact.sizeLabel, '1.0 KB');
+    expect(estimate.sizeLabel, '~1.0 KB');
+    expect(formatProbeSize(exact), exact.sizeLabel);
+    expect(formatProbeSize(estimate), estimate.sizeLabel);
+  });
 }

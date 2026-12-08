@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -556,6 +557,7 @@ class _DetailScreenState extends State<DetailScreen> {
         sources: sources,
         pluginId: widget.module.moduleId,
         defaultQuality: state.defaultQuality,
+        pageUrl: widget.item.id,
       ),
     );
   }
@@ -2012,29 +2014,35 @@ class _SourceChoice {
 }
 
 class _PickerRow {
-  _PickerRow(this.id, this.source, this.future);
+  _PickerRow(this.id, this.source);
 
   final int id;
   final StreamSource source;
-  Future<ProbeResult> future;
-  ProbeResult? result;
+  bool loading = true;
+  final Map<String, StreamSource> sourcesByQuality = <String, StreamSource>{};
+  final Map<String, Future<ProbeResult>> probesByQuality =
+      <String, Future<ProbeResult>>{};
+  final Map<String, ProbeResult?> resultsByQuality = <String, ProbeResult?>{};
+  List<String> qualities = const <String>[];
+  String? error;
 
-  bool get pending => result == null;
+  bool get pending => loading;
+
+  ProbeResult? resultFor(String quality) => resultsByQuality[quality];
 }
 
-/// The source sheet. Probes are created exactly once per row (in [initState]
-/// and when HLS variants are discovered), never inside `build`, so scrolling
-/// and rebuilds cannot restart them.
 class _SourcePickerSheet extends StatefulWidget {
   const _SourcePickerSheet({
     required this.sources,
     required this.pluginId,
     required this.defaultQuality,
+    this.pageUrl,
   });
 
   final List<StreamSource> sources;
   final String pluginId;
   final String defaultQuality;
+  final String? pageUrl;
 
   @override
   State<_SourcePickerSheet> createState() => _SourcePickerSheetState();
@@ -2049,22 +2057,153 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
   @override
   void initState() {
     super.initState();
+    _loadRows();
+  }
+
+  Future<void> _loadRows() async {
+    final prepared = <_PickerRow>[];
+    final seen = <String>{};
     for (final source in widget.sources) {
-      _rows.add(_makeRow(source));
+      final key = await _dedupeKey(source);
+      if (!seen.add(key)) continue;
+      prepared.add(_PickerRow(_nextRowId++, source));
     }
-    _expandHlsMasters();
+    if (!mounted) return;
+    setState(() {
+      _rows
+        ..clear()
+        ..addAll(prepared);
+      _settled = false;
+      _recommendedId = null;
+    });
+    for (final row in _rows) {
+      unawaited(_prepareRow(row));
+    }
   }
 
-  _PickerRow _makeRow(StreamSource source) {
-    final row = _PickerRow(_nextRowId++, source, _probe(source));
-    row.future.then((result) {
-      row.result = result;
-      _checkSettled();
-    }).catchError((Object _) {});
-    return row;
+  Future<String> _dedupeKey(StreamSource source) async {
+    final host = Uri.tryParse(source.url)?.host ?? '';
+    if (!source.isHls) return '$host|${source.url}';
+    try {
+      final dio = Dio(BaseOptions(
+        connectTimeout: const Duration(seconds: 6),
+        receiveTimeout: const Duration(seconds: 6),
+        followRedirects: true,
+      ));
+      final response = await dio.get<String>(
+        source.url,
+        options: Options(
+          responseType: ResponseType.plain,
+          headers: source.headers,
+          validateStatus: (status) => status != null && status < 500,
+        ),
+      );
+      final text = response.data ?? '';
+      if (text.contains('#EXT-X-STREAM-INF')) {
+        final variants = parseHlsVariants(text);
+        final signature =
+            variants.map((v) => '${v.height}x${v.bandwidth}').join(',');
+        return '$host|$signature';
+      }
+      return '$host|${text.hashCode}';
+    } catch (_) {
+      return '$host|${source.url}';
+    }
   }
 
-  Future<ProbeResult> _probe(StreamSource source, {bool refresh = false}) {
+  Future<void> _prepareRow(_PickerRow row) async {
+    final source = row.source;
+    try {
+      if (source.isHls) {
+        final dio = Dio(BaseOptions(
+          connectTimeout: const Duration(seconds: 6),
+          receiveTimeout: const Duration(seconds: 6),
+          followRedirects: true,
+        ));
+        final response = await dio.get<String>(
+          source.url,
+          options: Options(
+            responseType: ResponseType.plain,
+            headers: source.headers,
+            validateStatus: (status) => status != null && status < 500,
+          ),
+        );
+        final text = response.data ?? '';
+        if (text.contains('#EXT-X-STREAM-INF')) {
+          final variants = parseHlsVariants(text);
+          final base = (response.realUri ?? Uri.parse(source.url)).toString();
+          if (variants.isNotEmpty) {
+            final qualities = <String>[];
+            for (final variant in variants) {
+              final quality = variant.qualityLabel;
+              final resolved = _resolveVariantUrl(base, variant.uri);
+              row.sourcesByQuality[quality] = StreamSource(
+                url: resolved,
+                type: source.type,
+                quality: quality,
+                headers: source.headers,
+                subtitles: source.subtitles,
+                streamType: source.streamType,
+                contentType: source.contentType,
+                serverName: source.serverName,
+                language: source.language,
+                requiresHeaders: source.requiresHeaders,
+                audio: source.audio,
+              );
+              row.probesByQuality[quality] = SourceInfoService.instance.info(
+                SourceProbeRequest(
+                  url: source.url,
+                  headers: source.headers,
+                  isHls: true,
+                  label: [quality, source.serverName]
+                      .where((s) => s != null && s.trim().isNotEmpty)
+                      .join(' '),
+                  quality: quality,
+                  pluginId: widget.pluginId,
+                  pageUrl: widget.pageUrl,
+                ),
+              );
+              qualities.add(quality);
+            }
+            row.qualities = qualities;
+          }
+        }
+      }
+      if (row.qualities.isEmpty) {
+        final quality =
+            source.quality.trim().isEmpty ? 'auto' : source.quality.trim();
+        row.qualities = <String>[quality];
+        row.sourcesByQuality[quality] = source;
+        row.probesByQuality[quality] = _probeSource(source);
+      }
+      for (final quality in row.qualities) {
+        try {
+          row.resultsByQuality[quality] =
+              await row.probesByQuality[quality]!;
+        } catch (_) {
+          row.resultsByQuality[quality] = null;
+        }
+      }
+    } catch (_) {
+      final quality =
+          source.quality.trim().isEmpty ? 'auto' : source.quality.trim();
+      row.qualities = <String>[quality];
+      row.sourcesByQuality[quality] = source;
+      row.probesByQuality[quality] = _probeSource(source);
+      try {
+        row.resultsByQuality[quality] = await row.probesByQuality[quality]!;
+      } catch (_) {
+        row.resultsByQuality[quality] = null;
+      }
+    } finally {
+      if (mounted) {
+        setState(() => row.loading = false);
+        _checkSettled();
+      }
+    }
+  }
+
+  Future<ProbeResult> _probeSource(StreamSource source) {
     final label = [source.quality, source.serverName]
         .where((s) => s != null && s.trim().isNotEmpty)
         .join(' ');
@@ -2076,67 +2215,9 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
         label: label,
         quality: source.quality,
         pluginId: widget.pluginId,
+        pageUrl: widget.pageUrl,
       ),
-      refresh: refresh,
     );
-  }
-
-  /// Expands HLS masters into their real variants while the master probe is
-  /// already running, so the sheet never waits on expansion to show rows.
-  Future<void> _expandHlsMasters() async {
-    final masters = _rows.where((r) => r.source.isHls).toList();
-    if (masters.isEmpty) {
-      _checkSettled();
-      return;
-    }
-    final dio = Dio(BaseOptions(
-      connectTimeout: const Duration(seconds: 6),
-      receiveTimeout: const Duration(seconds: 6),
-      followRedirects: true,
-    ));
-    for (final master in masters) {
-      try {
-        final response = await dio.get<String>(
-          master.source.url,
-          options: Options(
-            responseType: ResponseType.plain,
-            headers: master.source.headers,
-            validateStatus: (status) => status != null && status < 500,
-          ),
-        );
-        final text = response.data ?? '';
-        if (!text.contains('#EXT-X-STREAM-INF')) continue;
-        final variants = parseHlsVariants(text);
-        if (variants.isEmpty) continue;
-        final base = response.realUri.toString();
-        final expanded = variants
-            .map((variant) => StreamSource(
-                  url: _resolveVariantUrl(base, variant.uri),
-                  type: master.source.type,
-                  quality: variant.qualityLabel,
-                  headers: master.source.headers,
-                  subtitles: master.source.subtitles,
-                  streamType: master.source.streamType,
-                  contentType: master.source.contentType,
-                  serverName: master.source.serverName,
-                  language: master.source.language,
-                  requiresHeaders: master.source.requiresHeaders,
-                  audio: master.source.audio,
-                ))
-            .toList();
-        if (!mounted) return;
-        setState(() {
-          final index = _rows.indexOf(master);
-          if (index < 0) return;
-          _rows.replaceRange(index, index + 1, expanded.map(_makeRow).toList());
-          _settled = false;
-          _recommendedId = null;
-        });
-      } catch (_) {
-        // Keep the master row; its probe still reports the estimate or reason.
-      }
-    }
-    _checkSettled();
   }
 
   void _checkSettled() {
@@ -2149,38 +2230,34 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
     if (_settled) return;
     setState(() {
       _settled = true;
-      final ok = _rows.where((row) => row.result!.ok).toList();
+      final ok = _rows
+          .where((row) => row.qualities.any((q) => row.resultFor(q)?.ok == true))
+          .toList();
       final target = widget.defaultQuality.toLowerCase();
       _PickerRow? recommended;
       if (target != 'auto' && target != 'best') {
         for (final row in ok) {
-          if (row.source.quality.toLowerCase() == target) {
+          if (row.qualities.any((q) =>
+              q.toLowerCase() == target || q.toLowerCase().contains(target))) {
             recommended = row;
             break;
           }
         }
-        if (recommended == null) {
-          for (final row in ok) {
-            if (row.source.quality.toLowerCase().contains(target)) {
-              recommended = row;
-              break;
-            }
-          }
-        }
       }
       if (recommended == null) {
-        final sized = ok.where((row) => row.result!.hasSize).toList();
+        final sized = ok
+            .where((row) => row.qualities
+                .any((q) => row.resultFor(q)?.hasSize == true))
+            .toList();
         final pool = sized.isEmpty ? ok : sized;
-        if (pool.isNotEmpty) {
-          pool.sort(
-              (a, b) => a.result!.elapsedMs.compareTo(b.result!.elapsedMs));
-          recommended = pool.first;
-        }
+        if (pool.isNotEmpty) recommended = pool.first;
       }
       _recommendedId = recommended?.id;
       final sorted = <_PickerRow>[
-        ..._rows.where((row) => row.result!.ok),
-        ..._rows.where((row) => !row.result!.ok),
+        ..._rows.where((row) =>
+            row.qualities.any((q) => row.resultFor(q)?.ok == true)),
+        ..._rows.where((row) =>
+            !row.qualities.any((q) => row.resultFor(q)?.ok == true)),
       ];
       _rows
         ..clear()
@@ -2190,47 +2267,52 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
 
   void _retry(_PickerRow row) {
     setState(() {
-      row.result = null;
-      row.future = _probe(row.source, refresh: true);
+      row.loading = true;
+      row.resultsByQuality.clear();
+      row.probesByQuality.clear();
       _settled = false;
       _recommendedId = null;
     });
-    row.future.then((result) {
-      row.result = result;
-      _checkSettled();
-    }).catchError((Object _) {});
+    unawaited(_prepareRow(row));
   }
 
-  String _sizeText(_PickerRow row) {
-    final probe = row.result;
-    if (probe == null || row.pending) return '…';
+  String _qualitySizeText(_PickerRow row, String quality) {
+    final probe = row.resultFor(quality);
+    if (probe == null) return row.loading ? '...' : 'Size unknown';
     if (!probe.ok) return probe.reason.isEmpty ? 'Unavailable' : probe.reason;
     if (!probe.hasSize) return 'Size unknown';
-    return '${probe.isEstimate ? '~' : ''}${formatBytes(probe.total)}';
+    return probe.sizeLabel;
   }
 
-  /// Why a playable source still has no size, said under the row instead of a
-  /// bare "Size unknown".
-  String _sizeUnknownNote(ProbeResult probe) {
-    var reason = probe.reason.trim();
-    const prefix = 'Size unavailable - ';
-    if (reason.toLowerCase().startsWith(prefix.toLowerCase())) {
-      reason = reason.substring(prefix.length).trim();
-    }
-    final low = reason.toLowerCase();
-    if (reason.isEmpty ||
-        low == 'size unknown' ||
-        low.contains('no bandwidth') ||
-        low.contains('no bitrate')) {
-      return 'Size unknown - playlist has no bitrate';
-    }
-    return 'Size unknown - $reason';
+  bool _isDefaultQuality(String quality) {
+    final target = widget.defaultQuality.toLowerCase();
+    final q = quality.toLowerCase();
+    return target != 'auto' &&
+        target != 'best' &&
+        (q == target || q.contains(target));
+  }
+
+  void _startQuality(_PickerRow row, String quality) {
+    final source = row.sourcesByQuality[quality] ?? row.source;
+    final probe = row.resultFor(quality);
+    Navigator.of(context).pop(
+      _SourceChoice(
+        source: source,
+        probe: probe,
+        alternates: _alternatesFor(row),
+      ),
+    );
   }
 
   List<StreamSource> _alternatesFor(_PickerRow chosen) => _rows
-      .where(
-          (row) => row.id != chosen.id && row.source.url != chosen.source.url)
-      .map((row) => row.source)
+      .where((row) => row.id != chosen.id)
+      .map((row) {
+        final defaultQuality = row.qualities.firstWhere(
+          _isDefaultQuality,
+          orElse: () => row.qualities.isEmpty ? '' : row.qualities.first,
+        );
+        return row.sourcesByQuality[defaultQuality] ?? row.source;
+      })
       .take(5)
       .toList(growable: false);
 
@@ -2285,7 +2367,7 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
                   ),
                   const SizedBox(height: 2),
                   const Text(
-                    'Sizes load as each server answers. Tap any row to start now.',
+                    'Sizes load as each server answers. Tap a quality to start.',
                     style: TextStyle(color: Colors.white54, fontSize: 12),
                   ),
                 ],
@@ -2318,30 +2400,39 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
     return '';
   }
 
-  /// ` · EN subs`, ` · EN, JA subs`, or empty when the source has none.
-  String _subtitleBadge(StreamSource source) {
-    if (!kSubtitleObjectsV2) return '';
-    final codes = <String>[];
-    for (final sub in source.subtitles) {
-      var code = sub.language.trim().toLowerCase();
-      if (code.isEmpty) code = guessSubtitleLanguage(sub.url);
-      if (code.isEmpty) continue;
-      final short = code.length <= 3 ? code.toUpperCase() : code;
-      if (!codes.contains(short)) codes.add(short);
-    }
-    if (codes.isEmpty) return '';
-    return ' · ${codes.take(3).join(', ')} subs';
-  }
-
   Widget _buildRow(_PickerRow row) {
-    final probe = row.result;
-    final pending = row.pending;
-    final failed = probe != null && !probe.ok;
     final host = Uri.tryParse(row.source.url)?.host ?? '';
-    final quality =
-        row.source.quality.trim().isEmpty ? 'auto' : row.source.quality;
-    final recommended = _settled && _recommendedId == row.id;
     final number = row.id + 1;
+    final recommended = _settled && _recommendedId == row.id;
+    final pending = row.pending;
+    final failed = !pending &&
+        row.qualities.isNotEmpty &&
+        row.qualities.every((q) => row.resultFor(q)?.ok != true);
+    final qualitySpans = <InlineSpan>[];
+    for (var i = 0; i < row.qualities.length; i++) {
+      final q = row.qualities[i];
+      final size = _qualitySizeText(row, q);
+      final isDefault = _isDefaultQuality(q);
+      qualitySpans.add(TextSpan(
+        text: '$q $size',
+        style: TextStyle(
+          color: isDefault ? const Color(0xFF9CC0FF) : Colors.white70,
+          fontWeight: isDefault ? FontWeight.w700 : FontWeight.normal,
+          fontSize: 12,
+        ),
+        recognizer: TapGestureRecognizer()
+          ..onTap = () => _startQuality(row, q),
+      ));
+      if (i < row.qualities.length - 1) {
+        qualitySpans.add(const TextSpan(
+          text: ' · ',
+          style: TextStyle(color: Colors.white38, fontSize: 12),
+        ));
+      }
+    }
+    final qualityLine = row.qualities
+        .map((q) => '$q ${_qualitySizeText(row, q)}')
+        .join(' · ');
     return ListTile(
       key: ValueKey<int>(row.id),
       leading: pending
@@ -2359,70 +2450,78 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
               color: failed ? Theme.of(context).colorScheme.error : null,
             ),
       title: Text(
-        'Source $number · $quality · ${_sizeText(row)}${_audioBadge(row.source)}',
+        'Source $number · ${host.isEmpty ? "source" : host}',
       ),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
+          Text.rich(TextSpan(children: qualitySpans)),
+          Text(
+            qualityLine,
+            style: const TextStyle(color: Colors.transparent, fontSize: 1),
+          ),
           if (host.isNotEmpty)
             Text(
               host + _subtitleBadge(row.source),
               style: const TextStyle(color: Colors.white54, fontSize: 11),
             ),
-          if (probe != null && probe.ok && !probe.hasSize)
-            Text(
-              _sizeUnknownNote(probe),
-              style: const TextStyle(color: Colors.white54, fontSize: 11),
-            ),
-          if (failed && probe.reason.isNotEmpty)
-            Text(
-              probe.reason,
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.error,
-                fontSize: 11,
-              ),
-            ),
         ],
       ),
       trailing: pending
           ? null
-          : failed
-              ? IconButton(
-                  tooltip: 'Retry this source',
-                  icon: const Icon(Icons.refresh, size: 20),
-                  onPressed: () => _retry(row),
+          : recommended
+              ? Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF4C8DFF).withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Text(
+                    'Recommended',
+                    style: TextStyle(
+                      color: Color(0xFF9CC0FF),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 )
-              : recommended
-                  ? Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF4C8DFF).withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: const Text(
-                        'Recommended',
-                        style: TextStyle(
-                          color: Color(0xFF9CC0FF),
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    )
-                  : (probe != null && probe.hasSize
-                      ? const Icon(Icons.chevron_right)
-                      : null),
-      onTap: () => Navigator.of(context).pop(
-        _SourceChoice(
-          source: row.source,
-          probe: probe,
-          alternates: _alternatesFor(row),
-        ),
-      ),
+              : (row.qualities.any((q) => row.resultFor(q)?.hasSize == true)
+                  ? const Icon(Icons.chevron_right)
+                  : null),
+      onTap: () {
+        final chosenQuality = row.qualities.firstWhere(
+          _isDefaultQuality,
+          orElse: () => row.qualities.isEmpty ? '' : row.qualities.first,
+        );
+        final source = row.sourcesByQuality[chosenQuality] ?? row.source;
+        final probe = row.resultFor(chosenQuality);
+        Navigator.of(context).pop(
+          _SourceChoice(
+            source: source,
+            probe: probe,
+            alternates: _alternatesFor(row),
+          ),
+        );
+      },
     );
+  }
+
+  String _subtitleBadge(StreamSource source) {
+    if (!kSubtitleObjectsV2) return '';
+    final codes = <String>[];
+    for (final sub in source.subtitles) {
+      var code = sub.language.trim().toLowerCase();
+      if (code.isEmpty) code = guessSubtitleLanguage(sub.url);
+      if (code.isEmpty) continue;
+      final short = code.length <= 3 ? code.toUpperCase() : code;
+      if (!codes.contains(short)) codes.add(short);
+    }
+    if (codes.isEmpty) return '';
+    return ' · ${codes.take(3).join(', ')} subs';
   }
 }
 

@@ -37,7 +37,7 @@ class SourceProbeReport {
   /// Known size only; empty when the probe could not determine one. Reason
   /// already carries "Size unknown" in that case, so the two never stack.
   String get size => bytes > 0
-      ? '${isEstimate ? '~' : ''}${formatBytes(bytes)}'
+      ? (result?.sizeLabel ?? '${isEstimate ? '~' : ''}${formatBytes(bytes)}')
       : '';
 
   /// Human line used by both the screen and the pasted report. Never includes
