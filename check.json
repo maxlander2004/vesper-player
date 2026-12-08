@@ -1,11 +1,11 @@
 {
-  "version": "0.1.84",
-  "build": 10281,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.84/app-release.apk",
-  "sha256": "3a64e5393c33c2bf4facfaae3e71756b6e1f4e41ad031da777c4d75a264075de",
+  "version": "0.1.85",
+  "build": 10282,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.85/app-release.apk",
+  "sha256": "2ae650141d0a65854ca86f893d36c4a4dbd0521e033ff16af51dde72da49525f",
   "sizeBytes": 169663112,
   "changelog": [
-    "Stop trusting module labels for stream sizes; prefer measured Content-Length",
-    "Refresh check.json for v0.1.83 [skip ci]"
+    "Show per-quality sizes in source picker and dedupe identical sources",
+    "Refresh check.json for v0.1.84 [skip ci]"
   ]
 }
