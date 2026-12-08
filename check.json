@@ -1,11 +1,11 @@
 {
-  "version": "0.1.87",
-  "build": 10284,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.87/app-release.apk",
-  "sha256": "c222901bfc0770b367291a96807efc0c9fb31facabc88f34eeab718aa1d4bf09",
+  "version": "0.1.88",
+  "build": 10285,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.88/app-release.apk",
+  "sha256": "2d30149054da5da97e4a88d379ea86b9b85a520669d217bd1668288a0caa3d08",
   "sizeBytes": 169695880,
   "changelog": [
-    "Fix probe cache key to be quality-aware",
-    "Refresh check.json for v0.1.86 [skip ci]"
+    "Implement missing-quality dialog wording and cross-module aggregation",
+    "Refresh check.json for v0.1.87 [skip ci]"
   ]
 }
