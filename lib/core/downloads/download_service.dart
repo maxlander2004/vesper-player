@@ -16,6 +16,7 @@ import '../db/app_database.dart';
 import '../feature_flags.dart';
 import '../models.dart';
 import 'download_notifications.dart';
+import 'hls_variant_choice.dart';
 import 'size_memory.dart';
 import 'size_probe.dart';
 import 'subtitle_helpers.dart';
@@ -186,6 +187,10 @@ class DownloadRequest {
     this.probe,
     this.altSources = const [],
     this.chosenPluginId,
+    this.variantUri,
+    this.variantHeight,
+    this.variantBandwidth,
+    this.variantReason,
   });
 
   final String itemKey;
@@ -206,6 +211,12 @@ class DownloadRequest {
 
   /// The plugin that answered for this row. Defaults to [moduleId].
   final String? chosenPluginId;
+
+  /// Stored variant chosen when the user tapped a quality.
+  final String? variantUri;
+  final int? variantHeight;
+  final int? variantBandwidth;
+  final String? variantReason;
 }
 
 /// A serial download queue.
@@ -371,6 +382,10 @@ class DownloadService {
           ? null
           : jsonEncode(request.altSources.map((s) => s.toJson()).toList()),
       chosenPluginId: request.chosenPluginId ?? request.moduleId,
+      variantUri: request.variantUri,
+      variantHeight: request.variantHeight,
+      variantBandwidth: request.variantBandwidth,
+      variantReason: request.variantReason,
     ));
     if (id > 0) {
       _wifiOnlyById[id] = request.wifiOnly;
@@ -929,6 +944,10 @@ class DownloadService {
                   actual: picked.qualityLabel,
                 ),
               );
+              await _db.updateDownload(current);
+              _changes.add(null);
+            } else if (entry.variantHeight != null && entry.variantHeight! > 0) {
+              current = current.copyWith(quality: '${entry.variantHeight}p');
               await _db.updateDownload(current);
               _changes.add(null);
             }
@@ -1712,15 +1731,32 @@ class DownloadService {
       );
     }
 
-    // Master playlist: pick the variant for the requested quality.
+    // Master playlist: pick the variant for the requested quality. When a
+    // variant was already chosen and stored on the row, use it verbatim and do
+    // not choose again.
     final entryId = entry.id;
     int? bandwidth;
     if (entryId != null) _lastPickedVariantById.remove(entryId);
-    if (text.contains('#EXT-X-STREAM-INF')) {
-      final variant = pickHlsVariant(text, entry.quality);
-      if (entryId != null) _lastPickedVariantById[entryId] = variant;
-      bandwidth = variant?.bandwidth;
-      final variantUri = variant?.uri;
+    final storedVariantUri = entry.variantUri;
+    if (storedVariantUri != null && storedVariantUri.trim().isNotEmpty) {
+      playlistUrl = _resolve(playlistUrl, storedVariantUri.trim());
+      final fetchedVariant = await _fetchText(playlistUrl, headers, token);
+      playlistUrl = fetchedVariant.url;
+      text = fetchedVariant.text;
+      final vb = entry.variantBandwidth;
+      if (vb != null && vb > 0) bandwidth = vb;
+      if (entryId != null) {
+        _lastPickedVariantById[entryId] = null;
+      }
+    } else if (text.contains('#EXT-X-STREAM-INF')) {
+      final variant = kHlsVariantV2
+          ? chooseVariant(text, entry.quality)
+          : pickHlsVariant(text, entry.quality);
+      if (entryId != null && variant is HlsVariant) {
+        _lastPickedVariantById[entryId] = variant;
+      }
+      bandwidth = (variant as dynamic)?.bandwidth as int?;
+      final variantUri = (variant as dynamic)?.uri as String?;
       if (variantUri != null) {
         playlistUrl = _resolve(playlistUrl, variantUri);
         final fetchedVariant = await _fetchText(playlistUrl, headers, token);
@@ -2515,8 +2551,11 @@ class DownloadService {
     final label = [entry.quality, entry.title]
         .where((s) => s != null && s.trim().isNotEmpty)
         .join(' ');
+    final probeUrl = (entry.variantUri != null && entry.variantUri!.trim().isNotEmpty)
+        ? entry.variantUri!
+        : entry.url;
     return SourceInfoService.instance.info(SourceProbeRequest(
-      url: entry.url,
+      url: probeUrl,
       headers: entry.headers,
       isHls: entry.kind == 'hls',
       label: label,

@@ -1,5 +1,8 @@
-/// Feature flags for the in-progress rewrites. Flip to false to fall back to
-/// the previous behaviour.
+/// Use the single HLS variant choice rule for picker, size, enqueue and run.
+/// Default ON once tests pass.
+const bool kHlsVariantV2 = true;
+
+/// New downloads screen layout. Default ON.
 const bool kNewDownloadsScreen = true;
 
 /// The compact downloads layout (storage strip, grouped episodes, one action

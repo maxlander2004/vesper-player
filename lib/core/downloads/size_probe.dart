@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 
 import 'header_ladder.dart';
+import 'hls_variant_choice.dart';
+import '../feature_flags.dart';
 import 'size_memory.dart';
 import '../format.dart';
 
@@ -300,7 +302,9 @@ HlsVariant? pickHlsVariant(String master, String quality) {
 }
 
 String? _pickVariant(String master, String quality) =>
-    pickHlsVariant(master, quality)?.uri;
+    kHlsVariantV2
+        ? chooseVariant(master, quality)?.uri
+        : pickHlsVariant(master, quality)?.uri;
 
 /// Pure computation of an HLS size estimate from already-fetched playlist text.
 int? estimateHlsSizeFromText({
@@ -1321,11 +1325,13 @@ class SourceInfoService {
       var playlistUrl = effectiveUrl;
       String? variantText;
       if (text.contains('#EXT-X-STREAM-INF')) {
-        final variant = pickHlsVariant(text, request.quality);
+        final variant = kHlsVariantV2
+        ? chooseVariant(text, request.quality)
+        : pickHlsVariant(text, request.quality);
         if (variant != null) {
-          final variantUri = _resolve(playlistUrl, variant.uri);
+          final resolvedUri = _resolve(playlistUrl, (variant as dynamic).uri as String);
           final variantResponse = await _dio.get<String>(
-            variantUri,
+            resolvedUri,
             options: Options(
               responseType: ResponseType.plain,
               headers: _withUserAgent(headers),
@@ -1346,7 +1352,7 @@ class SourceInfoService {
                   statusCode: variantStatus,
                 );
           }
-          playlistUrl = variantResponse.realUri?.toString() ?? variantUri;
+          playlistUrl = variantResponse.realUri?.toString() ?? resolvedUri;
           variantText = variantResponse.data ?? '';
         }
       }

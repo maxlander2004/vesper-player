@@ -883,6 +883,10 @@ class AppState extends ChangeNotifier {
     ProbeResult? probe,
     List<StreamSource> altSources = const [],
     String? chosenPluginId,
+    String? variantUri,
+    int? variantHeight,
+    int? variantBandwidth,
+    String? variantReason,
   }) async {
     final key = '$moduleId:$itemId';
     final existing = downloadList.where((e) => e.key == key).toList();
@@ -911,6 +915,10 @@ class AppState extends ChangeNotifier {
         probe: probe,
         altSources: altSources,
         chosenPluginId: chosenPluginId,
+        variantUri: variantUri,
+        variantHeight: variantHeight,
+        variantBandwidth: variantBandwidth,
+        variantReason: variantReason,
       ),
     );
     await _reloadDownloads();

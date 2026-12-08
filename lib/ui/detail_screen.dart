@@ -16,6 +16,7 @@ import '../core/module/network_health.dart';
 import '../core/plugin/plugin_router.dart';
 import 'modules_screen.dart';
 import '../core/downloads/size_probe.dart';
+import '../core/downloads/hls_variant_choice.dart';
 import '../core/downloads/free_space.dart';
 import '../core/feature_flags.dart';
 import 'downloads_screen.dart';
@@ -752,6 +753,27 @@ class _DetailScreenState extends State<DetailScreen> {
       }
       final choice = await _pickSource(sources);
       if (choice == null || !mounted) return;
+      final reason = choice.variant?.reason ?? '';
+      if (reason.isNotEmpty) {
+        final proceed = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Quality not available'),
+            content: Text('$reason\n\nDownload the closest available quality instead?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('Download'),
+              ),
+            ],
+          ),
+        );
+        if (proceed != true || !mounted) return;
+      }
       if (!await _confirmSpace(choice.probe?.total ?? 0) || !mounted) return;
       await state.queueDownload(
         moduleId: chosenPluginId ?? widget.module.moduleId,
@@ -764,6 +786,10 @@ class _DetailScreenState extends State<DetailScreen> {
         probe: choice.probe,
         altSources: choice.alternates,
         chosenPluginId: chosenPluginId,
+        variantUri: choice.variant?.uri,
+        variantHeight: choice.variant?.height,
+        variantBandwidth: choice.variant?.bandwidth,
+        variantReason: choice.variant?.reason,
       );
       if (routedLabel != null && mounted) {
         showSnack(
@@ -2006,11 +2032,13 @@ class _SourceChoice {
     required this.source,
     this.probe,
     this.alternates = const <StreamSource>[],
+    this.variant,
   });
 
   final StreamSource source;
   final ProbeResult? probe;
   final List<StreamSource> alternates;
+  final VariantChoice? variant;
 }
 
 class _PickerRow {
@@ -2019,6 +2047,8 @@ class _PickerRow {
   final int id;
   final StreamSource source;
   bool loading = true;
+  String? masterText;
+  String? masterBase;
   final Map<String, StreamSource> sourcesByQuality = <String, StreamSource>{};
   final Map<String, Future<ProbeResult>> probesByQuality =
       <String, Future<ProbeResult>>{};
@@ -2132,6 +2162,8 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
         if (text.contains('#EXT-X-STREAM-INF')) {
           final variants = parseHlsVariants(text);
           final base = (response.realUri ?? Uri.parse(source.url)).toString();
+          row.masterText = text;
+          row.masterBase = base;
           if (variants.isNotEmpty) {
             final qualities = <String>[];
             for (final variant in variants) {
@@ -2292,6 +2324,20 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
         (q == target || q.contains(target));
   }
 
+  VariantChoice? _variantFor(_PickerRow row, String quality) {
+    final text = row.masterText;
+    if (text == null || text.trim().isEmpty) return null;
+    if (kHlsVariantV2) return chooseVariant(text, quality);
+    final legacy = pickHlsVariant(text, quality);
+    if (legacy == null) return null;
+    return VariantChoice(
+      uri: legacy.uri,
+      height: legacy.height,
+      bandwidth: legacy.bandwidth,
+      label: legacy.qualityLabel,
+    );
+  }
+
   void _startQuality(_PickerRow row, String quality) {
     final source = row.sourcesByQuality[quality] ?? row.source;
     final probe = row.resultFor(quality);
@@ -2300,6 +2346,7 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
         source: source,
         probe: probe,
         alternates: _alternatesFor(row),
+        variant: _variantFor(row, quality),
       ),
     );
   }
@@ -2457,6 +2504,17 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text.rich(TextSpan(children: qualitySpans)),
+          if (row.qualities.any(
+            (q) => (_variantFor(row, q)?.reason ?? '').isNotEmpty,
+          ))
+            Text(
+              row.qualities
+                  .map((q) => _variantFor(row, q)?.reason ?? '')
+                  .where((r) => r.isNotEmpty)
+                  .toSet()
+                  .join(' · '),
+              style: const TextStyle(color: Colors.amber, fontSize: 11),
+            ),
           Text(
             qualityLine,
             style: const TextStyle(color: Colors.transparent, fontSize: 1),
@@ -2504,6 +2562,7 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
             source: source,
             probe: probe,
             alternates: _alternatesFor(row),
+            variant: _variantFor(row, chosenQuality),
           ),
         );
       },

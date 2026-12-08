@@ -280,6 +280,10 @@ class DownloadEntry {
     this.altSourcesJson,
     this.chosenPluginId,
     this.hlsDoneJson,
+    this.variantUri,
+    this.variantHeight,
+    this.variantBandwidth,
+    this.variantReason,
   });
 
   final int? id;
@@ -331,6 +335,13 @@ class DownloadEntry {
   /// instead of downloading the episode again from zero.
   final String? hlsDoneJson;
 
+  /// Stored variant chosen when the user tapped a quality. `_run` uses this
+  /// instead of choosing again.
+  final String? variantUri;
+  final int? variantHeight;
+  final int? variantBandwidth;
+  final String? variantReason;
+
   double get progress =>
       bytesTotal <= 0 ? 0 : (bytesDone / bytesTotal).clamp(0.0, 1.0);
 
@@ -361,6 +372,10 @@ class DownloadEntry {
     String? altSourcesJson,
     String? chosenPluginId,
     String? hlsDoneJson,
+    String? variantUri,
+    int? variantHeight,
+    int? variantBandwidth,
+    String? variantReason,
   }) =>
       DownloadEntry(
         id: id ?? this.id,
@@ -393,6 +408,10 @@ class DownloadEntry {
         altSourcesJson: altSourcesJson ?? this.altSourcesJson,
         chosenPluginId: chosenPluginId ?? this.chosenPluginId,
         hlsDoneJson: hlsDoneJson ?? this.hlsDoneJson,
+        variantUri: variantUri ?? this.variantUri,
+        variantHeight: variantHeight ?? this.variantHeight,
+        variantBandwidth: variantBandwidth ?? this.variantBandwidth,
+        variantReason: variantReason ?? this.variantReason,
       );
 
   Map<String, Object?> toRow() => {
@@ -428,6 +447,10 @@ class DownloadEntry {
         'alt_sources_json': altSourcesJson,
         'chosen_plugin_id': chosenPluginId,
         'hls_done_json': hlsDoneJson,
+        'variant_uri': variantUri,
+        'variant_height': variantHeight,
+        'variant_bandwidth': variantBandwidth,
+        'variant_reason': variantReason,
       };
 
   factory DownloadEntry.fromRow(Map<String, Object?> row) {
@@ -470,6 +493,10 @@ class DownloadEntry {
       altSourcesJson: row['alt_sources_json'] as String?,
       chosenPluginId: row['chosen_plugin_id'] as String?,
       hlsDoneJson: row['hls_done_json'] as String?,
+      variantUri: row['variant_uri'] as String?,
+      variantHeight: (row['variant_height'] as num?)?.toInt(),
+      variantBandwidth: (row['variant_bandwidth'] as num?)?.toInt(),
+      variantReason: row['variant_reason'] as String?,
     );
   }
 }
@@ -489,7 +516,7 @@ class AppDatabase {
     final path = await getDatabasesPath();
     final opened = await openDatabase(
       p.join(path, 'synthetiq.db'),
-      version: 15,
+      version: 16,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -582,7 +609,11 @@ class AppDatabase {
         subtitle_error TEXT,
         alt_sources_json TEXT,
         chosen_plugin_id TEXT,
-        hls_done_json TEXT
+        hls_done_json TEXT,
+        variant_uri TEXT,
+        variant_height INTEGER,
+        variant_bandwidth INTEGER,
+        variant_reason TEXT
       )
     ''');
     await d.execute('''
@@ -601,6 +632,20 @@ class AppDatabase {
   }
 
   Future<void> _onUpgrade(Database d, int oldVersion, int newVersion) async {
+    if (oldVersion < 16) {
+      for (final col in [
+        'ALTER TABLE downloads ADD COLUMN variant_uri TEXT',
+        'ALTER TABLE downloads ADD COLUMN variant_height INTEGER',
+        'ALTER TABLE downloads ADD COLUMN variant_bandwidth INTEGER',
+        'ALTER TABLE downloads ADD COLUMN variant_reason TEXT',
+      ]) {
+        try {
+          await d.execute(col);
+        } on Object {
+          // Column may already exist; ignore.
+        }
+      }
+    }
     if (oldVersion < 15) {
       try {
         await d.execute('ALTER TABLE downloads ADD COLUMN subtitle_error TEXT');
