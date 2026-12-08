@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 
 import 'header_ladder.dart';
+import 'size_memory.dart';
 
 /// Result of probing a downloadable URL for its total size.
 class ProbeResult {
@@ -202,6 +203,8 @@ String? extractMediaUrlFromHtml(String html) {
     if (value.startsWith('http://') || value.startsWith('https://')) {
       return value;
     }
+    // Root-relative paths are resolved against the page by every caller.
+    if (value.startsWith('/')) return value;
   }
   return null;
 }
@@ -799,6 +802,21 @@ class SourceInfoService {
     if (cached != null && DateTime.now().difference(cached.at) < cacheTtl) {
       return Future<ProbeResult>.value(cached.result);
     }
+    // A size measured by a finished download is exact and costs no request.
+    final remembered = SizeMemory.lookup(request.url, request.quality);
+    if (remembered != null && remembered > 0) {
+      final result = ProbeResult(
+        total: remembered,
+        isEstimate: false,
+        source: 'remembered',
+        debugLog: 'Remembered size from a finished download: $remembered bytes',
+        status: 'ok',
+        reason: '',
+        host: _hostOf(request.url),
+      );
+      _cache[key] = _CachedProbe(result, DateTime.now());
+      return Future<ProbeResult>.value(result);
+    }
     final running = _inflight[key];
     if (running != null) return running;
     final future = _run(request, key);
@@ -1250,6 +1268,34 @@ class SourceInfoService {
           status, profileIndex, response.headers.value('retry-after'));
       if (failure != null) return failure;
       var text = response.data ?? '';
+      var effectiveUrl = response.realUri?.toString() ?? request.url;
+      // Some plugins return their player page; the playlist is named inside.
+      // Follow it here so the picker measures what the downloader will fetch.
+      if (!text.contains('#EXTM3U') &&
+          (_looksHtml(response.headers.value('content-type') ?? '', null) ||
+              text.trimLeft().startsWith('<'))) {
+        final media = extractMediaUrlFromHtml(text);
+        if (media != null) {
+          final followUrl = _resolve(effectiveUrl, media);
+          try {
+            final followed = await _dio.get<String>(
+              followUrl,
+              options: Options(
+                responseType: ResponseType.plain,
+                headers: _withUserAgent(headers),
+              ),
+            );
+            final followedText = followed.data ?? '';
+            if ((followed.statusCode ?? 0) < 400 &&
+                followedText.contains('#EXTM3U')) {
+              text = followedText;
+              effectiveUrl = followed.realUri?.toString() ?? followUrl;
+            }
+          } on Object {
+            // Fall through to the HTML answer below.
+          }
+        }
+      }
       if (!text.contains('#EXTM3U')) {
         if (_looksHtml(response.headers.value('content-type') ?? '', null) ||
             text.trimLeft().startsWith('<')) {
@@ -1278,7 +1324,7 @@ class SourceInfoService {
           statusCode: status,
         );
       }
-      var playlistUrl = response.realUri?.toString() ?? request.url;
+      var playlistUrl = effectiveUrl;
       String? variantText;
       if (text.contains('#EXT-X-STREAM-INF')) {
         final variant = pickHlsVariant(text, request.quality);

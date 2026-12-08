@@ -16,6 +16,7 @@ import '../db/app_database.dart';
 import '../feature_flags.dart';
 import '../models.dart';
 import 'download_notifications.dart';
+import 'size_memory.dart';
 import 'size_probe.dart';
 import 'subtitle_helpers.dart';
 
@@ -1232,6 +1233,12 @@ class DownloadService {
         totalIsEstimate: false,
         speedBps: 0,
       );
+      // Remember the exact size for this host/path/quality, so the picker and
+      // the next download show a real number with no probe.
+      SizeMemory.remember(entry.url, current.quality, doneLen);
+      try {
+        await _db.setSetting(SizeMemory.settingKey, SizeMemory.encode());
+      } catch (_) {}
       await _db.updateDownload(current);
     } on _PauseSignal {
       current = current.copyWith(status: 'paused');
