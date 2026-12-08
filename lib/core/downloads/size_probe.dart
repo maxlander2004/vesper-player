@@ -852,23 +852,10 @@ class SourceInfoService {
         host: host,
         elapsedMs: DateTime.now().difference(started).inMilliseconds,
       );
-      if (result.total <= 0 && request.label != null) {
-        final labelBytes = parseSizeLabel(request.label);
-        if (labelBytes != null && labelBytes > 0) {
-          result = ProbeResult(
-            total: labelBytes,
-            isEstimate: true,
-            source: 'label',
-            debugLog: '${result.debugLog}\nLabel fallback: $labelBytes',
-            status: result.status,
-            reason: result.reason,
-            profileIndex: result.profileIndex,
-            elapsedMs: result.elapsedMs,
-            finalUrl: result.finalUrl,
-            host: host,
-          );
-        }
-      }
+      // Do NOT trust a size parsed out of the module's label/quality/server
+      // name: those are frequently stale or refer to a different variant and
+      // produced wildly wrong (multi-GB) sizes. Only a measured Content-Length
+      // / Content-Range / HLS estimate / remembered download size is reported.
       _cache[key] = _CachedProbe(result, DateTime.now());
       return result;
     } on Object catch (error) {

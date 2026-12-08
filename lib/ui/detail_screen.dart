@@ -434,6 +434,7 @@ class _DetailScreenState extends State<DetailScreen> {
       label: label,
       quality: source.quality,
       pluginId: widget.module.moduleId,
+      pageUrl: widget.item.id,
     ));
   }
 
