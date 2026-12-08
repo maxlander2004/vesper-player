@@ -11,6 +11,7 @@ import 'package:volume_controller/volume_controller.dart';
 
 import '../core/app_state.dart';
 import '../core/cast.dart';
+import '../core/feature_flags.dart';
 import '../core/models.dart';
 import '../core/pip.dart';
 
@@ -56,6 +57,8 @@ class SynthetiqControls extends StatefulWidget {
     required this.onSubtitleTap,
     this.playerTrackSheet = true,
     required this.onSkipIntro,
+    this.skipIntroSeconds = 0,
+    this.onTitleLongPress,
     required this.autoplayNext,
     required this.onAutoplayChanged,
     this.holdSpeed = 2.0,
@@ -82,6 +85,12 @@ class SynthetiqControls extends StatefulWidget {
   final VoidCallback onSubtitleTap;
   final bool playerTrackSheet;
   final VoidCallback onSkipIntro;
+
+  /// 0 hides the Skip intro button entirely.
+  final int skipIntroSeconds;
+
+  /// Long-press on the title opens the playback diagnostics panel.
+  final VoidCallback? onTitleLongPress;
   final bool autoplayNext;
   final ValueChanged<bool> onAutoplayChanged;
   final double holdSpeed;
@@ -93,6 +102,7 @@ class SynthetiqControls extends StatefulWidget {
 class _SynthetiqControlsState extends State<SynthetiqControls> {
   bool _visible = true;
   bool _castAvailable = false;
+  bool _pipAvailable = !kPlayerPipGuard;
   Timer? _hideTimer;
   bool _locked = false;
   double _speed = 1.0;
@@ -144,6 +154,11 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
     Casting.isAvailable().then((v) {
       if (mounted) setState(() => _castAvailable = v);
     });
+    if (kPlayerPipGuard) {
+      PictureInPicture.isSupported().then((v) {
+        if (mounted) setState(() => _pipAvailable = v);
+      });
+    }
   }
 
   Future<void> _initLevels() async {
@@ -827,21 +842,28 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
             children: [
               IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: widget.onBack),
               Expanded(
-                child: Text(
-                  widget.episodeLabel == null
-                      ? widget.title
-                      : '${widget.title} · ${widget.episodeLabel}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white),
+                child: GestureDetector(
+                  onLongPress: widget.onTitleLongPress,
+                  child: Text(
+                    widget.episodeLabel == null
+                        ? widget.title
+                        : '${widget.title} · ${widget.episodeLabel}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white),
+                  ),
                 ),
               ),
               IconButton(icon: const Icon(Icons.download_outlined, color: Colors.white), onPressed: widget.onDownload),
-              IconButton(
-                icon: const Icon(Icons.picture_in_picture_alt, color: Colors.white),
-                tooltip: 'Picture in Picture',
-                onPressed: () => PictureInPicture.enter(),
-              ),
+              if (_pipAvailable)
+                IconButton(
+                  icon: const Icon(
+                    Icons.picture_in_picture_alt,
+                    color: Colors.white,
+                  ),
+                  tooltip: 'Picture in Picture',
+                  onPressed: () => PictureInPicture.enter(),
+                ),
               if (_castAvailable)
                 IconButton(
                   icon: const Icon(Icons.cast, color: Colors.white),
@@ -853,7 +875,9 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
                   widget.autoplayNext ? Icons.playlist_play : Icons.playlist_remove,
                   color: Colors.white,
                 ),
-                tooltip: 'Auto-play next',
+                tooltip: widget.autoplayNext
+                    ? 'Autoplay next: on'
+                    : 'Autoplay next: off',
                 onPressed: () => widget.onAutoplayChanged(!widget.autoplayNext),
               ),
               IconButton(
@@ -957,11 +981,16 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
                     style: const TextStyle(color: Colors.white70, fontSize: 11),
                   ),
                   const Spacer(),
-                  IconButton(
-                    icon: const Icon(Icons.fast_forward, color: Colors.white, size: 20),
-                    tooltip: 'Skip 85s',
-                    onPressed: widget.onSkipIntro,
-                  ),
+                  if (widget.skipIntroSeconds > 0)
+                    IconButton(
+                      icon: const Icon(
+                        Icons.fast_forward,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                      tooltip: 'Skip intro (${widget.skipIntroSeconds}s)',
+                      onPressed: widget.onSkipIntro,
+                    ),
                   IconButton(
                     icon: const Icon(Icons.speed, color: Colors.white, size: 20),
                     onPressed: () {

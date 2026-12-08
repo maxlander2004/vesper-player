@@ -104,7 +104,18 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   int _selectedSubtitle = -1;
   final List<AudioTrack> _audioTracks = <AudioTrack>[];
   int _selectedAudio = 0;
-  int _skipIntroSeconds = 85;
+  int _skipIntroSeconds = 0;
+
+  // First-frame / black-picture watchdog state.
+  double _videoAspect = 16 / 9;
+  String _videoSize = '';
+  bool _sawVideo = false;
+  bool _videoReopenTried = false;
+  bool _softwareTried = false;
+  int _openToken = 0;
+  Timer? _firstFrameTimer;
+  String? _lastMpvError;
+  bool _diagLoading = false;
 
   late MediaItem _currentItem;
   late StreamSource _source;
@@ -163,6 +174,21 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _subs.add(_player.stream.duration.listen((v) {
       _duration = v;
       if (mounted) setState(() {});
+    }));
+    _subs.add(_player.stream.videoParams.listen((p) {
+      final w = p.w ?? 0;
+      final h = p.h ?? 0;
+      if (w <= 0 || h <= 0) return;
+      var aspect = w / h;
+      final reported = p.aspect;
+      if (reported != null && reported > 0.2 && reported < 5) aspect = reported;
+      if (!mounted) return;
+      _firstFrameTimer?.cancel();
+      setState(() {
+        _sawVideo = true;
+        _videoSize = '${w}x$h';
+        _videoAspect = aspect;
+      });
     }));
     _subs.add(_player.stream.tracks.listen((tracks) {
       if (!mounted) return;
@@ -232,24 +258,43 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       const Duration(seconds: 5),
       (_) => _saveProgress(),
     );
-    unawaited(_loadSetting());
-    unawaited(_applyOrientation());
     unawaited(WakelockPlus.enable());
-    unawaited(_open());
+    unawaited(_boot());
+  }
+
+  /// Read the setting first, then make exactly one orientation decision, then
+  /// open the stream. Two unawaited calls is what let the player open portrait.
+  Future<void> _boot() async {
+    await _loadSetting();
+    if (!mounted) return;
+    await _applyOrientation();
+    if (!mounted) return;
+    await _open();
   }
 
   Future<void> _loadSetting() async {
     try {
       if (!mounted) return;
       final state = context.read<AppState>();
-      setState(() => _allowAutoRotate = state.playerAutoRotate);
-      setState(() => _autoplayNext = state.playerAutoplayNext);
-      setState(() => _skipIntroSeconds = state.playerSkipIntroSeconds);
-      await _applyOrientation();
+      setState(() {
+        _allowAutoRotate = state.playerAutoRotate;
+        _autoplayNext = state.playerAutoplayNext;
+        _skipIntroSeconds = state.playerSkipIntroSeconds;
+      });
     } catch (_) {}
   }
 
   Future<void> _applyOrientation() async {
+    if (!kPlayerOrientationV2) {
+      await SystemChrome.setPreferredOrientations(const [
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      return;
+    }
+    // Auto-rotate means "follow the phone", including portrait; otherwise the
+    // player opens and stays landscape.
     if (_allowAutoRotate) {
       await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     } else {
@@ -278,7 +323,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       'demuxer-max-bytes': '${128 * 1024 * 1024}',
       'demuxer-readahead-secs': '40',
       'hls-bitrate': 'min',
-      'hwdec': 'auto-safe',
+      'hwdec': _hwdecValue,
     };
     for (final entry in opts.entries) {
       try {
@@ -290,6 +335,173 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     }
   }
 
+  String get _hwdecValue => switch (_state.playerHwdec) {
+        'hardware' => 'mediacodec-copy',
+        'software' => 'no',
+        _ => 'auto-safe',
+      };
+
+  /// 6 s after an open: if no video track has produced a frame while the
+  /// position is moving, try the two cheap fixes once each.
+  void _startVideoWatchdog() {
+    if (!kPlayerBlackScreenFix) return;
+    _firstFrameTimer?.cancel();
+    if (_sawVideo) return;
+    final token = ++_openToken;
+    _firstFrameTimer = Timer(const Duration(seconds: 6), () {
+      if (!mounted || token != _openToken || _sawVideo) return;
+      if (_position < const Duration(seconds: 1) && !_player.state.playing) {
+        return;
+      }
+      unawaited(_recoverBlackPicture(token));
+    });
+  }
+
+  Future<void> _recoverBlackPicture(int token) async {
+    if (!mounted || token != _openToken || _sawVideo) return;
+    // 1. No video track at all: ask for vid=auto and re-open the same source.
+    if (!_videoReopenTried) {
+      _videoReopenTried = true;
+      _lastMpvError =
+          'No video track/video-params after 6 s; re-opening with vid=auto.';
+      debugPrint('[player] $_lastMpvError');
+      try {
+        await (_player.platform as dynamic).setProperty('vid', 'auto');
+      } catch (_) {}
+      await _reopenCurrent();
+      _startVideoWatchdog();
+      return;
+    }
+    // 2. Still black: software decoding once, remembered on this device.
+    if (!_softwareTried && _state.playerHwdec != 'software') {
+      _softwareTried = true;
+      _lastMpvError =
+          'Still no picture after vid=auto; switching to software decoding.';
+      debugPrint('[player] $_lastMpvError');
+      try {
+        await _state.setSetting('player.hwdec', 'software');
+      } catch (_) {}
+      try {
+        await (_player.platform as dynamic).setProperty('hwdec', 'no');
+      } catch (_) {}
+      await _reopenCurrent();
+      _startVideoWatchdog();
+    }
+  }
+
+  Future<void> _reopenCurrent() async {
+    try {
+      final resume = _position.inMilliseconds > 2000 ? _position : null;
+      final headers = playbackHeaders(_source.headers, _source.url);
+      await _player.open(
+        Media(
+          _source.url,
+          httpHeaders: headers,
+          start: resume,
+        ),
+        play: true,
+      );
+      unawaited(_applyMpvOptions());
+    } on Object catch (e) {
+      _lastMpvError = 'Re-open failed: $e';
+      debugPrint('[player] $_lastMpvError');
+    }
+  }
+
+  Future<Map<String, String>> _readDiagnostics() async {
+    const properties = [
+      'hwdec',
+      'hwdec-current',
+      'video-format',
+      'video-params',
+      'vid',
+      'width',
+      'height',
+      'audio-codec-name',
+      'video-codec',
+    ];
+    final out = <String, String>{};
+    for (final property in properties) {
+      try {
+        final value =
+            await (_player.platform as dynamic).getProperty(property);
+        out[property] = value?.toString() ?? '';
+      } on Object catch (e) {
+        out[property] = 'error: $e';
+      }
+    }
+    return out;
+  }
+
+  Future<void> _showDiagnostics() async {
+    if (_diagLoading) return;
+    setState(() => _diagLoading = true);
+    final values = await _readDiagnostics();
+    if (!mounted) return;
+    setState(() => _diagLoading = false);
+    final videos = _player.state.tracks.video
+        .where((t) => t.id != 'auto' && t.id != 'no')
+        .map((t) => '${t.id} · ${t.title ?? ''} ${t.language ?? ''}'.trim())
+        .toList();
+    final text = <String>[
+      'setting hwdec: ${_state.playerHwdec} ($_hwdecValue)',
+      for (final e in values.entries) '${e.key}: ${e.value}',
+      'video tracks: ${videos.isEmpty ? '(none)' : videos.join(', ')}',
+      'selected vid: ${_player.state.track.video.id}',
+      'size seen: ${_videoSize.isEmpty ? '(none)' : _videoSize}',
+      'last error: ${_lastMpvError ?? _errorDetails ?? _error ?? '(none)'}',
+    ].join('\n');
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Playback diagnostics',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Copy',
+                    icon: const Icon(Icons.copy),
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: text));
+                      Navigator.of(context).pop();
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: SelectableText(
+                    text,
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _applySubtitleDefaults() async {
     try {
       await (_player.platform as dynamic)?.setProperty('sub-visibility', 'yes');
@@ -297,6 +509,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   }
 
   Future<void> _handlePlaybackError(String message) async {
+    _lastMpvError = message;
     if (!mounted) return;
     if (!_state.playerResilience) {
       setState(() {
@@ -394,6 +607,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _sourceIndex = index;
     _source = _sources[index];
     _retryAttempt = 0;
+    _sawVideo = false;
+    _firstFrameTimer?.cancel();
     final resume = _position.inMilliseconds > 5000 ? _position.inMilliseconds : null;
     final headers = playbackHeaders(_source.headers, _source.url);
     await _player.open(
@@ -404,10 +619,12 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       ),
       play: true,
     );
+    _startVideoWatchdog();
   }
 
   Future<void> _open() async {
     try {
+      _sawVideo = false;
       final resume = await _state.resumeFor(widget.module.moduleId, _itemId);
       final headers = _state.playerResilience
           ? playbackHeaders(_source.headers, _source.url)
@@ -422,6 +639,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         ),
         play: true,
       );
+      unawaited(PictureInPicture.setPlaying(true));
+      _startVideoWatchdog();
       _subtitleTracks
         ..clear()
         ..addAll(_source.subtitles.map((u) {
@@ -465,6 +684,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     if (newIndex < 0 || newIndex >= _episodes.length) return;
     unawaited(_saveProgress());
     final state = _state;
+    _sawVideo = false;
+    _firstFrameTimer?.cancel();
     setState(() => _busy = true);
     try {
       final runtime = await state.runtimeFor(widget.module);
@@ -497,6 +718,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         ),
         play: true,
       );
+      _startVideoWatchdog();
       setState(() {
         _currentEpisode = _episodes[newIndex];
         _currentEpisodeIndex = newIndex;
@@ -679,7 +901,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   }
 
   Future<void> _restoreSystemUi() async {
-    await SystemChrome.setPreferredOrientations(const []);
+    // Leaving the player must hand orientation and system UI back to the app,
+    // whether the exit came from Back, system back or Navigator.pop.
+    await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   }
 
@@ -694,6 +918,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _saveTimer?.cancel();
+    _firstFrameTimer?.cancel();
+    unawaited(PictureInPicture.setPlaying(false));
     for (final s in _subs) {
       unawaited(s.cancel());
     }
@@ -706,6 +932,99 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       unawaited(ScreenBrightness().resetApplicationScreenBrightness());
     } catch (_) {}
     super.dispose();
+  }
+
+  /// Portrait fallback: the video sits in its real aspect ratio at the top
+  /// instead of being a thin band in the middle of a black screen.
+  Widget _videoBox(Widget child) {
+    if (!kPlayerOrientationV2) return child;
+    if (MediaQuery.of(context).orientation != Orientation.portrait) return child;
+    return Align(
+      alignment: Alignment.topCenter,
+      child: AspectRatio(
+        aspectRatio: _videoAspect.clamp(1.0, 2.4),
+        child: child,
+      ),
+    );
+  }
+
+  /// Controls shown under the video when the phone is held upright.
+  Widget _buildPortraitPanel() {
+    final duration = _duration.inMilliseconds;
+    return ColoredBox(
+      color: Colors.black,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              _titleText,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white, fontSize: 14),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Text(_format(_position),
+                    style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                Expanded(
+                  child: Slider(
+                    value: duration <= 0
+                        ? 0
+                        : (_position.inMilliseconds / duration).clamp(0.0, 1.0),
+                    onChanged: (v) => setState(() => _position =
+                        Duration(milliseconds: (v * duration).round())),
+                    onChangeEnd: (v) => unawaited(
+                      _player.seek(Duration(milliseconds: (v * duration).round())),
+                    ),
+                  ),
+                ),
+                Text(_format(_duration),
+                    style: const TextStyle(color: Colors.white54, fontSize: 11)),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                StreamBuilder<bool>(
+                  stream: _player.stream.playing,
+                  initialData: _player.state.playing,
+                  builder: (context, snap) {
+                    final playing = snap.data ?? _player.state.playing;
+                    return IconButton(
+                      iconSize: 44,
+                      tooltip: playing ? 'Pause' : 'Play',
+                      icon: Icon(
+                        playing ? Icons.pause : Icons.play_arrow,
+                        color: Colors.white,
+                      ),
+                      onPressed: () =>
+                          playing ? _player.pause() : _player.play(),
+                    );
+                  },
+                ),
+                if (_skipIntroSeconds > 0)
+                  IconButton(
+                    icon: const Icon(Icons.fast_forward, color: Colors.white),
+                    tooltip: 'Skip intro (${_skipIntroSeconds}s)',
+                    onPressed: _skipIntro,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Rotate the phone or turn on Auto-rotate for fullscreen.',
+              style: TextStyle(color: Colors.white38, fontSize: 11),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -724,7 +1043,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         body: Stack(
           children: [
             Positioned.fill(
-              child: Video(
+              child: _videoBox(Video(
                 controller: _controller,
                 fit: _fit,
                 controls: (vs) => SynthetiqControls(
@@ -766,12 +1085,24 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                   onSubtitleTap: () {},
                   playerTrackSheet: _state.playerTrackSheet,
                   onSkipIntro: _skipIntro,
+                  skipIntroSeconds: _skipIntroSeconds,
+                  onTitleLongPress: () => unawaited(_showDiagnostics()),
                   autoplayNext: _autoplayNext,
                   onAutoplayChanged: (v) => unawaited(_setAutoplay(v)),
                   holdSpeed: _state.playerHoldSpeed,
                 ),
-              ),
+              )),
             ),
+            if (kPlayerOrientationV2 &&
+                MediaQuery.of(context).orientation == Orientation.portrait)
+              Positioned(
+                top: MediaQuery.of(context).size.width /
+                    _videoAspect.clamp(1.0, 2.4),
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: _buildPortraitPanel(),
+              ),
             if (_error != null)
               Positioned.fill(
                 child: Center(

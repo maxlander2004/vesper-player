@@ -589,10 +589,46 @@ class SettingsScreen extends StatelessWidget {
           const Divider(),
           const SectionHeader('Player'),
           SwitchListTile(
-            title: const Text('Auto-rotate'),
-            subtitle: const Text('Allow rotation to landscape while playing.'),
+            title: const Text('Auto-rotate in player'),
+            subtitle: Text(
+              state.playerAutoRotate
+                  ? 'Current: ON — the player follows the phone (portrait or '
+                      'landscape).'
+                  : 'Current: OFF — the player stays landscape.',
+            ),
             value: state.playerAutoRotate,
             onChanged: (v) => state.setSetting('player.autoRotate', v ? '1' : '0'),
+          ),
+          ListTile(
+            title: const Text('Video decoding'),
+            subtitle: Text(
+              switch (state.playerHwdec) {
+                'hardware' => 'Current: Hardware (mediacodec-copy)',
+                'software' => 'Current: Software (no hardware decoding)',
+                _ => 'Current: Auto — hardware when the device supports it',
+              },
+            ),
+            trailing: const Icon(Icons.tune),
+            onTap: () async {
+              final picked = await showDialog<String>(
+                context: context,
+                builder: (context) => SimpleDialog(
+                  title: const Text('Video decoding'),
+                  children: [
+                    for (final v in const ['auto', 'hardware', 'software'])
+                      SimpleDialogOption(
+                        onPressed: () => Navigator.of(context).pop(v),
+                        child: Text(
+                          v == state.playerHwdec ? '$v  (current)' : v,
+                        ),
+                      ),
+                  ],
+                ),
+              );
+              if (picked != null) {
+                await state.setSetting('player.hwdec', picked);
+              }
+            },
           ),
           SwitchListTile(
             title: const Text('Autoplay next episode'),

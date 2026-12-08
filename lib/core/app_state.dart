@@ -61,6 +61,7 @@ class AppState extends ChangeNotifier {
   static const String _kPlayerSubtitleLang = 'player.subtitleLang';
   static const String _kPlayerSubtitleSize = 'player.subtitleSize';
   static const String _kPlayerSubtitleBg = 'player.subtitleBg';
+  static const String _kPlayerHwdec = 'player.hwdec';
   static const String _kBackupPlugins = 'plugins.backup';
   static const String _kPluginPriority = 'plugins.priority';
   static const String _kDownloadPluginScope = 'plugins.downloadScope';
@@ -1130,12 +1131,17 @@ class AppState extends ChangeNotifier {
     }
     return preferredSubtitleLang;
   }
-  bool get playerAutoRotate => settings[_kPlayerAutoRotate] != '0';
+  /// Landscape-on-open is the default; only an explicit '1' follows the
+  /// phone. Users who already stored a value keep it.
+  bool get playerAutoRotate => settings[_kPlayerAutoRotate] == '1';
   bool get playerAutoplayNext => settings[_kPlayerAutoplayNext] != '0';
   int get playerSkipIntroSeconds =>
       int.tryParse(settings[_kPlayerSkipIntro] ?? '') ?? 0;
   double get playerHoldSpeed =>
       double.tryParse(settings[_kPlayerHoldSpeed] ?? '') ?? 2.0;
+  /// 'auto' (auto-safe), 'hardware' (mediacodec-copy) or 'software' (no).
+  /// Switching to software after a black picture is remembered here.
+  String get playerHwdec => settings[_kPlayerHwdec] ?? 'auto';
   String get playerSubtitleSize => settings[_kPlayerSubtitleSize] ?? 'medium';
   bool get playerSubtitleBg => settings[_kPlayerSubtitleBg] != '0';
 

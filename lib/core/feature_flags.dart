@@ -60,3 +60,15 @@ const bool kResolveOnceV2 = true;
 /// When the active plugin cannot produce a stream, Play tries the backup
 /// plugins in the user's priority order and says which one answered. ON.
 const bool kPlaybackRoutingV2 = true;
+
+/// Watch the first 6 s of playback: re-open once with vid=auto when the stream
+/// has no video track, then fall back to software decoding once. ON.
+const bool kPlayerBlackScreenFix = true;
+
+/// Hide the Picture-in-Picture button on devices/builds without the native
+/// handler instead of letting it throw. ON.
+const bool kPlayerPipGuard = true;
+
+/// One awaited orientation decision: landscape on open unless the user turned
+/// on Auto-rotate; portrait fallback layout when the phone stays upright. ON.
+const bool kPlayerOrientationV2 = true;

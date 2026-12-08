@@ -102,6 +102,83 @@ jobs:
           PY
           grep -q 'android.permission.INTERNET' android/app/src/main/AndroidManifest.xml
 
+      - name: Patch MainActivity (Picture-in-Picture channel)
+        run: |
+          mkdir -p android/app/src/main/kotlin/com/synthetiq/vesper_player
+          cat > android/app/src/main/kotlin/com/synthetiq/vesper_player/MainActivity.kt <<'EOF'
+          package com.synthetiq.vesper_player
+
+          import android.app.PictureInPictureParams
+          import android.os.Build
+          import android.util.Rational
+          import io.flutter.embedding.android.FlutterActivity
+          import io.flutter.embedding.engine.FlutterEngine
+          import io.flutter.plugin.common.MethodChannel
+
+          class MainActivity : FlutterActivity() {
+              private val pipChannel = "vesper/pip"
+              private val castChannel = "vesper/cast"
+              private var pipPlaying = false
+
+              override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+                  super.configureFlutterEngine(flutterEngine)
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, pipChannel)
+                      .setMethodCallHandler { call, result ->
+                          when (call.method) {
+                              "enterPip" -> {
+                                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                      try {
+                                          enterPictureInPictureMode(pipParams())
+                                          result.success(true)
+                                      } catch (e: Exception) {
+                                          result.error("pip_failed", e.message, null)
+                                      }
+                                  } else {
+                                      result.error("unsupported", "PiP requires Android 8+", null)
+                                  }
+                              }
+                              "isPipSupported" ->
+                                  result.success(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                              "setPlaying" -> {
+                                  pipPlaying = call.arguments as? Boolean ?: false
+                                  result.success(null)
+                              }
+                              else -> result.notImplemented()
+                          }
+                      }
+                  // Casting is not wired to a Cast SDK; report honestly as
+                  // unavailable so the UI never shows a dead button.
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, castChannel)
+                      .setMethodCallHandler { call, result ->
+                          when (call.method) {
+                              "isCastAvailable" -> result.success(false)
+                              "showCastDialog" ->
+                                  result.error("unavailable", "Casting not available", null)
+                              else -> result.notImplemented()
+                          }
+                      }
+              }
+
+              private fun pipParams(): PictureInPictureParams =
+                  PictureInPictureParams.Builder()
+                      .setAspectRatio(Rational(16, 9))
+                      .build()
+
+              /// Home button while a video plays: enter PiP, not the background.
+              override fun onUserLeaveHint() {
+                  super.onUserLeaveHint()
+                  if (!pipPlaying) return
+                  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+                  if (isInPictureInPictureMode) return
+                  try {
+                      enterPictureInPictureMode(pipParams())
+                  } catch (_: Exception) {
+                      // Best-effort; the explicit button still works.
+                  }
+              }
+          }
+          EOF
+
       - name: Pin package id and signing config
         run: |
           python3 - <<'PY'
