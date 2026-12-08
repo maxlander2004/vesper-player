@@ -112,7 +112,7 @@ VariantChoice? chooseVariant(String masterText, String requestedQuality) {
       bandwidth: best.bandwidth,
       label: _labelFor(best.height, best.name, best.bandwidth),
       reason: target > 0
-          ? '$requestedLabel not offered; using ${_labelFor(best.height, best.name, best.bandwidth)}'
+          ? '$requestedLabel not offered by this source; using ${_labelFor(best.height, best.name, best.bandwidth)}'
           : '',
     );
   }
@@ -134,7 +134,7 @@ VariantChoice? chooseVariant(String masterText, String requestedQuality) {
   if (atOrBelow.isNotEmpty) {
     final chosen = atOrBelow.first;
     final reason = chosen.height < target
-        ? '$requestedLabel not offered; using ${chosen.height}p'
+        ? '$requestedLabel not offered by this source; using ${chosen.height}p'
         : '';
     return VariantChoice(
       uri: chosen.uri,
@@ -153,7 +153,7 @@ VariantChoice? chooseVariant(String masterText, String requestedQuality) {
     height: lowest.height,
     bandwidth: lowest.bandwidth,
     label: '${lowest.height}p',
-    reason: '$requestedLabel not offered; using ${lowest.height}p',
+    reason: '$requestedLabel not offered by this source; using ${lowest.height}p',
   );
 }
 

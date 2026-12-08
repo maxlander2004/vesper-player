@@ -315,11 +315,49 @@ class _DetailScreenState extends State<DetailScreen> {
 
   /// Resolves through the shared cache: a Play followed by a Download (or a
   /// warm-up) reuses one module answer instead of asking twice.
+  ///
+  /// When the primary plugin exposes at most one distinct quality, aggregate
+  /// streams from up to two other installed copies of the same plugin (same
+  /// family) so the source sheet can offer every quality the title has.
   Future<List<StreamSource>> _sourcesWithRetry(
     MediaItem item,
     Episode? episode,
-  ) =>
-      context.read<AppState>().resolveStreams(widget.module, item, episode);
+  ) async {
+    final state = context.read<AppState>();
+    final primary =
+        await state.resolveStreams(widget.module, item, episode);
+    final distinctQualities = primary
+        .map((s) => s.quality.trim().toLowerCase())
+        .where((q) => q.isNotEmpty)
+        .toSet();
+    if (distinctQualities.length > 1) return primary;
+    // Candidate modules: same family, enabled, not the current one.
+    final candidates = state.installed
+        .where((m) =>
+            m.enabled &&
+            m.moduleId != widget.module.moduleId &&
+            (m.familyId.isNotEmpty
+                ? m.familyId == widget.module.familyId
+                : m.name == widget.module.name))
+        .take(2)
+        .toList(growable: false);
+    if (candidates.isEmpty) return primary;
+    final aggregated = List<StreamSource>.from(primary);
+    final seen = aggregated.map((s) => s.url).toSet();
+    for (final mod in candidates) {
+      try {
+        final extra = await state
+            .resolveStreams(mod, item, episode)
+            .timeout(const Duration(seconds: 8));
+        for (final s in extra) {
+          if (seen.add(s.url)) aggregated.add(s);
+        }
+      } catch (_) {
+        // Ignore a failing backup copy; the primary answer still stands.
+      }
+    }
+    return aggregated;
+  }
 
   Future<void> _play(Episode? episode) async {
     final state = context.read<AppState>();
@@ -786,6 +824,7 @@ class _DetailScreenState extends State<DetailScreen> {
         probe: choice.probe,
         altSources: choice.alternates,
         chosenPluginId: chosenPluginId,
+        quality: choice.variant?.label ?? choice.source.quality,
         variantUri: choice.variant?.uri,
         variantHeight: choice.variant?.height,
         variantBandwidth: choice.variant?.bandwidth,

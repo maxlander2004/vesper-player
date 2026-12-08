@@ -32,7 +32,7 @@ void main() {
     final choice = chooseVariant(master, '480p')!;
     expect(choice.height, 360);
     expect(choice.uri, '360.m3u8');
-    expect(choice.reason, '480p not offered; using 360p');
+    expect(choice.reason, '480p not offered by this source; using 360p');
   });
 
   test('HD-2 is never parsed as 2p', () {
