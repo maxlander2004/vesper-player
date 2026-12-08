@@ -1,12 +1,11 @@
 {
-  "version": "0.1.81",
-  "build": 10278,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.81/app-release.apk",
-  "sha256": "bc1b524e13e96f2472353f42f2708813bcfd672a00793297eec10f6e3e679b2f",
+  "version": "0.1.82",
+  "build": 10279,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.82/app-release.apk",
+  "sha256": "2d17f340815f6703f9192d63b8f2d07a3df6c4500e74c284fd162c0f402356c6",
   "sizeBytes": 169663112,
   "changelog": [
-    "Offer original and dubbed audio for downloads and in the player",
-    "Keep module subtitle objects typed and save sidecars reliably",
-    "Refresh check.json for v0.1.80 [skip ci]"
+    "Prove subtitles land beside the video on the emulator",
+    "Refresh check.json for v0.1.81 [skip ci]"
   ]
 }
