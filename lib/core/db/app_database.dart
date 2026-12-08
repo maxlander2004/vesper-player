@@ -69,13 +69,12 @@ class InstalledModule {
         enabled: enabled ?? this.enabled,
         pinned: pinned ?? this.pinned,
         installedAt: installedAt,
-        rollbackVersion: clearRollback
-            ? null
-            : (rollbackVersion ?? this.rollbackVersion),
-        rollbackPath: clearRollback ? null : (rollbackPath ?? this.rollbackPath),
-        pinnedVersion: clearPinnedVersion
-            ? null
-            : (pinnedVersion ?? this.pinnedVersion),
+        rollbackVersion:
+            clearRollback ? null : (rollbackVersion ?? this.rollbackVersion),
+        rollbackPath:
+            clearRollback ? null : (rollbackPath ?? this.rollbackPath),
+        pinnedVersion:
+            clearPinnedVersion ? null : (pinnedVersion ?? this.pinnedVersion),
       );
 
   Map<String, Object?> toRow() => {
@@ -277,6 +276,7 @@ class DownloadEntry {
     this.resumeSegment = 0,
     this.resumeOffset = 0,
     this.subtitlesJson,
+    this.subtitleError,
     this.altSourcesJson,
     this.chosenPluginId,
     this.hlsDoneJson,
@@ -312,6 +312,10 @@ class DownloadEntry {
   final int resumeSegment;
   final int resumeOffset;
   final String? subtitlesJson;
+
+  /// Why the sidecar subtitle download failed ("Subtitle failed: 404").
+  /// Empty when every subtitle saved or none were offered.
+  final String? subtitleError;
 
   /// JSON list of the other servers offered for the same episode, so a failed
   /// server can be swapped for the next one without re-resolving the plugin.
@@ -353,6 +357,7 @@ class DownloadEntry {
     int? resumeSegment,
     int? resumeOffset,
     String? subtitlesJson,
+    String? subtitleError,
     String? altSourcesJson,
     String? chosenPluginId,
     String? hlsDoneJson,
@@ -384,6 +389,7 @@ class DownloadEntry {
         resumeSegment: resumeSegment ?? this.resumeSegment,
         resumeOffset: resumeOffset ?? this.resumeOffset,
         subtitlesJson: subtitlesJson ?? this.subtitlesJson,
+        subtitleError: subtitleError ?? this.subtitleError,
         altSourcesJson: altSourcesJson ?? this.altSourcesJson,
         chosenPluginId: chosenPluginId ?? this.chosenPluginId,
         hlsDoneJson: hlsDoneJson ?? this.hlsDoneJson,
@@ -406,7 +412,9 @@ class DownloadEntry {
         'resume_token': resumeToken,
         'local_path': localPath,
         'error': error,
-        'headers': headers.entries.map((e) => '${e.key}\u0001${e.value}').join('\u0002'),
+        'headers': headers.entries
+            .map((e) => '${e.key}\u0001${e.value}')
+            .join('\u0002'),
         'created_at': createdAt.millisecondsSinceEpoch,
         'wifi_only': wifiOnly ? 1 : 0,
         'directory': directory,
@@ -416,6 +424,7 @@ class DownloadEntry {
         'resume_segment': resumeSegment,
         'resume_offset': resumeOffset,
         'subtitles_json': subtitlesJson,
+        'subtitle_error': subtitleError,
         'alt_sources_json': altSourcesJson,
         'chosen_plugin_id': chosenPluginId,
         'hls_done_json': hlsDoneJson,
@@ -457,6 +466,7 @@ class DownloadEntry {
       resumeSegment: (row['resume_segment'] as int?) ?? 0,
       resumeOffset: (row['resume_offset'] as int?) ?? 0,
       subtitlesJson: row['subtitles_json'] as String?,
+      subtitleError: row['subtitle_error'] as String?,
       altSourcesJson: row['alt_sources_json'] as String?,
       chosenPluginId: row['chosen_plugin_id'] as String?,
       hlsDoneJson: row['hls_done_json'] as String?,
@@ -479,7 +489,7 @@ class AppDatabase {
     final path = await getDatabasesPath();
     final opened = await openDatabase(
       p.join(path, 'synthetiq.db'),
-      version: 14,
+      version: 15,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -569,6 +579,7 @@ class AppDatabase {
         resume_segment INTEGER DEFAULT 0,
         resume_offset INTEGER DEFAULT 0,
         subtitles_json TEXT,
+        subtitle_error TEXT,
         alt_sources_json TEXT,
         chosen_plugin_id TEXT,
         hls_done_json TEXT
@@ -590,6 +601,13 @@ class AppDatabase {
   }
 
   Future<void> _onUpgrade(Database d, int oldVersion, int newVersion) async {
+    if (oldVersion < 15) {
+      try {
+        await d.execute('ALTER TABLE downloads ADD COLUMN subtitle_error TEXT');
+      } on Object {
+        // Column may already exist; ignore.
+      }
+    }
     if (oldVersion < 14) {
       try {
         await d.execute('ALTER TABLE downloads ADD COLUMN hls_done_json TEXT');
@@ -599,14 +617,16 @@ class AppDatabase {
     }
     if (oldVersion < 13) {
       try {
-        await d.execute('ALTER TABLE downloads ADD COLUMN chosen_plugin_id TEXT');
+        await d
+            .execute('ALTER TABLE downloads ADD COLUMN chosen_plugin_id TEXT');
       } on Object {
         // Column may already exist; ignore.
       }
     }
     if (oldVersion < 11) {
       try {
-        await d.execute('ALTER TABLE downloads ADD COLUMN alt_sources_json TEXT');
+        await d
+            .execute('ALTER TABLE downloads ADD COLUMN alt_sources_json TEXT');
       } on Object {
         // Column may already exist; ignore.
       }
@@ -658,7 +678,8 @@ class AppDatabase {
     }
     if (oldVersion < 2) {
       try {
-        await d.execute('ALTER TABLE modules ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0');
+        await d.execute(
+            'ALTER TABLE modules ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0');
       } on Object {
         // Column may already exist; ignore.
       }
@@ -773,13 +794,14 @@ class AppDatabase {
   }
 
   Future<List<InstalledModule>> installedModules() async {
-    final rows = await (await db).query('modules', orderBy: 'name COLLATE NOCASE');
+    final rows =
+        await (await db).query('modules', orderBy: 'name COLLATE NOCASE');
     return rows.map(InstalledModule.fromRow).toList(growable: false);
   }
 
   Future<InstalledModule?> module(String moduleId) async {
-    final rows = await (await db)
-        .query('modules', where: 'module_id = ?', whereArgs: [moduleId], limit: 1);
+    final rows = await (await db).query('modules',
+        where: 'module_id = ?', whereArgs: [moduleId], limit: 1);
     return rows.isEmpty ? null : InstalledModule.fromRow(rows.first);
   }
 
@@ -963,7 +985,8 @@ class AppDatabase {
   }
 
   Future<List<DownloadEntry>> downloads() async {
-    final rows = await (await db).query('downloads', orderBy: 'created_at DESC');
+    final rows =
+        await (await db).query('downloads', orderBy: 'created_at DESC');
     return rows.map(DownloadEntry.fromRow).toList(growable: false);
   }
 
@@ -999,8 +1022,7 @@ class AppDatabase {
   Future<Map<String, String>> allSettings() async {
     final rows = await (await db).query('kv');
     return {
-      for (final row in rows)
-        (row['k'] as String): (row['v'] as String?) ?? '',
+      for (final row in rows) (row['k'] as String): (row['v'] as String?) ?? '',
     };
   }
 
@@ -1050,12 +1072,15 @@ class AppDatabase {
     );
   }
 
-  Future<List<({String query, DateTime time, String? key})>> searchHistory() async {
-    final rows = await (await db).query('search_history', orderBy: 'searched_at DESC');
+  Future<List<({String query, DateTime time, String? key})>>
+      searchHistory() async {
+    final rows =
+        await (await db).query('search_history', orderBy: 'searched_at DESC');
     return rows
         .map((r) => (
               query: (r['query'] as String?) ?? '',
-              time: DateTime.fromMillisecondsSinceEpoch((r['searched_at'] as int?) ?? 0),
+              time: DateTime.fromMillisecondsSinceEpoch(
+                  (r['searched_at'] as int?) ?? 0),
               key: r['cache_key'] as String?,
             ))
         .toList(growable: false);
@@ -1063,12 +1088,14 @@ class AppDatabase {
 
   /// History with the normalized key and use count the suggestions rank on.
   Future<List<SearchHistoryEntry>> searchHistoryEntries() async {
-    final rows = await (await db).query('search_history', orderBy: 'searched_at DESC');
+    final rows =
+        await (await db).query('search_history', orderBy: 'searched_at DESC');
     return rows.map(SearchHistoryEntry.fromRow).toList(growable: false);
   }
 
   Future<void> deleteSearchHistory(String query) async {
-    await (await db).delete('search_history', where: 'query = ?', whereArgs: [query]);
+    await (await db)
+        .delete('search_history', where: 'query = ?', whereArgs: [query]);
   }
 
   Future<void> clearSearchHistory() async {

@@ -69,6 +69,18 @@ const bool kPlayerBlackScreenFix = true;
 /// handler instead of letting it throw. ON.
 const bool kPlayerPipGuard = true;
 
+/// Keep module subtitle objects `{url, language, label, format}` typed all the
+/// way to the download row and the player instead of flattening them to text.
+/// ON; off restores the old string path.
+const bool kSubtitleObjectsV2 = true;
+
+/// Group sources into Original/English dub rows and let bulk downloads pick an
+/// audio version (original, dub, or both). ON.
+const bool kDownloadAudioV2 = true;
+
+/// Load sidecar subtitles and sibling dub files for downloaded episodes. ON.
+const bool kPlayerSidecarV2 = true;
+
 /// One awaited orientation decision: landscape on open unless the user turned
 /// on Auto-rotate; portrait fallback layout when the phone stays upright. ON.
 const bool kPlayerOrientationV2 = true;

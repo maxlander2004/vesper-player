@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 
 import '../db/app_database.dart';
 import '../models.dart';
+import '../downloads/subtitle_helpers.dart';
 import '../plugin/plugin.dart';
 import 'module_runtime.dart';
 import 'webview_bridge.dart';
@@ -98,7 +99,12 @@ class ModuleWebViewRuntime implements ModuleRuntime {
 
     // Optional mirror/alternate domains from the module contract (read-only).
     final mirrors = <String>[];
-    for (final key in const <String>['mirrors', 'domains', 'mirror', 'domain']) {
+    for (final key in const <String>[
+      'mirrors',
+      'domains',
+      'mirror',
+      'domain'
+    ]) {
       final value = manifest[key];
       if (value is List) {
         mirrors.addAll(value.map((e) => e.toString()));
@@ -163,7 +169,8 @@ class ModuleWebViewRuntime implements ModuleRuntime {
         '',
       ]) {
         try {
-          _collect(await _invoke('discoveryFeed', <Object?>[feedId, 1]), collected);
+          _collect(
+              await _invoke('discoveryFeed', <Object?>[feedId, 1]), collected);
           if (collected.isNotEmpty) break;
         } on Object {
           // Try the next feed id.
@@ -173,7 +180,8 @@ class ModuleWebViewRuntime implements ModuleRuntime {
 
     if (collected.isEmpty && await _has('searchResults')) {
       try {
-        _collect(await _invoke('searchResults', <Object?>['', page - 1]), collected);
+        _collect(
+            await _invoke('searchResults', <Object?>['', page - 1]), collected);
       } on Object {
         // Module has no usable home feed; leave it empty.
       }
@@ -199,13 +207,23 @@ class ModuleWebViewRuntime implements ModuleRuntime {
     }
 
     if (result.isEmpty && await _has('discoveryFeed')) {
-      for (final feedId in const <String>['home', 'browse', 'popular', 'trending', 'latest', '']) {
+      for (final feedId in const <String>[
+        'home',
+        'browse',
+        'popular',
+        'trending',
+        'latest',
+        ''
+      ]) {
         try {
           final collected = <MediaItem>[];
-          _collect(await _invoke('discoveryFeed', <Object?>[feedId, 1]), collected);
+          _collect(
+              await _invoke('discoveryFeed', <Object?>[feedId, 1]), collected);
           if (collected.isNotEmpty) {
             result.add(HomeSection(
-              title: feedId.isEmpty ? 'Browse' : feedId[0].toUpperCase() + feedId.substring(1),
+              title: feedId.isEmpty
+                  ? 'Browse'
+                  : feedId[0].toUpperCase() + feedId.substring(1),
               items: collected.map(contentFromMedia).toList(growable: false),
             ));
             break;
@@ -256,7 +274,10 @@ class ModuleWebViewRuntime implements ModuleRuntime {
     if (raw is List) {
       final hasSections = raw.any((e) =>
           e is Map &&
-          (e['items'] != null || e['results'] != null || e['sections'] != null || e['data'] != null));
+          (e['items'] != null ||
+              e['results'] != null ||
+              e['sections'] != null ||
+              e['data'] != null));
       if (hasSections) {
         for (final entry in raw) {
           final section = _parseSection(entry);
@@ -288,7 +309,8 @@ class ModuleWebViewRuntime implements ModuleRuntime {
     }
 
     // A single items/results list.
-    final directItems = map['items'] ?? map['results'] ?? map['data'] ?? map['list'];
+    final directItems =
+        map['items'] ?? map['results'] ?? map['data'] ?? map['list'];
     if (directItems is List) {
       final items = <ContentItem>[];
       for (final it in directItems) {
@@ -296,7 +318,9 @@ class ModuleWebViewRuntime implements ModuleRuntime {
         if (m != null) items.add(contentFromMedia(m));
       }
       if (items.isNotEmpty) {
-        into.add(HomeSection(title: (map['title'] ?? map['name'] ?? 'Home').toString(), items: items));
+        into.add(HomeSection(
+            title: (map['title'] ?? map['name'] ?? 'Home').toString(),
+            items: items));
         return;
       }
     }
@@ -335,7 +359,9 @@ class ModuleWebViewRuntime implements ModuleRuntime {
         final section = _parseSection(value);
         if (section != null) {
           // Prefer the key as title when the map had none.
-          into.add(section.title == 'Section' ? HomeSection(title: _titleize(key), items: section.items) : section);
+          into.add(section.title == 'Section'
+              ? HomeSection(title: _titleize(key), items: section.items)
+              : section);
         }
       }
     }
@@ -344,8 +370,17 @@ class ModuleWebViewRuntime implements ModuleRuntime {
   HomeSection? _parseSection(Object? value) {
     if (value is! Map) return null;
     final map = Map<String, dynamic>.from(value);
-    final title = (map['title'] ?? map['name'] ?? map['label'] ?? map['heading'] ?? 'Section').toString();
-    final rawItems = map['items'] ?? map['results'] ?? map['data'] ?? map['list'] ?? map['entries'];
+    final title = (map['title'] ??
+            map['name'] ??
+            map['label'] ??
+            map['heading'] ??
+            'Section')
+        .toString();
+    final rawItems = map['items'] ??
+        map['results'] ??
+        map['data'] ??
+        map['list'] ??
+        map['entries'];
     final items = <ContentItem>[];
     if (rawItems is List) {
       for (final it in rawItems) {
@@ -367,7 +402,8 @@ class ModuleWebViewRuntime implements ModuleRuntime {
     final spaced = key
         .replaceAll('_', ' ')
         .replaceAll('-', ' ')
-        .replaceAllMapped(RegExp(r'([a-z])([A-Z])'), (m) => '${m.group(1)} ${m.group(2)}');
+        .replaceAllMapped(
+            RegExp(r'([a-z])([A-Z])'), (m) => '${m.group(1)} ${m.group(2)}');
     final words = spaced.split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
     return words.map((w) => w[0].toUpperCase() + w.substring(1)).join(' ');
   }
@@ -375,7 +411,8 @@ class ModuleWebViewRuntime implements ModuleRuntime {
   @override
   Future<List<MediaItem>> search(String query, {int page = 1}) async {
     if (!await _has('searchResults')) {
-      throw ModuleRuntimeException('${_module?.name ?? 'This module'} has no search.');
+      throw ModuleRuntimeException(
+          '${_module?.name ?? 'This module'} has no search.');
     }
     // Modules count pages from zero; the app counts from one.
     final raw = await _invoke('searchResults', [query, page - 1]);
@@ -388,11 +425,13 @@ class ModuleWebViewRuntime implements ModuleRuntime {
   Future<MediaDetail> detail(MediaItem item) async {
     final href = _hrefOf(item);
     if (!await _has('extractDetails')) {
-      throw ModuleRuntimeException('${_module?.name ?? 'This module'} has no details.');
+      throw ModuleRuntimeException(
+          '${_module?.name ?? 'This module'} has no details.');
     }
 
     final raw = await _invoke('extractDetails', [href]);
-    final map = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+    final map =
+        raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
     final title = map['title']?.toString().trim() ?? '';
     final image = map['image']?.toString() ?? item.poster;
 
@@ -418,12 +457,15 @@ class ModuleWebViewRuntime implements ModuleRuntime {
               index;
           episodes.add(
             Episode(
-              id: (episode['href'] ?? episode['url'] ?? episode['id'] ?? '').toString(),
-              title: (episode['title'] ?? episode['name'] ?? 'Episode $number').toString(),
+              id: (episode['href'] ?? episode['url'] ?? episode['id'] ?? '')
+                  .toString(),
+              title: (episode['title'] ?? episode['name'] ?? 'Episode $number')
+                  .toString(),
               number: number,
               season: (episode['season'] as num?)?.toInt() ?? 1,
               overview: episode['overview']?.toString(),
-              thumbnail: episode['image']?.toString() ?? episode['thumbnail']?.toString(),
+              thumbnail: episode['image']?.toString() ??
+                  episode['thumbnail']?.toString(),
             ),
           );
         }
@@ -443,12 +485,14 @@ class ModuleWebViewRuntime implements ModuleRuntime {
   @override
   Future<List<StreamSource>> sources(MediaItem item, {Episode? episode}) async {
     if (!await _has('extractStreamUrl')) {
-      throw ModuleRuntimeException('${_module?.name ?? 'This module'} cannot resolve streams.');
+      throw ModuleRuntimeException(
+          '${_module?.name ?? 'This module'} cannot resolve streams.');
     }
     final episodeHref = episode?.id ?? '';
     final href = episodeHref.isNotEmpty ? episodeHref : _hrefOf(item);
     final raw = await _invoke('extractStreamUrl', [href]);
-    final result = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+    final result =
+        raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
 
     final streams = <StreamSource>[];
     final servers = result['servers'];
@@ -465,10 +509,13 @@ class ModuleWebViewRuntime implements ModuleRuntime {
             streamType: (server['streamType'] ?? server['type'])?.toString(),
             quality: (server['name'] ??
                     server['quality'] ??
-                    (server['height'] == null ? 'auto' : '${server['height']}p'))
+                    (server['height'] == null
+                        ? 'auto'
+                        : '${server['height']}p'))
                 .toString(),
             headers: _headersOf(server['headers']),
-            subtitles: _stringsOf(server['subtitles']),
+            subtitles: subtitleRefsFromRaw(server['subtitles']),
+            audio: _audioKindOf(server),
           ),
         );
       }
@@ -484,6 +531,8 @@ class ModuleWebViewRuntime implements ModuleRuntime {
             streamType: (result['streamType'] ?? result['type'])?.toString(),
             quality: (result['quality'] ?? 'auto').toString(),
             headers: _headersOf(result['headers']),
+            subtitles: subtitleRefsFromRaw(result['subtitles']),
+            audio: _audioKindOf(result),
           ),
         );
       }
@@ -551,7 +600,8 @@ class ModuleWebViewRuntime implements ModuleRuntime {
     try {
       return jsonDecode(text);
     } catch (_) {
-      throw ModuleRuntimeException('$function() returned something that is not JSON.');
+      throw ModuleRuntimeException(
+          '$function() returned something that is not JSON.');
     }
   }
 
@@ -568,7 +618,13 @@ class ModuleWebViewRuntime implements ModuleRuntime {
     if (value is Map) {
       final map = Map<String, dynamic>.from(value);
       // Common item containers.
-      for (final key in const <String>['items', 'results', 'data', 'list', 'entries']) {
+      for (final key in const <String>[
+        'items',
+        'results',
+        'data',
+        'list',
+        'entries'
+      ]) {
         final v = map[key];
         if (v is List) {
           for (final entry in v) {
@@ -612,16 +668,19 @@ class ModuleWebViewRuntime implements ModuleRuntime {
             map['slug'] ??
             '')
         .toString();
-    final title = (map['title'] ?? map['name'] ?? map['label'] ?? map['heading'] ?? '')
-        .toString()
-        .trim();
+    final title =
+        (map['title'] ?? map['name'] ?? map['label'] ?? map['heading'] ?? '')
+            .toString()
+            .trim();
     if (id.isEmpty && title.isEmpty) return null;
     // Avoid treating a section/container as an item when it has no identity.
     if (id.isEmpty && title.isEmpty) return null;
     return MediaItem(
       id: id.isEmpty ? title : id,
       title: title.isEmpty ? id : title,
-      subtitle: (map['subtitle'] ?? map['year'] ?? map['type'] ?? map['category'])?.toString(),
+      subtitle:
+          (map['subtitle'] ?? map['year'] ?? map['type'] ?? map['category'])
+              ?.toString(),
       poster: (map['image'] ??
               map['poster'] ??
               map['thumbnail'] ??
@@ -662,9 +721,28 @@ class ModuleWebViewRuntime implements ModuleRuntime {
     };
   }
 
-  List<String> _stringsOf(Object? raw) {
-    if (raw is! List) return const [];
-    return [for (final entry in raw) entry.toString()];
+  /// `sub`, `dub` or empty when the module does not say. Modules that request
+  /// `audio=sub|dub` usually label the server or set an audio field.
+  String _audioKindOf(Map<String, dynamic> raw) {
+    final declared =
+        (raw['audio'] ?? raw['audioType'] ?? raw['audio_type'] ?? '')
+            .toString()
+            .toLowerCase()
+            .trim();
+    if (declared.contains('dub')) return 'dub';
+    if (declared.contains('sub') || declared.contains('original')) return 'sub';
+    if (raw['dub'] == true) return 'dub';
+    final text = [raw['name'], raw['title'], raw['label'], raw['server']]
+        .where((v) => v != null)
+        .join(' ')
+        .toLowerCase();
+    if (RegExp(r'\bdub(bed)?\b').hasMatch(text)) return 'dub';
+    if (RegExp(r'\bsub(bed)?\b').hasMatch(text) ||
+        text.contains('original') ||
+        text.contains('japanese')) {
+      return 'sub';
+    }
+    return '';
   }
 
   String _entryPoint(Map<String, dynamic> manifest) {

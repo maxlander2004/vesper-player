@@ -124,10 +124,8 @@ class _RetryWithRefreshedLink implements Exception {
 /// Keeps the most recent piece failures in the row log: at most 20 lines,
 /// with everything else (probe/prepare notes) left in order.
 String appendHlsFailureLog(String? base, String line) {
-  final lines = (base ?? '')
-      .split('\n')
-      .where((l) => l.trim().isNotEmpty)
-      .toList();
+  final lines =
+      (base ?? '').split('\n').where((l) => l.trim().isNotEmpty).toList();
   lines.add(line);
   final failures = lines.where((l) => l.startsWith('piece ')).toList();
   if (failures.length <= 20) return lines.join('\n');
@@ -165,7 +163,8 @@ int hlsResumeIndex(String? doneJson, int fallback, int total) {
 String qualityLabel({required String requested, required String actual}) {
   final r = requested.trim().toLowerCase();
   final a = actual.trim().toLowerCase();
-  if (r.isEmpty || r == 'auto' || r == 'best' || a.isEmpty) return actual.isEmpty ? requested : actual;
+  if (r.isEmpty || r == 'auto' || r == 'best' || a.isEmpty)
+    return actual.isEmpty ? requested : actual;
   final rNum = r.replaceAll(RegExp(r'[^0-9]'), '');
   final aNum = a.replaceAll(RegExp(r'[^0-9]'), '');
   if (rNum.isNotEmpty && rNum == aNum) return actual;
@@ -250,9 +249,8 @@ class DownloadService {
   /// so queued rows start at once, a lowered one lets running transfers finish
   /// and only starts new ones while under the new limit.
   set maxConcurrentDownloads(int value) {
-    final next = value
-        .clamp(minConcurrentDownloads, maxConcurrentLimit)
-        .toInt();
+    final next =
+        value.clamp(minConcurrentDownloads, maxConcurrentLimit).toInt();
     if (next == _maxConcurrent) return;
     _maxConcurrent = next;
     while (_slotWaiters.isNotEmpty && _activeIds.length < _maxConcurrent) {
@@ -263,6 +261,7 @@ class DownloadService {
   }
 
   final Set<int> _activeIds = <int>{};
+
   /// Number of times [_run] has started for each row id. Exposed for the
   /// download debug sheet so duplicate runs are visible.
   final Map<int, int> _runStartCounts = <int, int>{};
@@ -452,7 +451,9 @@ class DownloadService {
     for (final entry in entries) {
       final id = entry.id;
       if (id == null) continue;
-      if (entry.status != 'running' && entry.status != 'queued' && entry.status != 'preparing') continue;
+      if (entry.status != 'running' &&
+          entry.status != 'queued' &&
+          entry.status != 'preparing') continue;
       _paused.add(id);
       final token = _tokens[id];
       if (token != null) {
@@ -702,7 +703,8 @@ class DownloadService {
     await subscription.cancel();
   }
 
-  Future<void> _run(DownloadEntry initialEntry, {int index = 1, int total = 1}) async {
+  Future<void> _run(DownloadEntry initialEntry,
+      {int index = 1, int total = 1}) async {
     var entry = initialEntry;
     final id = entry.id;
     if (id == null) return;
@@ -761,14 +763,13 @@ class DownloadService {
         root = baseRoot;
         if (!await root.exists()) await root.create(recursive: true);
       }
-      var jobHash = sha256
-          .convert(utf8.encode(entry.key))
-          .toString()
-          .substring(0, 16);
+      var jobHash =
+          sha256.convert(utf8.encode(entry.key)).toString().substring(0, 16);
       // Group downloads by title under the chosen folder so a series lands in
       // one folder (e.g. "Naruto") instead of a hash-named directory.
       final folderName = safeFolderName(entry.title);
-      var jobDir = Directory(p.join(root.path, folderName.isEmpty ? jobHash : folderName));
+      var jobDir = Directory(
+          p.join(root.path, folderName.isEmpty ? jobHash : folderName));
       if (!await jobDir.exists()) await jobDir.create(recursive: true);
       var target = File(p.join(jobDir.path, '$jobHash.part'));
 
@@ -787,7 +788,8 @@ class DownloadService {
         var hops = 0;
         // An HTML answer is not fatal here: the downloader follows the player
         // page to the real file. Only a refusing or dead server is swapped now.
-        while (!probe.ok && probe.status != 'html' && !probe.hasSize && hops < 3) {
+        while (
+            !probe.ok && probe.status != 'html' && !probe.hasSize && hops < 3) {
           final switched = await _switchToAlternate(
             current,
             reason: probe.reason.isEmpty ? 'No answer' : probe.reason,
@@ -828,7 +830,8 @@ class DownloadService {
       DateTime _lastProgress = DateTime.fromMillisecondsSinceEpoch(0);
       int _lastProgressBytes = entry.bytesDone;
       bool _responseTotalRecorded = false;
-      Future<void> progress(int done, int bytesTotal, {bool isEstimate = false}) async {
+      Future<void> progress(int done, int bytesTotal,
+          {bool isEstimate = false}) async {
         final now = DateTime.now();
         if (now.difference(_lastProgress).inMilliseconds < 500 &&
             (bytesTotal <= 0 || done < bytesTotal)) {
@@ -861,7 +864,8 @@ class DownloadService {
         if (newTotal > 0 && newTotal < done) newTotal = done;
         // Displayed total updates only when it changes by more than 5% (flicker guard).
         if (newTotal > 0 && current.bytesTotal > 0) {
-          final diff = (newTotal - current.bytesTotal).abs() / current.bytesTotal;
+          final diff =
+              (newTotal - current.bytesTotal).abs() / current.bytesTotal;
           if (diff < 0.05) {
             newTotal = current.bytesTotal;
             newEstimate = current.totalIsEstimate;
@@ -936,13 +940,17 @@ class DownloadService {
               );
               await _db.updateDownload(current);
             }
-          } else if (entry.kind == 'dash' || entry.url.toLowerCase().contains('.mpd')) {
-            throw DownloadException("This source can't be downloaded. Try another source.");
+          } else if (entry.kind == 'dash' ||
+              entry.url.toLowerCase().contains('.mpd')) {
+            throw DownloadException(
+                "This source can't be downloaded. Try another source.");
           } else {
-            final fileTotal = await _downloadFile(entry, target, token, progress);
+            final fileTotal =
+                await _downloadFile(entry, target, token, progress);
             if (fileTotal > 0) {
               current = current.copyWith(
-                debugLog: '${current.debugLog ?? ''}\nFinal total: $fileTotal (response)',
+                debugLog:
+                    '${current.debugLog ?? ''}\nFinal total: $fileTotal (response)',
               );
               await _db.updateDownload(current);
             }
@@ -1004,9 +1012,8 @@ class DownloadService {
             quality: entry.quality,
             status: 'running',
             speedBps: 0,
-            bytesTotal: entry.bytesTotal > 0
-                ? entry.bytesTotal
-                : current.bytesTotal,
+            bytesTotal:
+                entry.bytesTotal > 0 ? entry.bytesTotal : current.bytesTotal,
             totalIsEstimate: entry.totalIsEstimate,
             error: failure?.short ?? '',
             debugLog: '${current.debugLog ?? ''}\n'
@@ -1078,7 +1085,11 @@ class DownloadService {
                   .convert(utf8.encode(entry.key))
                   .toString()
                   .substring(0, 16);
-              jobDir = Directory(p.join(root.path, safeFolderName(entry.title).isEmpty ? jobHash : safeFolderName(entry.title)));
+              jobDir = Directory(p.join(
+                  root.path,
+                  safeFolderName(entry.title).isEmpty
+                      ? jobHash
+                      : safeFolderName(entry.title)));
               if (!await jobDir.exists()) await jobDir.create(recursive: true);
               target = File(p.join(jobDir.path, '$jobHash.part'));
               linkRefreshes++;
@@ -1099,7 +1110,8 @@ class DownloadService {
             );
             await _db.updateDownload(current);
             _changes.add(null);
-            final wifiOnly = entry.wifiOnly || (_wifiOnlyById[id ?? -1] ?? false);
+            final wifiOnly =
+                entry.wifiOnly || (_wifiOnlyById[id ?? -1] ?? false);
             await _waitForNetwork(wifiOnly, token);
             attempt = 0;
             continue;
@@ -1186,7 +1198,8 @@ class DownloadService {
       }
       // Rename downloaded subtitle sidecars to the final video stem.
       try {
-        final jobHash = sha256.convert(utf8.encode(entry.key)).toString().substring(0, 16);
+        final jobHash =
+            sha256.convert(utf8.encode(entry.key)).toString().substring(0, 16);
         final finalStem = p.basenameWithoutExtension(finalFile.path);
         final dir = finalFile.parent;
         final tempSubs = dir
@@ -1213,9 +1226,8 @@ class DownloadService {
             if (lang == 'und') {
               baseName = (i == 0) ? finalStem : '$finalStem.${i + 1}';
             } else {
-              baseName = (i == 0)
-                  ? '$finalStem.$lang'
-                  : '$finalStem.$lang.${i + 1}';
+              baseName =
+                  (i == 0) ? '$finalStem.$lang' : '$finalStem.$lang.${i + 1}';
             }
             final outFile = File(p.join(dir.path, '$baseName.$finalExt'));
             try {
@@ -1262,85 +1274,152 @@ class DownloadService {
     }
   }
 
-  Future<void> _downloadSubtitles(
+  /// Downloads the sidecars for [entry] into [jobDir] under temporary names
+  /// (`<jobHash>.<lang>.<ext>`) that the finishing step renames next to the
+  /// video. Never throws: a failed subtitle is recorded on the row as
+  /// "Subtitle failed: <reason>" and the video keeps downloading.
+  Future<int> _downloadSubtitles(
     DownloadEntry entry,
     Directory jobDir,
-    CancelToken token,
-  ) async {
+    CancelToken token, {
+    String? videoStem,
+  }) async {
     try {
       final setting = await _db.setting('downloadSubtitles');
-      if (setting == 'false') return;
+      if (setting == 'false') return 0;
     } catch (_) {}
-        final tracks = parseSubtitlesJson(entry.subtitlesJson);
-    if (tracks.isEmpty) return;
-    final jobHash = sha256
-        .convert(utf8.encode(entry.key))
-        .toString()
-        .substring(0, 16);
-
-    Future<bool> writeTrack(Map<String, dynamic> t) async {
-      final url = (t['url'] ?? '').toString();
-      if (url.trim().isEmpty) return false;
-      final lang = (t['language'] ?? 'und').toString();
-      final format = (t['format'] ?? 'srt').toString().toLowerCase();
-      final isVtt = format == 'vtt';
-      final ext = isVtt ? 'srt' : (format == 'ass' ? 'ass' : (format == 'ssa' ? 'ssa' : 'srt'));
-      final tempFile = File(p.join(jobDir.path, '$jobHash.$lang.$ext'));
-      if (await tempFile.exists()) return true;
-      final bytes = await _fetchBytes(url, entry.headers, token);
-      if (bytes.length > 2 * 1024 * 1024) return false;
-      if (isVtt || utf8.decode(bytes.take(64).toList(), allowMalformed: true).trimLeft().startsWith('WEBVTT')) {
-        var content = utf8.decode(bytes, allowMalformed: true);
-        if (content.startsWith('\uFEFF')) content = content.substring(1);
-        content = webVttToSrt(content);
-        await tempFile.writeAsString(content, encoding: utf8);
-      } else {
-        var bytes2 = bytes;
-        if (bytes2.length >= 3 &&
-            bytes2[0] == 0xEF &&
-            bytes2[1] == 0xBB &&
-            bytes2[2] == 0xBF) {
-          bytes2 = bytes2.sublist(3);
-        }
-        await tempFile.writeAsBytes(bytes2);
-      }
-      return true;
-    }
-
+    final tracks = parseSubtitlesJson(entry.subtitlesJson);
+    if (tracks.isEmpty) return 0;
+    final jobHash =
+        sha256.convert(utf8.encode(entry.key)).toString().substring(0, 16);
+    final failures = <String>[];
     var count = 0;
+    final perLang = <String, int>{};
     for (final t in tracks) {
       if (count >= 12) break;
+      final rawLang = (t['language'] ?? 'und').toString().trim();
+      final lang = rawLang.isEmpty ? 'und' : rawLang.toLowerCase();
+      final format = (t['format'] ?? 'srt').toString().toLowerCase();
+      final ext = format == 'ass'
+          ? 'ass'
+          : format == 'ssa'
+              ? 'ssa'
+              : 'srt';
+      final nth = (perLang[lang] ?? 0) + 1;
+      perLang[lang] = nth;
+      final suffix = nth == 1 ? '' : '.$nth';
+      final name = videoStem != null
+          ? '$videoStem.$lang$suffix.$ext'
+          : '$jobHash.$lang$suffix.$ext';
+      final outFile = File(p.join(jobDir.path, name));
+      if (await outFile.exists()) {
+        count++;
+        continue;
+      }
       try {
-        if (await writeTrack(t)) count++;
-      } catch (e) {
-        try {
-          await _db.updateDownload(entry.copyWith(
-            debugLog: '${entry.debugLog ?? ''}\nSubtitle ${(t['language'] ?? 'und')} failed: $e',
-          ));
-        } catch (_) {}
+        await _writeSubtitleFile(t, outFile, entry.headers, token);
+        count++;
+      } on Object catch (error) {
+        failures.add(shortSubtitleFailure(error));
       }
     }
-    // Retry failed tracks once.
-    for (final t in tracks) {
-      if (count >= 12) break;
-      final lang = (t['language'] ?? 'und').toString();
-      final format = (t['format'] ?? 'srt').toString().toLowerCase();
-      final isVtt = format == 'vtt';
-      final ext = isVtt ? 'srt' : (format == 'ass' ? 'ass' : (format == 'ssa' ? 'ssa' : 'srt'));
-      final tempFile = File(p.join(jobDir.path, '$jobHash.$lang.$ext'));
-      if (await tempFile.exists()) continue;
-      try {
-        if (await writeTrack(t)) count++;
-      } catch (e) {
-        try {
-          await _db.updateDownload(entry.copyWith(
-            debugLog: '${entry.debugLog ?? ''}\nSubtitle $lang failed (retry): $e',
-          ));
-        } catch (_) {}
+    final message =
+        failures.isEmpty ? '' : 'Subtitle failed: ${failures.first}';
+    await _recordSubtitleResult(entry, message, failures);
+    return count;
+  }
+
+  /// Fetches one subtitle track and writes it as SRT (VTT is converted) or
+  /// keeps ASS/SSA bytes untouched.
+  Future<void> _writeSubtitleFile(
+    Map<String, dynamic> t,
+    File outFile,
+    Map<String, String> headers,
+    CancelToken token,
+  ) async {
+    final url = (t['url'] ?? '').toString().trim();
+    if (url.isEmpty) throw DownloadException('no subtitle URL');
+    final format = (t['format'] ?? 'srt').toString().toLowerCase();
+    final bytes = await _fetchBytes(url, headers, token);
+    if (bytes.length > 2 * 1024 * 1024) {
+      throw DownloadException('subtitle is larger than 2 MB');
+    }
+    final head =
+        utf8.decode(bytes.take(64).toList(), allowMalformed: true).trimLeft();
+    if (format == 'vtt' || head.startsWith('WEBVTT')) {
+      var content = utf8.decode(bytes, allowMalformed: true);
+      if (content.startsWith('\uFEFF')) content = content.substring(1);
+      await outFile.writeAsString(webVttToSrt(content), encoding: utf8);
+    } else {
+      var body = bytes;
+      if (body.length >= 3 &&
+          body[0] == 0xEF &&
+          body[1] == 0xBB &&
+          body[2] == 0xBF) {
+        body = body.sublist(3);
       }
+      await outFile.writeAsBytes(body);
     }
   }
 
+  /// Records subtitle success/failure without overwriting the progress fields
+  /// of a row that has moved on since this download started.
+  Future<void> _recordSubtitleResult(
+    DownloadEntry entry,
+    String message,
+    List<String> failures,
+  ) async {
+    DownloadEntry latest = entry;
+    try {
+      for (final row in await _db.downloads()) {
+        if (row.id == entry.id) {
+          latest = row;
+          break;
+        }
+      }
+    } catch (_) {}
+    final debug = <String>[
+      if ((latest.debugLog ?? '').trim().isNotEmpty) latest.debugLog!.trim(),
+      if (failures.isNotEmpty) 'Subtitle failed: ${failures.join('; ')}',
+    ].join('\n');
+    try {
+      await _db.updateDownload(latest.copyWith(
+        subtitleError: message,
+        debugLog: debug,
+      ));
+      _changes.add(null);
+    } catch (_) {}
+  }
+
+  /// Retries only the sidecar subtitles for a finished download, writing them
+  /// next to the video. The video file is never touched.
+  Future<int> retrySubtitles(DownloadEntry entry) async {
+    final path = entry.localPath;
+    if (path == null || path.isEmpty) {
+      await _recordSubtitleResult(
+        entry,
+        'Subtitle failed: no video file',
+        const <String>['no video file'],
+      );
+      return 0;
+    }
+    final file = File(path);
+    final dir = file.parent;
+    if (!await dir.exists()) {
+      await _recordSubtitleResult(
+        entry,
+        'Subtitle failed: folder missing',
+        const <String>['folder missing'],
+      );
+      return 0;
+    }
+    return _downloadSubtitles(
+      entry,
+      dir,
+      CancelToken(),
+      videoStem: p.basenameWithoutExtension(file.path),
+    );
+  }
 
   /// Progressive file with Range resume: a partial file continues where it
   /// stopped when the server answers 206, and restarts when it does not.
@@ -1356,11 +1435,13 @@ class DownloadService {
     final baseHeaders = _mergedHeaders(entry.headers, entry.url);
     // If-Range only for a strong ETag (no W/ prefix). For a weak validator or
     // Last-Modified, fall back to trusting Content-Range on the response.
-    final strongMeta = storedMeta != null && !storedMeta.trim().startsWith('W/');
+    final strongMeta =
+        storedMeta != null && !storedMeta.trim().startsWith('W/');
     final requestHeaders = <String, String>{
       ...baseHeaders,
       if (existing > 0) 'Range': 'bytes=$existing-',
-      if (existing > 0 && storedMeta != null && strongMeta) 'If-Range': storedMeta!,
+      if (existing > 0 && storedMeta != null && strongMeta)
+        'If-Range': storedMeta!,
     };
     // Trust the file length on disk for the resume point.
     if (existing > 0) {
@@ -1371,11 +1452,13 @@ class DownloadService {
     Response<ResponseBody> response;
     var rangeRetries = 0;
     while (true) {
-      final strongMeta2 = storedMeta != null && !storedMeta.trim().startsWith('W/');
+      final strongMeta2 =
+          storedMeta != null && !storedMeta.trim().startsWith('W/');
       final rh = <String, String>{
         ...baseHeaders,
         if (existing > 0) 'Range': 'bytes=$existing-',
-        if (existing > 0 && storedMeta != null && strongMeta2) 'If-Range': storedMeta!,
+        if (existing > 0 && storedMeta != null && strongMeta2)
+          'If-Range': storedMeta!,
       };
       response = await _dio.get<ResponseBody>(
         entry.url,
@@ -1444,13 +1527,15 @@ class DownloadService {
     if (id != null && newMeta != null) {
       // Do not discard progress just because the validator changed (different
       // CDN nodes return different ETags). Persist the new validator.
-      await _db.updateDownload(entry.copyWith(resumeToken: newMeta, status: 'running'));
+      await _db.updateDownload(
+          entry.copyWith(resumeToken: newMeta, status: 'running'));
     }
 
     // Handle 200-instead-of-206 while a partial exists: never overwrite.
     if (existing > 0 && response.statusCode != 206) {
       // Server did not honor Range. Keep the partial and ask.
-      final reason = 'Restart: server returned ${response.statusCode} to a Range request';
+      final reason =
+          'Restart: server returned ${response.statusCode} to a Range request';
       if (id != null) {
         await _db.updateDownload(entry.copyWith(
           status: 'paused',
@@ -1468,8 +1553,11 @@ class DownloadService {
     if (contentRange != null && contentRange.contains('/')) {
       rangeTotal = int.tryParse(contentRange.split('/').last.trim());
     }
-    if (existing > 0 && rangeTotal != null && rangeTotal > 0 &&
-        entry.bytesTotal > 0 && rangeTotal != entry.bytesTotal) {
+    if (existing > 0 &&
+        rangeTotal != null &&
+        rangeTotal > 0 &&
+        entry.bytesTotal > 0 &&
+        rangeTotal != entry.bytesTotal) {
       final reason =
           'Restart: total changed ${entry.bytesTotal}->${rangeTotal}';
       if (id != null) {
@@ -1528,7 +1616,8 @@ class DownloadService {
     try {
       // A stalled connection (no bytes for 20s) becomes an error so the retry
       // and alternate-server paths can run. There is no overall time limit.
-      await for (final chunk in body.stream.timeout(const Duration(seconds: 20))) {
+      await for (final chunk
+          in body.stream.timeout(const Duration(seconds: 20))) {
         // A cancelled token (pause/cancel) must not be mistaken for a finished
         // transfer: stop reading now so the caller can mark the row paused
         // instead of 'done' with a short file.
@@ -1616,7 +1705,8 @@ class DownloadService {
         lower.contains('widevine') ||
         lower.contains('playready') ||
         RegExp(r'ext-x-session-key', caseSensitive: false).hasMatch(text) &&
-            !RegExp(r'keyformat="identity"', caseSensitive: false).hasMatch(text)) {
+            !RegExp(r'keyformat="identity"', caseSensitive: false)
+                .hasMatch(text)) {
       throw DownloadException(
         'This stream is protected and can\'t be downloaded. Try another source.',
       );
@@ -1647,16 +1737,15 @@ class DownloadService {
     final isFmp4 = parsed.initUri != null;
 
     // Size estimate from bandwidth x duration.
-    final totalDuration = parsed.segments.fold<double>(0, (a, s) => a + s.duration);
+    final totalDuration =
+        parsed.segments.fold<double>(0, (a, s) => a + s.duration);
     int estimatedTotal = 0;
     if (bandwidth != null && bandwidth > 0 && totalDuration > 0) {
       estimatedTotal = (bandwidth / 8 * totalDuration).round();
     }
 
-    final jobHash = sha256
-        .convert(utf8.encode(entry.key))
-        .toString()
-        .substring(0, 16);
+    final jobHash =
+        sha256.convert(utf8.encode(entry.key)).toString().substring(0, 16);
     final partFile = File(p.join(jobDir.path, '$jobHash.part'));
 
     // Resume state. Prefer the stored piece indexes: an expired link that was
@@ -1727,7 +1816,8 @@ class DownloadService {
     // Ordered write: download segments concurrently, write in order.
     final total = parsed.segments.length;
     final segmentBuffers = <int, Uint8List>{};
-    final completers = List<Completer<void>>.generate(total, (_) => Completer<void>());
+    final completers =
+        List<Completer<void>>.generate(total, (_) => Completer<void>());
     // Pre-complete already-done segments (resume): skip them.
     for (var i = 0; i < startSegment; i++) {
       completers[i].complete();
@@ -1740,68 +1830,69 @@ class DownloadService {
       if (i < startSegment) return;
       final seg = parsed.segments[i];
       try {
-      // Init segment for fMP4 is handled separately before first segment.
-      var bytes = await _fetchBytes(seg.url, entry.headers, token, piece: i);
-      // Byte range handling is already in URL? No: apply Range header if needed.
-      if (seg.byteRangeLength != null) {
-        // Re-fetch with Range if the URL itself is the full resource. We rely on
-        // _fetchBytes with a Range header by calling dio directly here.
-        final h = _mergedHeaders(entry.headers, seg.url);
-        final offset = seg.byteRangeOffset ?? 0;
-        final end = offset + (seg.byteRangeLength ?? bytes.length) - 1;
-        h['Range'] = 'bytes=$offset-$end';
-        final resp = await _dio.get<List<int>>(
-          seg.url,
-          cancelToken: token,
-          options: Options(
-            responseType: ResponseType.bytes,
-            headers: h,
-            validateStatus: (s) => s != null,
-          ),
-        );
-        final rangeStatus = resp.statusCode ?? 0;
-        if (rangeStatus >= 400) {
-          throw _SegmentFailure(
-            piece: i,
-            url: seg.url,
-            status: rangeStatus,
-            contentType: resp.headers.value('content-type') ?? '',
-            bytes: resp.data?.length ?? 0,
-            message: 'HTTP $rangeStatus',
+        // Init segment for fMP4 is handled separately before first segment.
+        var bytes = await _fetchBytes(seg.url, entry.headers, token, piece: i);
+        // Byte range handling is already in URL? No: apply Range header if needed.
+        if (seg.byteRangeLength != null) {
+          // Re-fetch with Range if the URL itself is the full resource. We rely on
+          // _fetchBytes with a Range header by calling dio directly here.
+          final h = _mergedHeaders(entry.headers, seg.url);
+          final offset = seg.byteRangeOffset ?? 0;
+          final end = offset + (seg.byteRangeLength ?? bytes.length) - 1;
+          h['Range'] = 'bytes=$offset-$end';
+          final resp = await _dio.get<List<int>>(
+            seg.url,
+            cancelToken: token,
+            options: Options(
+              responseType: ResponseType.bytes,
+              headers: h,
+              validateStatus: (s) => s != null,
+            ),
           );
+          final rangeStatus = resp.statusCode ?? 0;
+          if (rangeStatus >= 400) {
+            throw _SegmentFailure(
+              piece: i,
+              url: seg.url,
+              status: rangeStatus,
+              contentType: resp.headers.value('content-type') ?? '',
+              bytes: resp.data?.length ?? 0,
+              message: 'HTTP $rangeStatus',
+            );
+          }
+          if (resp.data != null) bytes = Uint8List.fromList(resp.data!);
         }
-        if (resp.data != null) bytes = Uint8List.fromList(resp.data!);
-      }
-      // AES-128 decryption.
-      if (seg.keyMethod == 'AES-128' && seg.keyUrl != null) {
-        final keyBytes = await fetchKey(seg.keyUrl!, seg.keyIvHex);
-        if (keyBytes != null && keyBytes.length == 16) {
-          Uint8List ivBytes;
-          if (seg.keyIvHex != null && seg.keyIvHex!.isNotEmpty) {
-            final hex = seg.keyIvHex!.replaceFirst('0x', '');
-            ivBytes = _hexToBytes(hex);
-            if (ivBytes.length != 16) {
+        // AES-128 decryption.
+        if (seg.keyMethod == 'AES-128' && seg.keyUrl != null) {
+          final keyBytes = await fetchKey(seg.keyUrl!, seg.keyIvHex);
+          if (keyBytes != null && keyBytes.length == 16) {
+            Uint8List ivBytes;
+            if (seg.keyIvHex != null && seg.keyIvHex!.isNotEmpty) {
+              final hex = seg.keyIvHex!.replaceFirst('0x', '');
+              ivBytes = _hexToBytes(hex);
+              if (ivBytes.length != 16) {
+                ivBytes = _ivFromSequence(seg.mediaSequence);
+              }
+            } else {
               ivBytes = _ivFromSequence(seg.mediaSequence);
             }
-          } else {
-            ivBytes = _ivFromSequence(seg.mediaSequence);
+            final encrypter = enc.Encrypter(
+              enc.AES(enc.Key(keyBytes),
+                  mode: enc.AESMode.cbc, padding: 'PKCS7'),
+            );
+            final decrypted = encrypter.decryptBytes(
+              enc.Encrypted(bytes),
+              iv: enc.IV(ivBytes),
+            );
+            bytes = Uint8List.fromList(decrypted);
           }
-          final encrypter = enc.Encrypter(
-            enc.AES(enc.Key(keyBytes), mode: enc.AESMode.cbc, padding: 'PKCS7'),
-          );
-          final decrypted = encrypter.decryptBytes(
-            enc.Encrypted(bytes),
-            iv: enc.IV(ivBytes),
-          );
-          bytes = Uint8List.fromList(decrypted);
         }
-      }
-      // Validate content type of first downloaded segment.
-      if (i == startSegment || (startSegment == 0 && i == 0)) {
-        // already validated in _fetchBytes for non-range; for range we checked status.
-      }
-      segmentBuffers[i] = bytes;
-      completers[i].complete();
+        // Validate content type of first downloaded segment.
+        if (i == startSegment || (startSegment == 0 && i == 0)) {
+          // already validated in _fetchBytes for non-range; for range we checked status.
+        }
+        segmentBuffers[i] = bytes;
+        completers[i].complete();
       } on _SegmentFailure catch (failure) {
         failures[i] = failure.forPiece(i);
         rethrow;
@@ -1820,10 +1911,12 @@ class DownloadService {
 
     // Write init segment first for fMP4 (only if starting from 0).
     if (isFmp4 && parsed.initUri != null && startSegment == 0) {
-      final initBytes = await _fetchBytes(parsed.initUri!, entry.headers, token);
+      final initBytes =
+          await _fetchBytes(parsed.initUri!, entry.headers, token);
       await raf.writeFrom(initBytes);
       doneBytes += initBytes.length;
-      row = row.copyWith(status: 'running', bytesDone: doneBytes, resumeOffset: doneBytes);
+      row = row.copyWith(
+          status: 'running', bytesDone: doneBytes, resumeOffset: doneBytes);
       await _db.updateDownload(row);
     }
 
@@ -1844,6 +1937,7 @@ class DownloadService {
         }
       }
     }
+
     for (var w = 0; w < 3; w++) {
       workers.add(worker());
     }
@@ -1866,12 +1960,14 @@ class DownloadService {
         // Validate: HTML error page check.
         // (already in fetch; but check magic)
         if (bytes.length < 16) {
-          throw DownloadException('Segment $i is too small; possible error page.');
+          throw DownloadException(
+              'Segment $i is too small; possible error page.');
         }
         await raf.writeFrom(bytes);
         doneBytes += bytes.length;
         realSizes.add(bytes.length);
-        final segDur = (i < parsed.segments.length) ? parsed.segments[i].duration : 0.0;
+        final segDur =
+            (i < parsed.segments.length) ? parsed.segments[i].duration : 0.0;
         if (segDur > 0) segmentDurations.add(segDur);
         final durationDone = segmentDurations.fold<double>(0, (a, b) => a + b);
         // Refine estimate: duration-weighted extrapolation, only after >=3 segments
@@ -1926,7 +2022,8 @@ class DownloadService {
         row = row.copyWith(
           status: 'running',
           error: failure.short,
-          debugLog: appendHlsFailureLog(row.debugLog, failure.logLine(row.headers)),
+          debugLog:
+              appendHlsFailureLog(row.debugLog, failure.logLine(row.headers)),
           bytesDone: doneBytes,
           resumeSegment: pieceIndex,
           resumeOffset: doneBytes,
@@ -1988,16 +2085,26 @@ class DownloadService {
     }
 
     // Cleanup temp files.
-    for (final name in ['init.mp4', 'index.m3u8', 'merged.ts', 'merged.mp4.part']) {
+    for (final name in [
+      'init.mp4',
+      'index.m3u8',
+      'merged.ts',
+      'merged.mp4.part'
+    ]) {
       final f = File(p.join(jobDir.path, name));
       if (await f.exists() && f.path != resultPath) await f.delete();
     }
     await for (final e in jobDir.list()) {
       if (e is File) {
         final n = p.basename(e.path);
-        if (n.startsWith('segment_') || n.endsWith('.par') || n.endsWith('.key') || n.endsWith('.part')) {
+        if (n.startsWith('segment_') ||
+            n.endsWith('.par') ||
+            n.endsWith('.key') ||
+            n.endsWith('.part')) {
           if (e.path != resultPath && e.path != partFile.path) {
-            try { await e.delete(); } catch (_) {}
+            try {
+              await e.delete();
+            } catch (_) {}
           }
         }
       }
@@ -2005,14 +2112,18 @@ class DownloadService {
 
     final len = await File(resultPath).length();
     if (len < 1024) {
-      throw DownloadException('The downloaded file is too small ($len B); the stream may have expired.');
+      throw DownloadException(
+          'The downloaded file is too small ($len B); the stream may have expired.');
     }
-    if (entryId != null) _lastHlsEstimateById[entryId] = estimatedTotal > 0 ? estimatedTotal : doneBytes;
+    if (entryId != null)
+      _lastHlsEstimateById[entryId] =
+          estimatedTotal > 0 ? estimatedTotal : doneBytes;
     return resultPath;
   }
 
   // Helpers for HLS parsing.
-  _ParsedHls _parseHlsPlaylist(String text, String baseUrl, Map<String, String> headers) {
+  _ParsedHls _parseHlsPlaylist(
+      String text, String baseUrl, Map<String, String> headers) {
     final lines = text.split('\n');
     int mediaSequence = 0;
     for (final raw in lines) {
@@ -2155,7 +2266,8 @@ class DownloadService {
         status: status,
         contentType: error.response?.headers.value('content-type') ?? '',
         bytes: data?.length ?? 0,
-        message: status > 0 ? 'HTTP $status' : (error.message ?? 'Network error'),
+        message:
+            status > 0 ? 'HTTP $status' : (error.message ?? 'Network error'),
       );
     }
     final status = resp.statusCode ?? 0;
@@ -2209,7 +2321,8 @@ class DownloadService {
     return false;
   }
 
-  Map<String, String> _mergedHeaders(Map<String, String> pluginHeaders, String url) {
+  Map<String, String> _mergedHeaders(
+      Map<String, String> pluginHeaders, String url) {
     final result = Map<String, String>.from(pluginHeaders);
     final uri = Uri.tryParse(url);
     // Never default Referer to the URL being requested (it may be a segment's
@@ -2296,8 +2409,10 @@ class DownloadService {
       ),
     );
     final status = response.statusCode ?? 0;
-    if (status == 401) throw DownloadException('Server refused the download (401).');
-    if (status == 403) throw DownloadException('Server refused the download (403).');
+    if (status == 401)
+      throw DownloadException('Server refused the download (401).');
+    if (status == 403)
+      throw DownloadException('Server refused the download (403).');
     if (status == 404) throw DownloadException('Link expired (404).');
     if (status == 410) throw DownloadException('Link expired (410).');
     final finalUrl = response.realUri?.toString() ?? url;
@@ -2524,7 +2639,8 @@ class DownloadService {
         }
         if (segNames.isEmpty) {
           // Mark tiny/broken playlists.
-          await _db.updateDownload(entry.copyWith(status: 'failed', error: 'broken - re-download'));
+          await _db.updateDownload(
+              entry.copyWith(status: 'failed', error: 'broken - re-download'));
           continue;
         }
         final jobDir = dir;
@@ -2546,7 +2662,9 @@ class DownloadService {
             '-y -i "$outPath" -c copy -movflags +faststart "$mp4Path"',
           );
           final rc = await session.getReturnCode();
-          if (rc != null && rc.isValueSuccess() && await File(mp4Path).exists()) {
+          if (rc != null &&
+              rc.isValueSuccess() &&
+              await File(mp4Path).exists()) {
             await out.delete();
             resultPath = mp4Path;
           }
@@ -2562,12 +2680,17 @@ class DownloadService {
         await for (final e in jobDir.list()) {
           if (e is File && e.path != resultPath && e.path != path) {
             final n = p.basename(e.path);
-            if (n.startsWith('segment_') || (n.endsWith('.ts') && e.path != resultPath)) {
-              try { await e.delete(); } catch (_) {}
+            if (n.startsWith('segment_') ||
+                (n.endsWith('.ts') && e.path != resultPath)) {
+              try {
+                await e.delete();
+              } catch (_) {}
             }
           }
         }
-        try { await indexFile.delete(); } catch (_) {}
+        try {
+          await indexFile.delete();
+        } catch (_) {}
         merged++;
       } catch (_) {
         // Leave original untouched.

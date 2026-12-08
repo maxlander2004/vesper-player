@@ -39,8 +39,7 @@ class DownloadsScreen extends StatelessWidget {
 Future<void> showDownloadsOverflowMenu(BuildContext context) async {
   final state = context.read<AppState>();
   final box = context.findRenderObject() as RenderBox?;
-  final overlay =
-      Overlay.of(context).context.findRenderObject() as RenderBox?;
+  final overlay = Overlay.of(context).context.findRenderObject() as RenderBox?;
   if (box == null || overlay == null) return;
   final position = RelativeRect.fromRect(
     Rect.fromPoints(
@@ -51,9 +50,8 @@ Future<void> showDownloadsOverflowMenu(BuildContext context) async {
   );
   final items = state.downloadList;
   final running = items.where((e) => e.status == 'running').length;
-  final waiting = items
-      .where((e) => e.status == 'paused' || e.status == 'failed')
-      .length;
+  final waiting =
+      items.where((e) => e.status == 'paused' || e.status == 'failed').length;
 
   final choice = await showMenu<String>(
     context: context,
@@ -303,8 +301,7 @@ class _DownloadsV2State extends State<_DownloadsV2> {
   /// primary and secondary plugins apart.
   void _showPluginList(BuildContext context) {
     final secondary = _state.downloadPluginScope == 'secondary';
-    final plugins =
-        secondary ? _state.secondaryPlugins : _state.primaryPlugins;
+    final plugins = secondary ? _state.secondaryPlugins : _state.primaryPlugins;
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -422,7 +419,9 @@ class _DownloadsV2State extends State<_DownloadsV2> {
             }
             break;
           case 'resume':
-            if (entry.status == 'paused' || entry.status == 'queued' || entry.status == 'failed') {
+            if (entry.status == 'paused' ||
+                entry.status == 'queued' ||
+                entry.status == 'failed') {
               await _state.resumeDownload(entry);
               done++;
             } else {
@@ -430,7 +429,9 @@ class _DownloadsV2State extends State<_DownloadsV2> {
             }
             break;
           case 'cancel':
-            if (entry.status == 'running' || entry.status == 'queued' || entry.status == 'paused') {
+            if (entry.status == 'running' ||
+                entry.status == 'queued' ||
+                entry.status == 'paused') {
               await _state.cancelDownload(entry);
               done++;
             } else {
@@ -448,7 +449,8 @@ class _DownloadsV2State extends State<_DownloadsV2> {
         _selectMode = false;
         _selected.clear();
       });
-      final msg = skipped > 0 ? '$action $done (skipped $skipped)' : '$action $done';
+      final msg =
+          skipped > 0 ? '$action $done (skipped $skipped)' : '$action $done';
       showSnack(context, msg);
     }
   }
@@ -546,7 +548,7 @@ class _DownloadsV2State extends State<_DownloadsV2> {
     final path = entry.localPath;
     if (path == null || path.isEmpty) return;
     // Scan the download folder for subtitle sidecars sharing the video stem.
-    final sidecars = <String>[];
+    final sidecars = <SubtitleRef>[];
     try {
       final file = File(path);
       final dir = file.parent;
@@ -569,7 +571,12 @@ class _DownloadsV2State extends State<_DownloadsV2> {
               lower.endsWith('.ssa'))) {
             continue;
           }
-          sidecars.add(e.path);
+          final lang = guessSubtitleLanguage(name);
+          sidecars.add(SubtitleRef(
+            url: e.path,
+            language: lang,
+            label: subtitleLanguageName(lang),
+          ));
         }
       }
     } catch (_) {}
@@ -653,106 +660,116 @@ class _DownloadsV2State extends State<_DownloadsV2> {
       },
       child: Column(
         children: [
-          if (_selectMode) _SelectHeader(
-          count: _selected.length,
-          hidden: _selected.where((k) => !filtered.any((e) => e.key == k)).length,
-          onSelectAll: () {
-            setState(() {
-              final visibleKeys = filtered.map((e) => e.key).toSet();
-              if (visibleKeys.every((k) => _selected.contains(k))) {
-                _selected.removeAll(visibleKeys);
-              } else {
-                _selected.addAll(visibleKeys);
-              }
-              if (_selected.isEmpty) _selectMode = false;
-            });
-          },
-          onExit: () => setState(() {
-            _selectMode = false;
-            _selected.clear();
-          }),
-          allSelected: filtered.isNotEmpty && filtered.every((e) => _selected.contains(e.key)),
-        ),
-        _PluginScopeBar(
-          scope: _state.downloadPluginScope,
-          primaryCount: _state.primaryPlugins.length,
-          secondaryCount: _state.secondaryPlugins.length,
-          onChanged: (value) async {
-            await _state.setDownloadPluginScope(value);
-            if (mounted) setState(() {});
-          },
-          onShowPlugins: () => _showPluginList(context),
-        ),
-        _StorageStrip(
-          used: _usedBytes,
-          free: _freeBytes,
-          count: items.length,
-          done: _doneBytes,
-          active: _activeBytes,
-          queued: queuedBytes,
-          queuedIsEstimate: queuedIsEstimate,
-          loaded: _diskLoaded,
-        ),
-        _FilterRow(
-          filters: filters,
-          counts: counts,
-          selected: _filter,
-          onSelect: (key) => setState(() => _filter = key),
-        ),
-        Expanded(
-          child: items.isEmpty
-              ? _EmptyDownloads(onBrowse: widget.onBrowse)
-              : ListView.builder(
-                  padding: const EdgeInsets.only(bottom: 96),
-                  itemCount: groups.length,
-                  itemBuilder: (context, index) {
-                    final group = groups[index];
-                    if (!group.isShow) {
-                      return _buildRow(context, group.entries.single);
-                    }
-                    final open = _groupOpen[group.id] ?? group.hasRunning;
-                    return _ShowSection(
-                      group: group,
-                      open: open,
-                      onToggle: () =>
-                          setState(() => _groupOpen[group.id] = !open),
-                      onLongPress: _state.downloadsMultiSelect
-                          ? () {
-                              HapticFeedback.lightImpact();
-                              setState(() {
-                                _selectMode = true;
-                                for (final e in group.entries) {
-                                  _selected.add(e.key);
-                                }
-                              });
-                            }
-                          : null,
-                      rowBuilder: (entry) => _buildRow(context, entry),
-                    );
-                  },
-                                ),
-        ),
-        if (_selectMode && _selected.isNotEmpty)
-          _SelectActionBar(
-            count: _selected.length,
-            hasRunning: _state.downloadList
-                .where((e) => _selected.contains(e.key))
-                .any((e) =>
-                    e.status == 'running' ||
-                    e.status == 'preparing' ||
-                    e.status == 'queued'),
-            hasPaused: _state.downloadList
-                .where((e) => _selected.contains(e.key))
-                .any((e) => e.status == 'paused' || e.status == 'queued' || e.status == 'failed'),
-            hasCancellable: _state.downloadList
-                .where((e) => _selected.contains(e.key))
-                .any((e) => e.status == 'running' || e.status == 'queued' || e.status == 'paused'),
-            onPause: () => _batchAction('pause'),
-            onResume: () => _batchAction('resume'),
-            onCancel: () => _batchAction('cancel'),
-            onDelete: () => _batchAction('delete'),
+          if (_selectMode)
+            _SelectHeader(
+              count: _selected.length,
+              hidden: _selected
+                  .where((k) => !filtered.any((e) => e.key == k))
+                  .length,
+              onSelectAll: () {
+                setState(() {
+                  final visibleKeys = filtered.map((e) => e.key).toSet();
+                  if (visibleKeys.every((k) => _selected.contains(k))) {
+                    _selected.removeAll(visibleKeys);
+                  } else {
+                    _selected.addAll(visibleKeys);
+                  }
+                  if (_selected.isEmpty) _selectMode = false;
+                });
+              },
+              onExit: () => setState(() {
+                _selectMode = false;
+                _selected.clear();
+              }),
+              allSelected: filtered.isNotEmpty &&
+                  filtered.every((e) => _selected.contains(e.key)),
+            ),
+          _PluginScopeBar(
+            scope: _state.downloadPluginScope,
+            primaryCount: _state.primaryPlugins.length,
+            secondaryCount: _state.secondaryPlugins.length,
+            onChanged: (value) async {
+              await _state.setDownloadPluginScope(value);
+              if (mounted) setState(() {});
+            },
+            onShowPlugins: () => _showPluginList(context),
           ),
-      ],
+          _StorageStrip(
+            used: _usedBytes,
+            free: _freeBytes,
+            count: items.length,
+            done: _doneBytes,
+            active: _activeBytes,
+            queued: queuedBytes,
+            queuedIsEstimate: queuedIsEstimate,
+            loaded: _diskLoaded,
+          ),
+          _FilterRow(
+            filters: filters,
+            counts: counts,
+            selected: _filter,
+            onSelect: (key) => setState(() => _filter = key),
+          ),
+          Expanded(
+            child: items.isEmpty
+                ? _EmptyDownloads(onBrowse: widget.onBrowse)
+                : ListView.builder(
+                    padding: const EdgeInsets.only(bottom: 96),
+                    itemCount: groups.length,
+                    itemBuilder: (context, index) {
+                      final group = groups[index];
+                      if (!group.isShow) {
+                        return _buildRow(context, group.entries.single);
+                      }
+                      final open = _groupOpen[group.id] ?? group.hasRunning;
+                      return _ShowSection(
+                        group: group,
+                        open: open,
+                        onToggle: () =>
+                            setState(() => _groupOpen[group.id] = !open),
+                        onLongPress: _state.downloadsMultiSelect
+                            ? () {
+                                HapticFeedback.lightImpact();
+                                setState(() {
+                                  _selectMode = true;
+                                  for (final e in group.entries) {
+                                    _selected.add(e.key);
+                                  }
+                                });
+                              }
+                            : null,
+                        rowBuilder: (entry) => _buildRow(context, entry),
+                      );
+                    },
+                  ),
+          ),
+          if (_selectMode && _selected.isNotEmpty)
+            _SelectActionBar(
+              count: _selected.length,
+              hasRunning: _state.downloadList
+                  .where((e) => _selected.contains(e.key))
+                  .any((e) =>
+                      e.status == 'running' ||
+                      e.status == 'preparing' ||
+                      e.status == 'queued'),
+              hasPaused: _state.downloadList
+                  .where((e) => _selected.contains(e.key))
+                  .any((e) =>
+                      e.status == 'paused' ||
+                      e.status == 'queued' ||
+                      e.status == 'failed'),
+              hasCancellable: _state.downloadList
+                  .where((e) => _selected.contains(e.key))
+                  .any((e) =>
+                      e.status == 'running' ||
+                      e.status == 'queued' ||
+                      e.status == 'paused'),
+              onPause: () => _batchAction('pause'),
+              onResume: () => _batchAction('resume'),
+              onCancel: () => _batchAction('cancel'),
+              onDelete: () => _batchAction('delete'),
+            ),
+        ],
       ),
     );
   }
@@ -898,7 +915,8 @@ class _DownloadsV2State extends State<_DownloadsV2> {
             children: [
               Text(
                 entry.title,
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                style:
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 14),
               _DetailRow('Plugin', moduleName ?? entry.moduleId),
@@ -922,6 +940,8 @@ class _DownloadsV2State extends State<_DownloadsV2> {
               _DetailRow('Started', startedText),
               if ((entry.error ?? '').trim().isNotEmpty)
                 _DetailRow('Error', entry.error!),
+              if ((entry.subtitleError ?? '').trim().isNotEmpty)
+                _DetailRow('Subtitles', entry.subtitleError!),
               const SizedBox(height: 16),
               Row(
                 children: [
@@ -1264,8 +1284,7 @@ class _ShowSection extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
           child: _ThinBar(value: group.progress),
         ),
-        if (open)
-          ...group.entries.map(rowBuilder),
+        if (open) ...group.entries.map(rowBuilder),
         if (open)
           Divider(
             height: 1,
@@ -1326,7 +1345,10 @@ class _DownloadRow extends StatelessWidget {
 
     return Material(
       color: selected && selectMode
-          ? Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.18)
+          ? Theme.of(context)
+              .colorScheme
+              .primaryContainer
+              .withValues(alpha: 0.18)
           : Colors.transparent,
       child: InkWell(
         onTap: onTap,
@@ -1901,7 +1923,8 @@ class _LegacyDownloadsViewState extends State<_LegacyDownloadsView>
   @override
   void initState() {
     super.initState();
-    _rootPath = context.read<AppState>().downloads.downloadRoot().then((d) => d.path);
+    _rootPath =
+        context.read<AppState>().downloads.downloadRoot().then((d) => d.path);
   }
 
   @override
@@ -1949,7 +1972,8 @@ class _LegacyDownloadsViewState extends State<_LegacyDownloadsView>
   }
 
   Future<void> _deleteSelected(AppState state) async {
-    final selected = state.downloadList.where((e) => _selected.contains(e.key)).toList();
+    final selected =
+        state.downloadList.where((e) => _selected.contains(e.key)).toList();
     for (final entry in selected) {
       await state.deleteDownload(entry);
     }
@@ -1969,9 +1993,8 @@ class _LegacyDownloadsViewState extends State<_LegacyDownloadsView>
             e.status == 'preparing' ||
             e.status == 'queued')
         .length;
-    final resumableCount = items
-        .where((e) => e.status == 'paused' || e.status == 'failed')
-        .length;
+    final resumableCount =
+        items.where((e) => e.status == 'paused' || e.status == 'failed').length;
 
     return Column(
       children: [
@@ -2322,6 +2345,21 @@ class _DownloadCard extends StatelessWidget {
                   icon: const Icon(Icons.info_outline, size: 20),
                   onPressed: () => _showDetails(context, entry),
                 ),
+                if ((entry.subtitleError ?? '').trim().isNotEmpty)
+                  IconButton(
+                    tooltip: 'Retry subtitles',
+                    icon: const Icon(Icons.subtitles_outlined, size: 20),
+                    onPressed: () async {
+                      final count = await state.retrySubtitles(entry);
+                      if (!context.mounted) return;
+                      showSnack(
+                        context,
+                        count > 0
+                            ? 'Subtitles saved.'
+                            : 'Subtitles are still unavailable.',
+                      );
+                    },
+                  ),
                 if (entry.status == 'running' ||
                     entry.status == 'preparing' ||
                     entry.status == 'queued')
@@ -2362,7 +2400,8 @@ class _DownloadCard extends StatelessWidget {
             children: [
               Text(
                 entry.title,
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                style:
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 8),
               Builder(builder: (context) {
@@ -2379,8 +2418,10 @@ class _DownloadCard extends StatelessWidget {
                         final name = p.basename(e.path);
                         if (!name.startsWith(stem)) continue;
                         final lower = name.toLowerCase();
-                        if (!(lower.endsWith('.srt') || lower.endsWith('.vtt') ||
-                            lower.endsWith('.ass') || lower.endsWith('.ssa'))) {
+                        if (!(lower.endsWith('.srt') ||
+                            lower.endsWith('.vtt') ||
+                            lower.endsWith('.ass') ||
+                            lower.endsWith('.ssa'))) {
                           continue;
                         }
                         final lang = guessSubtitleLanguage(name);
@@ -2456,9 +2497,24 @@ class _Subtitle extends StatelessWidget {
   Widget build(BuildContext context) {
     switch (entry.status) {
       case 'done':
-        return Text(
-          'Ready offline · ${entry.quality} · ${formatBytes(entry.bytesDone)}',
-          style: const TextStyle(color: Color(0xFF39D2A4), fontSize: 12),
+        final subtitleError = (entry.subtitleError ?? '').trim();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Ready offline · ${entry.quality} · ${formatBytes(entry.bytesDone)}',
+              style: const TextStyle(color: Color(0xFF39D2A4), fontSize: 12),
+            ),
+            if (subtitleError.isNotEmpty)
+              Text(
+                subtitleError,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style:
+                    const TextStyle(color: Colors.orangeAccent, fontSize: 11),
+              ),
+          ],
         );
       case 'failed':
         return Text(
@@ -2474,8 +2530,8 @@ class _Subtitle extends StatelessWidget {
         final done = entry.bytesDone;
         final percent = total > 0
             ? (entry.status == 'done'
-                ? (done / total * 100).clamp(0.0, 100.0)
-                : (done / total * 100).clamp(0.0, 99.0))
+                    ? (done / total * 100).clamp(0.0, 100.0)
+                    : (done / total * 100).clamp(0.0, 99.0))
                 .toStringAsFixed(1)
             : '0.0';
         final speed = entry.speedBps;
@@ -2541,9 +2597,8 @@ class _SelectHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = hidden > 0
-        ? '$count selected ($hidden hidden)'
-        : '$count selected';
+    final label =
+        hidden > 0 ? '$count selected ($hidden hidden)' : '$count selected';
     return Material(
       color: Theme.of(context).colorScheme.surface,
       child: SafeArea(
@@ -2692,7 +2747,8 @@ class _SelectionBar extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(
             children: [
-              Text('$count selected', style: const TextStyle(fontWeight: FontWeight.w600)),
+              Text('$count selected',
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
               const Spacer(),
               TextButton(onPressed: onCancel, child: const Text('Cancel')),
               FilledButton.icon(

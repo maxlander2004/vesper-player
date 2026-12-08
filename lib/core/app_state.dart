@@ -50,6 +50,7 @@ class AppState extends ChangeNotifier {
   static const String _kWifiOnly = 'wifiOnly';
   static const String _kAllowIncompatible = 'allowIncompatible';
   static const String _kDefaultQuality = 'defaultQuality';
+  static const String _kDownloadAudio = 'download.audio';
   static const String _kDownloadDir = 'downloadDir';
   static const String _kDownloadConcurrency = 'downloadConcurrency';
   static const String _kDownloadDirChosen = 'downloadDirChosen';
@@ -140,9 +141,7 @@ class AppState extends ChangeNotifier {
 
   /// Every live module runtime, so the UI can attach all of their WebViews.
   List<ModuleRuntime> get liveRuntimes => List<ModuleRuntime>.unmodifiable(
-        _runtimeOrder
-            .map((id) => _runtimes[id])
-            .whereType<ModuleRuntime>(),
+        _runtimeOrder.map((id) => _runtimes[id]).whereType<ModuleRuntime>(),
       );
   StreamSubscription<void>? _downloadSubscription;
 
@@ -176,7 +175,8 @@ class AppState extends ChangeNotifier {
     if (legacy.isNotEmpty &&
         legacy != primary &&
         !result.any((s) => s.normalizedUrl == legacy)) {
-      result.add(RepositorySource(url: legacy, enabled: true, name: 'Secondary'));
+      result
+          .add(RepositorySource(url: legacy, enabled: true, name: 'Secondary'));
     }
     return List<RepositorySource>.unmodifiable(result);
   }
@@ -209,10 +209,15 @@ class AppState extends ChangeNotifier {
   }
 
   CatalogueSnapshot? get lastSuccessfulCatalogue => _lastSuccessfulSnapshot;
-  String get updateUrl => settings[_kUpdateUrl] ?? UpdateChecker.defaultCheckUrl;
+  String get updateUrl =>
+      settings[_kUpdateUrl] ?? UpdateChecker.defaultCheckUrl;
   bool get wifiOnly => settings[_kWifiOnly] == '1';
   bool get allowIncompatible => settings[_kAllowIncompatible] == '1';
   String get defaultQuality => settings[_kDefaultQuality] ?? '720';
+
+  /// What bulk/series downloads fetch: `original` (original audio + subtitles),
+  /// `dub` (English dub), or `both` (one row each).
+  String get downloadAudio => settings[_kDownloadAudio] ?? 'original';
 
   /// How many episodes/files download at the same time, chosen in
   /// Settings → Downloads. Clamped to 1–8 so a stale backup cannot break the
@@ -280,7 +285,8 @@ class AppState extends ChangeNotifier {
       settings[_kDownloadPluginScope] ?? 'primary';
 
   Future<void> setDownloadPluginScope(String scope) async {
-    await setSetting(_kDownloadPluginScope, scope == 'secondary' ? 'secondary' : 'primary');
+    await setSetting(
+        _kDownloadPluginScope, scope == 'secondary' ? 'secondary' : 'primary');
   }
 
   /// Installed plugin ids in the user's priority order (Settings → Plugins).
@@ -484,15 +490,13 @@ class AppState extends ChangeNotifier {
     }
   }
 
-
   Future<InstalledModule> installModule(CatalogueModule module) async {
     final installId = module.installationModuleId;
     if (_installingModules.contains(installId)) {
       throw StateError('Installation already in progress for ${module.title}.');
     }
-    final previous = installed
-        .where((m) => m.moduleId == installId)
-        .firstOrNull;
+    final previous =
+        installed.where((m) => m.moduleId == installId).firstOrNull;
     if (previous != null &&
         previous.pinnedVersion != null &&
         previous.pinnedVersion != module.version) {
@@ -621,7 +625,8 @@ class AppState extends ChangeNotifier {
 
   /// Probes a single installed module through the shared source diagnostics
   /// runner and caches the result. Returns the probe result.
-  Future<PluginSourceDiagnostics> checkModuleHealth(InstalledModule module) async {
+  Future<PluginSourceDiagnostics> checkModuleHealth(
+      InstalledModule module) async {
     final runner = SourceDiagnosticsRunner(this);
     final result = await runner.probeModule(module);
     recordModuleHealth(result);
@@ -881,12 +886,14 @@ class AppState extends ChangeNotifier {
   }) async {
     final key = '$moduleId:$itemId';
     final existing = downloadList.where((e) => e.key == key).toList();
-    final blocking = existing.where((e) =>
-        e.status == 'queued' ||
-        e.status == 'preparing' ||
-        e.status == 'running' ||
-        e.status == 'paused' ||
-        e.status == 'done').toList();
+    final blocking = existing
+        .where((e) =>
+            e.status == 'queued' ||
+            e.status == 'preparing' ||
+            e.status == 'running' ||
+            e.status == 'paused' ||
+            e.status == 'done')
+        .toList();
     if (blocking.isNotEmpty) {
       throw StateError('Already in your downloads');
     }
@@ -907,6 +914,13 @@ class AppState extends ChangeNotifier {
       ),
     );
     await _reloadDownloads();
+  }
+
+  /// Retries only the sidecar subtitles of a finished download.
+  Future<int> retrySubtitles(DownloadEntry entry) async {
+    final count = await downloads.retrySubtitles(entry);
+    await _reloadDownloads();
+    return count;
   }
 
   Future<void> deleteDownload(DownloadEntry entry) async {
@@ -950,8 +964,8 @@ class AppState extends ChangeNotifier {
       final root = await downloads.downloadRoot();
       final folder = DownloadService.safeFolderName(entry.title);
       final dirPath = folder.isEmpty ? root.path : p.join(root.path, folder);
-      final partFile =
-          File(p.join(dirPath, '${DownloadService.stableJobHash(entry.key)}.part'));
+      final partFile = File(
+          p.join(dirPath, '${DownloadService.stableJobHash(entry.key)}.part'));
       if (await partFile.exists()) await partFile.delete();
     } catch (_) {}
     await db.updateDownload(entry.copyWith(
@@ -977,7 +991,8 @@ class AppState extends ChangeNotifier {
     final id = entry.id;
     if (id == null) return;
     downloads.cancel(id);
-    await db.updateDownload(entry.copyWith(status: 'canceled', error: 'canceled'));
+    await db
+        .updateDownload(entry.copyWith(status: 'canceled', error: 'canceled'));
     await _reloadDownloads();
   }
 
@@ -1005,7 +1020,8 @@ class AppState extends ChangeNotifier {
       }
     }
     if (module == null) return null;
-    if (entry.payload.trim().isEmpty || entry.payload.trim() == '{}') return null;
+    if (entry.payload.trim().isEmpty || entry.payload.trim() == '{}')
+      return null;
     try {
       final decoded = jsonDecode(entry.payload);
       if (decoded is! Map) return null;
@@ -1066,7 +1082,8 @@ class AppState extends ChangeNotifier {
     return db.addSearchHistory(query, cacheKey: cacheKey);
   }
 
-  Future<void> deleteSearchHistory(String query) => db.deleteSearchHistory(query);
+  Future<void> deleteSearchHistory(String query) =>
+      db.deleteSearchHistory(query);
 
   Future<void> clearSearchHistory() => db.clearSearchHistory();
 
@@ -1082,7 +1099,8 @@ class AppState extends ChangeNotifier {
     return raw.split(',').where((e) => e.isNotEmpty).toSet();
   }
 
-  Future<void> saveSearchSelection(Set<String> plugins, Set<String> types) async {
+  Future<void> saveSearchSelection(
+      Set<String> plugins, Set<String> types) async {
     await setSetting('search.selectedPlugins', plugins.join(','));
     await setSetting('search.selectedTypes', types.join(','));
   }
@@ -1131,6 +1149,7 @@ class AppState extends ChangeNotifier {
     }
     return preferredSubtitleLang;
   }
+
   /// Landscape-on-open is the default; only an explicit '1' follows the
   /// phone. Users who already stored a value keep it.
   bool get playerAutoRotate => settings[_kPlayerAutoRotate] == '1';
@@ -1139,6 +1158,7 @@ class AppState extends ChangeNotifier {
       int.tryParse(settings[_kPlayerSkipIntro] ?? '') ?? 0;
   double get playerHoldSpeed =>
       double.tryParse(settings[_kPlayerHoldSpeed] ?? '') ?? 2.0;
+
   /// 'auto' (auto-safe), 'hardware' (mediacodec-copy) or 'software' (no).
   /// Switching to software after a black picture is remembered here.
   String get playerHwdec => settings[_kPlayerHwdec] ?? 'auto';
@@ -1161,9 +1181,8 @@ class AppState extends ChangeNotifier {
   bool get updateIndicator =>
       kUpdateIndicator && settings['update.indicator'] != '0';
 
-    /// Safe resume: never discard a partial download unless the user asks.
-  bool get safeResume =>
-      kSafeResume && settings['downloads.safeResume'] != '0';
+  /// Safe resume: never discard a partial download unless the user asks.
+  bool get safeResume => kSafeResume && settings['downloads.safeResume'] != '0';
 
   /// Redesigned title details page.
   bool get detailsV2 => kDetailsV2 && settings['details.v2'] != '0';
@@ -1309,7 +1328,8 @@ class AppState extends ChangeNotifier {
     final backups = dir
         .listSync()
         .whereType<File>()
-        .where((f) => p.basename(f.path).startsWith('vesper_backup_') &&
+        .where((f) =>
+            p.basename(f.path).startsWith('vesper_backup_') &&
             f.path.endsWith('.json') &&
             !f.path.endsWith('latest.json'))
         .toList()
@@ -1370,7 +1390,8 @@ class AppState extends ChangeNotifier {
         );
       }
     }
-    final progressRows = version == 2 ? decoded['progress'] : decoded['continueWatching'];
+    final progressRows =
+        version == 2 ? decoded['progress'] : decoded['continueWatching'];
     if (progressRows is List) {
       for (final row in progressRows.whereType<Map>()) {
         await db.saveProgress(
@@ -1675,9 +1696,8 @@ class AppState extends ChangeNotifier {
     final normalized = normalizeRepositoryUrl(url);
     final existing = decodeRepositorySources(settings[_kRepositorySources]);
     final updated = existing
-        .map((s) => s.normalizedUrl == normalized
-            ? s.copyWith(enabled: enabled)
-            : s)
+        .map((s) =>
+            s.normalizedUrl == normalized ? s.copyWith(enabled: enabled) : s)
         .toList(growable: false);
     await setSetting(_kRepositorySources, encodeRepositorySources(updated));
     await refreshCatalogue();

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../models.dart';
+
 /// Helpers for parsing/normalizing subtitle references and converting WebVTT
 /// to SRT. Kept pure so they can be unit-tested without a device.
 
@@ -77,7 +79,8 @@ String guessSubtitleLanguage(String urlOrName) {
   final lower = name.toLowerCase();
   // Try patterns like .en.srt, _en.vtt, -en, (en)
   final patterns = <RegExp>[
-    RegExp(r'[._\-](en|eng|english|ja|jpn|japanese|es|spa|spanish|fr|fre|fra|french|de|ger|deu|german|it|ita|italian|pt|por|portuguese|ru|rus|russian|zh|chi|zho|chinese|ko|kor|korean|ar|ara|arabic|hi|hin|hindi)\b'),
+    RegExp(
+        r'[._\-](en|eng|english|ja|jpn|japanese|es|spa|spanish|fr|fre|fra|french|de|ger|deu|german|it|ita|italian|pt|por|portuguese|ru|rus|russian|zh|chi|zho|chinese|ko|kor|korean|ar|ara|arabic|hi|hin|hindi)\b'),
     RegExp(r'\((en|eng|english|ja|jpn|japanese|es|spa|spanish)\)'),
   ];
   for (final p in patterns) {
@@ -113,39 +116,38 @@ String _formatFromUrl(String urlOrName) {
   return 'srt';
 }
 
-/// Normalizes a list of subtitle entries (strings or maps) into a JSON string.
+/// Turns whatever a module (or the database) supplied into typed subtitle
+/// refs. A string is a plain URL; a map keeps its language/label/format.
+List<SubtitleRef> subtitleRefsFromRaw(Object? raw) {
+  if (raw is! List) return const <SubtitleRef>[];
+  return raw
+      .map(SubtitleRef.fromAny)
+      .where((s) => !s.isEmpty)
+      .toList(growable: false);
+}
+
+/// Normalizes subtitle refs into the JSON string stored on a download row.
+/// Accepts [SubtitleRef], maps from a module, and legacy plain URL strings.
 String? normalizeSubtitlesJson(List<dynamic> raw) {
   if (raw.isEmpty) return null;
   final out = <Map<String, String>>[];
   for (final e in raw) {
-    String url;
-    String? lang;
-    String? label;
-    String? format;
-    if (e is String) {
-      url = e;
-    } else if (e is Map) {
-      final m = Map<String, dynamic>.from(e);
-      url = (m['url'] ?? m['file'] ?? m['src'] ?? '').toString();
-      lang = m['language']?.toString() ?? m['lang']?.toString();
-      label = m['label']?.toString() ?? m['name']?.toString();
-      format = m['format']?.toString();
-    } else {
-      continue;
-    }
+    final ref = SubtitleRef.fromAny(e);
+    final url = ref.url;
     if (url.trim().isEmpty) continue;
-    final language = (lang != null && lang.trim().isNotEmpty)
+    final lang = ref.language;
+    final label = ref.label;
+    final format = ref.format;
+    final language = lang.trim().isNotEmpty
         ? (_langAliases[lang.trim().toLowerCase()] ?? lang.trim().toLowerCase())
         : guessSubtitleLanguage(url);
-    final fmt = (format != null && format.trim().isNotEmpty)
+    final fmt = format.trim().isNotEmpty
         ? format.trim().toLowerCase()
         : _formatFromUrl(url);
     out.add(<String, String>{
       'url': url,
       'language': language,
-      'label': (label != null && label.trim().isNotEmpty)
-          ? label.trim()
-          : _languageName(language),
+      'label': label.trim().isNotEmpty ? label.trim() : _languageName(language),
       'format': fmt,
     });
   }
@@ -159,13 +161,41 @@ List<Map<String, dynamic>> parseSubtitlesJson(String? json) {
   try {
     final decoded = jsonDecode(json);
     if (decoded is List) {
+      // Older builds could store a bare URL string; keep those working.
       return decoded
-          .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e))
+          .map((e) => e is Map
+              ? Map<String, dynamic>.from(e)
+              : (e is String && e.trim().isNotEmpty
+                  ? <String, dynamic>{'url': e.trim()}
+                  : null))
+          .whereType<Map<String, dynamic>>()
           .toList();
     }
   } catch (_) {}
   return const [];
+}
+
+/// Stored subtitle JSON as typed refs, tolerating rows written by older builds
+/// (plain URLs stored as `{url: ...}` maps).
+List<SubtitleRef> parseSubtitleRefs(String? json) {
+  return parseSubtitlesJson(json)
+      .map(SubtitleRef.fromAny)
+      .where((s) => !s.isEmpty)
+      .toList(growable: false);
+}
+
+/// A short reason for a failed subtitle fetch: `404`, `403`, or the message
+/// with any "Exception: " prefix removed. Used by the row text
+/// "Subtitle failed: <reason>".
+String shortSubtitleFailure(Object error) {
+  var text =
+      error.toString().replaceFirst(RegExp(r'^[A-Za-z]*Exception: '), '');
+  text = text.replaceFirst(RegExp(r'^DioException \[[^\]]*\]: '), '');
+  final status = RegExp(r'\b(\d{3})\b').firstMatch(text);
+  if (status != null) return status.group(1)!;
+  text = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (text.length > 90) text = '${text.substring(0, 87)}...';
+  return text.isEmpty ? 'unknown error' : text;
 }
 
 /// Converts a WebVTT string to SRT. Keeps cue timings. Handles X-TIMESTAMP-MAP
@@ -179,7 +209,7 @@ String webVttToSrt(String vtt) {
   // Remove WEBVTT header line and any header metadata up to first blank line.
   final lines = text.split('\n');
   final out = <String>[];
-  // Find cues: lines with --> 
+  // Find cues: lines with -->
   final cues = <_Cue>[];
   int i = 0;
   // skip header

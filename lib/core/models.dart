@@ -159,10 +159,9 @@ class CatalogueEntry {
   String get fileName => file.split('/').last;
 
   factory CatalogueEntry.fromJson(Map<String, dynamic> json) {
-    final presentation =
-        json['presentation'] is Map
-            ? Map<String, dynamic>.from(json['presentation'] as Map)
-            : <String, dynamic>{};
+    final presentation = json['presentation'] is Map
+        ? Map<String, dynamic>.from(json['presentation'] as Map)
+        : <String, dynamic>{};
     final langs = presentation['languages'];
     final changes = json['changelog'];
     return CatalogueEntry(
@@ -286,7 +285,9 @@ class CatalogueModule {
       return checksumFromSums!.toLowerCase();
     }
     final fallback = release.sha256;
-    return (fallback == null || fallback.isEmpty) ? null : fallback.toLowerCase();
+    return (fallback == null || fallback.isEmpty)
+        ? null
+        : fallback.toLowerCase();
   }
 
   /// Installed module id. Secondary sources get a stable source-specific
@@ -331,13 +332,12 @@ class MediaItem {
       throw ArgumentError('MediaItem.fromJson: missing id/href/url/link');
     }
     return MediaItem(
-        id: id,
-        title: (json['title'] ?? json['name'] ?? '').toString(),
-        subtitle:
-            json['subtitle']?.toString() ?? json['year']?.toString(),
-        poster: json['poster']?.toString() ?? json['image']?.toString(),
-        payload: json,
-      );
+      id: id,
+      title: (json['title'] ?? json['name'] ?? '').toString(),
+      subtitle: json['subtitle']?.toString() ?? json['year']?.toString(),
+      poster: json['poster']?.toString() ?? json['image']?.toString(),
+      payload: json,
+    );
   }
 
   Map<String, dynamic> toJson() => {
@@ -391,15 +391,15 @@ class Episode {
       throw ArgumentError('Episode.fromJson: missing id/href/url/link');
     }
     return Episode(
-        id: id,
-        title: (json['title'] ?? json['name'] ?? '').toString(),
-        number: (json['number'] as num?)?.toInt() ??
-            int.tryParse(json['number']?.toString() ?? '') ??
-            0,
-        season: (json['season'] as num?)?.toInt() ?? 1,
-        overview: json['overview']?.toString(),
-        thumbnail: json['thumbnail']?.toString() ?? json['image']?.toString(),
-      );
+      id: id,
+      title: (json['title'] ?? json['name'] ?? '').toString(),
+      number: (json['number'] as num?)?.toInt() ??
+          int.tryParse(json['number']?.toString() ?? '') ??
+          0,
+      season: (json['season'] as num?)?.toInt() ?? 1,
+      overview: json['overview']?.toString(),
+      thumbnail: json['thumbnail']?.toString() ?? json['image']?.toString(),
+    );
   }
 }
 
@@ -422,6 +422,50 @@ class MediaDetail {
   String get poster => item.poster ?? '';
 }
 
+/// One subtitle track a module offered.
+///
+/// Modules send either a plain URL string or an object such as
+/// `{url, language, label, format}`. Both become a [SubtitleRef] so the URL is
+/// never flattened into text like `"{url: ...}"` before it reaches the
+/// downloader or the player.
+class SubtitleRef {
+  const SubtitleRef({
+    required this.url,
+    this.language = '',
+    this.label = '',
+    this.format = '',
+  });
+
+  final String url;
+  final String language;
+  final String label;
+  final String format;
+
+  bool get isEmpty => url.trim().isEmpty;
+
+  /// Accepts a string URL, a map from a module, or an existing ref.
+  factory SubtitleRef.fromAny(Object? raw) {
+    if (raw is SubtitleRef) return raw;
+    if (raw is Map) {
+      final m = Map<String, dynamic>.from(raw);
+      return SubtitleRef(
+        url: (m['url'] ?? m['file'] ?? m['src'] ?? '').toString().trim(),
+        language: (m['language'] ?? m['lang'] ?? '').toString().trim(),
+        label: (m['label'] ?? m['name'] ?? '').toString().trim(),
+        format: (m['format'] ?? '').toString().trim(),
+      );
+    }
+    return SubtitleRef(url: raw?.toString().trim() ?? '');
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'url': url,
+        if (language.isNotEmpty) 'language': language,
+        if (label.isNotEmpty) 'label': label,
+        if (format.isNotEmpty) 'format': format,
+      };
+}
+
 /// One playable URL plus what is needed to play it.
 class StreamSource {
   const StreamSource({
@@ -435,6 +479,7 @@ class StreamSource {
     this.serverName,
     this.language,
     this.requiresHeaders = false,
+    this.audio = '',
   });
 
   /// `hls` or `mp4`.
@@ -442,17 +487,25 @@ class StreamSource {
   final String url;
   final String quality;
   final Map<String, String> headers;
-  final List<String> subtitles;
+  final List<SubtitleRef> subtitles;
   final String? streamType;
   final String? contentType;
   final String? serverName;
   final String? language;
   final bool requiresHeaders;
 
+  /// `sub` (original audio with subtitles), `dub` (English dub), or empty when
+  /// the module does not say. Two servers that differ only here are two audio
+  /// versions of the same episode.
+  final String audio;
+
+  bool get isDub => audio == 'dub';
+
   bool get isHls {
     final explicit = (streamType ?? type).toLowerCase();
     if (explicit == 'hls' || explicit.contains('m3u')) return true;
-    if (explicit == 'mp4' || explicit == 'file' || explicit == 'direct') return false;
+    if (explicit == 'mp4' || explicit == 'file' || explicit == 'direct')
+      return false;
     final ct = (contentType ?? '').toLowerCase();
     if (ct.contains('mpegurl') || ct.contains('x-mpegurl')) return true;
     final uri = Uri.tryParse(url);
@@ -470,19 +523,26 @@ class StreamSource {
           (json['streamType']?.toString().toLowerCase().contains('m3u') == true
               ? 'hls'
               : (url.toLowerCase().endsWith('.m3u8') ? 'hls' : 'mp4')),
-      streamType: json['streamType']?.toString() ?? json['stream_type']?.toString(),
-      contentType: json['contentType']?.toString() ?? json['content_type']?.toString(),
+      streamType:
+          json['streamType']?.toString() ?? json['stream_type']?.toString(),
+      contentType:
+          json['contentType']?.toString() ?? json['content_type']?.toString(),
       serverName: json['serverName']?.toString() ?? json['server']?.toString(),
       language: json['language']?.toString(),
-      requiresHeaders: json['requiresHeaders'] == true || json['requires_headers'] == true,
+      audio: (json['audio'] ?? '').toString().trim().toLowerCase(),
+      requiresHeaders:
+          json['requiresHeaders'] == true || json['requires_headers'] == true,
       url: url,
       quality: (json['quality']?.toString() ?? 'auto'),
       headers: rawHeaders is Map
           ? rawHeaders.map((k, v) => MapEntry(k.toString(), v.toString()))
           : const {},
       subtitles: subs is List
-          ? subs.map((e) => e.toString()).toList(growable: false)
-          : const [],
+          ? subs
+              .map(SubtitleRef.fromAny)
+              .where((s) => !s.isEmpty)
+              .toList(growable: false)
+          : const <SubtitleRef>[],
     );
   }
 
@@ -492,12 +552,14 @@ class StreamSource {
         'type': type,
         'quality': quality,
         if (headers.isNotEmpty) 'headers': headers,
-        if (subtitles.isNotEmpty) 'subtitles': subtitles,
+        if (subtitles.isNotEmpty)
+          'subtitles': [for (final s in subtitles) s.toJson()],
         if (streamType != null) 'streamType': streamType,
         if (contentType != null) 'contentType': contentType,
         if (serverName != null) 'serverName': serverName,
         if (language != null) 'language': language,
         if (requiresHeaders) 'requiresHeaders': true,
+        if (audio.isNotEmpty) 'audio': audio,
       };
 }
 
