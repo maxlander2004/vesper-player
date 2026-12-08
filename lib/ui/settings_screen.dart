@@ -147,9 +147,13 @@ class UpdateSheetState extends State<UpdateSheet> {
             ] else if (c.state == UpdateState.upToDate) ...[
               const Icon(Icons.check_circle, size: 48, color: Colors.green),
               const SizedBox(height: 8),
-              Text('You\'re on the latest version', textAlign: TextAlign.center),
+              Text('You\'re on the latest version',
+                  textAlign: TextAlign.center),
             ] else if (c.state == UpdateState.failed) ...[
-              Text(c.error ?? 'Couldn\'t check for updates. Check your connection.', textAlign: TextAlign.center),
+              Text(
+                  c.error ??
+                      'Couldn\'t check for updates. Check your connection.',
+                  textAlign: TextAlign.center),
               const SizedBox(height: 8),
               FilledButton(
                 onPressed: () => c.check(),
@@ -157,7 +161,8 @@ class UpdateSheetState extends State<UpdateSheet> {
               ),
             ] else if (c.state == UpdateState.available ||
                 c.state == UpdateState.cancelled) ...[
-              Text('Update available', style: Theme.of(context).textTheme.titleLarge),
+              Text('Update available',
+                  style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 4),
               Text('${c.version ?? ''}'),
               const SizedBox(height: 8),
@@ -180,10 +185,13 @@ class UpdateSheetState extends State<UpdateSheet> {
                 ],
               ),
             ] else if (c.state == UpdateState.downloading) ...[
-              Text('Downloading update', style: Theme.of(context).textTheme.titleLarge),
+              Text('Downloading update',
+                  style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 8),
               LinearProgressIndicator(
-                value: c.totalBytes > 0 ? (c.bytesReceived / c.totalBytes).clamp(0.0, 1.0) : null,
+                value: c.totalBytes > 0
+                    ? (c.bytesReceived / c.totalBytes).clamp(0.0, 1.0)
+                    : null,
               ),
               const SizedBox(height: 8),
               Text(
@@ -191,7 +199,8 @@ class UpdateSheetState extends State<UpdateSheet> {
                     ? '${(c.bytesReceived / (1024 * 1024)).toStringAsFixed(1)} MB / ${(c.totalBytes / (1024 * 1024)).toStringAsFixed(1)} MB · ${(c.bytesReceived / c.totalBytes * 100).toStringAsFixed(0)}%'
                     : '${(c.bytesReceived / (1024 * 1024)).toStringAsFixed(1)} MB downloaded',
               ),
-              if (c.totalBytes > 0) Text('${(c.speed / (1024 * 1024)).toStringAsFixed(1)} MB/s'),
+              if (c.totalBytes > 0)
+                Text('${(c.speed / (1024 * 1024)).toStringAsFixed(1)} MB/s'),
               if (c.eta != null) Text('about ${c.eta!.inSeconds} s left'),
               const SizedBox(height: 8),
               TextButton(
@@ -205,7 +214,8 @@ class UpdateSheetState extends State<UpdateSheet> {
             ] else if (c.state == UpdateState.ready) ...[
               const Icon(Icons.check_circle, size: 48, color: Colors.green),
               const SizedBox(height: 8),
-              Text('Update ${c.version ?? ''} downloaded', textAlign: TextAlign.center),
+              Text('Update ${c.version ?? ''} downloaded',
+                  textAlign: TextAlign.center),
               const SizedBox(height: 12),
               FilledButton(
                 onPressed: _install,
@@ -262,7 +272,7 @@ class SettingsScreen extends StatelessWidget {
     await onSave(value);
   }
 
-    Future<void> _checkUpdate(BuildContext context) async {
+  Future<void> _checkUpdate(BuildContext context) async {
     final controller = context.read<UpdateController>();
     if (controller.state == UpdateState.idle ||
         controller.state == UpdateState.upToDate ||
@@ -362,8 +372,7 @@ class SettingsScreen extends StatelessWidget {
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () =>
-                Navigator.of(context).pop(controller.text.trim()),
+            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
             child: const Text('Test'),
           ),
         ],
@@ -392,7 +401,8 @@ class SettingsScreen extends StatelessWidget {
       appBar: embedded ? null : AppBar(title: const Text('Settings')),
       body: ListView(
         children: [
-          if (update.state == UpdateState.downloading || update.state == UpdateState.ready)
+          if (update.state == UpdateState.downloading ||
+              update.state == UpdateState.ready)
             Card(
               child: ListTile(
                 title: Text(update.state == UpdateState.ready
@@ -401,7 +411,8 @@ class SettingsScreen extends StatelessWidget {
                 subtitle: update.state == UpdateState.downloading
                     ? LinearProgressIndicator(
                         value: update.totalBytes > 0
-                            ? (update.bytesReceived / update.totalBytes).clamp(0.0, 1.0)
+                            ? (update.bytesReceived / update.totalBytes)
+                                .clamp(0.0, 1.0)
                             : null,
                       )
                     : null,
@@ -460,9 +471,7 @@ class SettingsScreen extends StatelessWidget {
               isThreeLine: true,
               trailing: Icon(
                 status.ok ? Icons.check_circle : Icons.error_outline,
-                color: status.ok
-                    ? const Color(0xFF39D2A4)
-                    : Colors.redAccent,
+                color: status.ok ? const Color(0xFF39D2A4) : Colors.redAccent,
                 size: 18,
               ),
             ),
@@ -513,7 +522,8 @@ class SettingsScreen extends StatelessWidget {
             title: const Text('Search suggestions'),
             subtitle: const Text('TMDB suggestions while typing.'),
             value: state.searchSuggestions,
-            onChanged: (v) => state.setSetting('search.suggestions', v ? '1' : '0'),
+            onChanged: (v) =>
+                state.setSetting('search.suggestions', v ? '1' : '0'),
           ),
           SwitchListTile(
             title: const Text('Save search history'),
@@ -550,7 +560,8 @@ class SettingsScreen extends StatelessWidget {
               );
               if (ok != true || !context.mounted) return;
               await context.read<AppState>().clearSearchHistory();
-              if (context.mounted) showSnack(context, 'Search history cleared.');
+              if (context.mounted)
+                showSnack(context, 'Search history cleared.');
             },
           ),
           SwitchListTile(
@@ -574,7 +585,9 @@ class SettingsScreen extends StatelessWidget {
           ListTile(
             title: const Text('TMDB API key'),
             subtitle: Text(
-              state.tmdbApiKey.isEmpty ? 'Not set' : '••••${state.tmdbApiKey.substring(state.tmdbApiKey.length > 4 ? state.tmdbApiKey.length - 4 : 0)}',
+              state.tmdbApiKey.isEmpty
+                  ? 'Not set'
+                  : '••••${state.tmdbApiKey.substring(state.tmdbApiKey.length > 4 ? state.tmdbApiKey.length - 4 : 0)}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -597,7 +610,8 @@ class SettingsScreen extends StatelessWidget {
                   : 'Current: OFF — the player stays landscape.',
             ),
             value: state.playerAutoRotate,
-            onChanged: (v) => state.setSetting('player.autoRotate', v ? '1' : '0'),
+            onChanged: (v) =>
+                state.setSetting('player.autoRotate', v ? '1' : '0'),
           ),
           ListTile(
             title: const Text('Video decoding'),
@@ -632,15 +646,19 @@ class SettingsScreen extends StatelessWidget {
           ),
           SwitchListTile(
             title: const Text('Autoplay next episode'),
-            subtitle: const Text('Play the next episode automatically when one ends.'),
+            subtitle: const Text(
+                'Play the next episode automatically when one ends.'),
             value: state.playerAutoplayNext,
-            onChanged: (v) => state.setSetting('player.autoplayNext', v ? '1' : '0'),
+            onChanged: (v) =>
+                state.setSetting('player.autoplayNext', v ? '1' : '0'),
           ),
           SwitchListTile(
             title: const Text('Data saver'),
-            subtitle: const Text('Prefer lower-quality sources to save bandwidth.'),
+            subtitle:
+                const Text('Prefer lower-quality sources to save bandwidth.'),
             value: state.dataSaver,
-            onChanged: (v) => state.setSetting('player.dataSaver', v ? '1' : '0'),
+            onChanged: (v) =>
+                state.setSetting('player.dataSaver', v ? '1' : '0'),
           ),
           ListTile(
             title: const Text('Skip-forward seconds'),
@@ -651,11 +669,14 @@ class SettingsScreen extends StatelessWidget {
                 context: context,
                 builder: (context) => SimpleDialog(
                   title: const Text('Skip-forward seconds'),
-                  children: [for (final v in [0, 10, 30, 60, 85])
-                    SimpleDialogOption(
-                      onPressed: () => Navigator.of(context).pop(v),
-                      child: Text(v == state.playerSkipIntroSeconds ? '$v  (current)' : '$v'),
-                    ),
+                  children: [
+                    for (final v in [0, 10, 30, 60, 85])
+                      SimpleDialogOption(
+                        onPressed: () => Navigator.of(context).pop(v),
+                        child: Text(v == state.playerSkipIntroSeconds
+                            ? '$v  (current)'
+                            : '$v'),
+                      ),
                   ],
                 ),
               );
@@ -673,11 +694,14 @@ class SettingsScreen extends StatelessWidget {
                 context: context,
                 builder: (context) => SimpleDialog(
                   title: const Text('Hold-for-speed value'),
-                  children: [for (final v in [1.5, 2.0, 2.5, 3.0])
-                    SimpleDialogOption(
-                      onPressed: () => Navigator.of(context).pop(v),
-                      child: Text(v == state.playerHoldSpeed ? '$v  (current)' : '$v'),
-                    ),
+                  children: [
+                    for (final v in [1.5, 2.0, 2.5, 3.0])
+                      SimpleDialogOption(
+                        onPressed: () => Navigator.of(context).pop(v),
+                        child: Text(v == state.playerHoldSpeed
+                            ? '$v  (current)'
+                            : '$v'),
+                      ),
                   ],
                 ),
               );
@@ -688,7 +712,9 @@ class SettingsScreen extends StatelessWidget {
           ),
           ListTile(
             title: const Text('Preferred audio language'),
-            subtitle: Text(state.preferredAudioLang.isEmpty ? 'Auto' : state.preferredAudioLang),
+            subtitle: Text(state.preferredAudioLang.isEmpty
+                ? 'Auto'
+                : state.preferredAudioLang),
             trailing: const Icon(Icons.edit_outlined),
             onTap: () => _edit(
               context,
@@ -699,7 +725,9 @@ class SettingsScreen extends StatelessWidget {
           ),
           ListTile(
             title: const Text('Preferred subtitle language'),
-            subtitle: Text(state.preferredSubtitleLang.isEmpty ? 'Off' : state.preferredSubtitleLang),
+            subtitle: Text(state.preferredSubtitleLang.isEmpty
+                ? 'Off'
+                : state.preferredSubtitleLang),
             trailing: const Icon(Icons.edit_outlined),
             onTap: () => _edit(
               context,
@@ -712,7 +740,8 @@ class SettingsScreen extends StatelessWidget {
             title: const Text('Subtitle background'),
             subtitle: const Text('Show a dark background behind subtitles.'),
             value: state.playerSubtitleBg,
-            onChanged: (v) => state.setSetting('player.subtitleBg', v ? '1' : '0'),
+            onChanged: (v) =>
+                state.setSetting('player.subtitleBg', v ? '1' : '0'),
           ),
           const Divider(),
           const SectionHeader('Downloads'),
@@ -722,7 +751,8 @@ class SettingsScreen extends StatelessWidget {
               'Park the queue until a Wi-Fi connection is available.',
             ),
             value: state.wifiOnly,
-            onChanged: (value) => state.setSetting('wifiOnly', value ? '1' : '0'),
+            onChanged: (value) =>
+                state.setSetting('wifiOnly', value ? '1' : '0'),
           ),
           const _ConcurrencySetting(),
           SwitchListTile(
@@ -734,6 +764,44 @@ class SettingsScreen extends StatelessWidget {
             value: state.downloadsV2,
             onChanged: (value) =>
                 state.setSetting('downloads.v2', value ? '1' : '0'),
+          ),
+          ListTile(
+            title: const Text('Download'),
+            subtitle: Text(
+              switch (state.downloadAudio) {
+                'dub' => 'English dub',
+                'both' => 'Both: original + English dub',
+                _ => 'Original + subtitles',
+              },
+            ),
+            trailing: const Icon(Icons.language),
+            onTap: () async {
+              const choices = <(String, String)>[
+                ('original', 'Original + subtitles'),
+                ('dub', 'English dub'),
+                ('both', 'Both (two files)'),
+              ];
+              final picked = await showDialog<String>(
+                context: context,
+                builder: (context) => SimpleDialog(
+                  title: const Text('Download'),
+                  children: [
+                    for (final (value, label) in choices)
+                      SimpleDialogOption(
+                        onPressed: () => Navigator.of(context).pop(value),
+                        child: Text(
+                          value == state.downloadAudio
+                              ? '$label  (current)'
+                              : label,
+                        ),
+                      ),
+                  ],
+                ),
+              );
+              if (picked != null) {
+                await state.setSetting('download.audio', picked);
+              }
+            },
           ),
           ListTile(
             title: const Text('Default download quality'),
@@ -749,7 +817,8 @@ class SettingsScreen extends StatelessWidget {
                     for (final q in choices)
                       SimpleDialogOption(
                         onPressed: () => Navigator.of(context).pop(q),
-                        child: Text(q == state.defaultQuality ? '$q  (current)' : q),
+                        child: Text(
+                            q == state.defaultQuality ? '$q  (current)' : q),
                       ),
                   ],
                 ),
@@ -845,12 +914,14 @@ class SettingsScreen extends StatelessWidget {
           ),
           ListTile(
             title: const Text('Export backup'),
-            subtitle: const Text('Save settings, library and progress to a JSON file.'),
+            subtitle: const Text(
+                'Save settings, library and progress to a JSON file.'),
             trailing: const Icon(Icons.save_alt),
             onTap: () async {
               try {
                 final path = await context.read<AppState>().exportBackup();
-                if (context.mounted) showSnack(context, 'Backup saved to $path');
+                if (context.mounted)
+                  showSnack(context, 'Backup saved to $path');
               } on Object catch (e) {
                 if (context.mounted) showSnack(context, e.toString());
               }
@@ -858,7 +929,8 @@ class SettingsScreen extends StatelessWidget {
           ),
           ListTile(
             title: const Text('Import backup'),
-            subtitle: const Text('Restore settings, library and progress from a JSON file.'),
+            subtitle: const Text(
+                'Restore settings, library and progress from a JSON file.'),
             trailing: const Icon(Icons.restore),
             onTap: () async {
               final picked = await FilePicker.pickFiles(type: FileType.any);
@@ -917,7 +989,8 @@ class SettingsScreen extends StatelessWidget {
                       child: const Text('Cancel'),
                     ),
                     TextButton(
-                      onPressed: () => Navigator.of(context).pop(controller.text.trim()),
+                      onPressed: () =>
+                          Navigator.of(context).pop(controller.text.trim()),
                       child: const Text('Open'),
                     ),
                   ],
@@ -925,7 +998,8 @@ class SettingsScreen extends StatelessWidget {
               );
               if (link == null || link.isEmpty) return;
               if (DeepLink.parse(link) == null) {
-                if (context.mounted) showSnack(context, 'Not a valid vesper:// link.');
+                if (context.mounted)
+                  showSnack(context, 'Not a valid vesper:// link.');
                 return;
               }
               if (!context.mounted) return;
@@ -934,7 +1008,8 @@ class SettingsScreen extends StatelessWidget {
           ),
           ListTile(
             title: const Text('Crash log'),
-            subtitle: const Text('View local error log captured on this device.'),
+            subtitle:
+                const Text('View local error log captured on this device.'),
             trailing: const Icon(Icons.bug_report_outlined),
             onTap: () async {
               final text = await CrashLog.read();
@@ -946,7 +1021,8 @@ class SettingsScreen extends StatelessWidget {
                   content: SingleChildScrollView(
                     child: SelectableText(
                       text.isEmpty ? 'No errors recorded.' : text,
-                      style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+                      style: const TextStyle(
+                          fontFamily: 'monospace', fontSize: 11),
                     ),
                   ),
                   actions: [

@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -23,18 +25,25 @@ import 'widgets.dart';
 /// Friendly translator for raw mpv/network errors.
 String shortPlaybackError(String raw) {
   final lower = raw.toLowerCase();
-  if (raw.contains('0xffffff92') || lower.contains('ffffff92') ||
-      lower.contains('-110') || lower.contains('etimedout') ||
-      lower.contains('timed out') || lower.contains('timeout')) {
+  if (raw.contains('0xffffff92') ||
+      lower.contains('ffffff92') ||
+      lower.contains('-110') ||
+      lower.contains('etimedout') ||
+      lower.contains('timed out') ||
+      lower.contains('timeout')) {
     return 'The server didn\'t respond in time. Check your connection or try another source.';
   }
-  if (lower.contains('econnrefused') || lower.contains('connection refused') ||
-      lower.contains('unreachable') || lower.contains('no route to host') ||
+  if (lower.contains('econnrefused') ||
+      lower.contains('connection refused') ||
+      lower.contains('unreachable') ||
+      lower.contains('no route to host') ||
       lower.contains('network is unreachable')) {
     return 'Can\'t reach this server.';
   }
-  if (lower.contains('ssl') || lower.contains('certificate') ||
-      lower.contains('cert') || lower.contains('handshake')) {
+  if (lower.contains('ssl') ||
+      lower.contains('certificate') ||
+      lower.contains('cert') ||
+      lower.contains('handshake')) {
     return 'Secure connection failed.';
   }
   if (lower.contains('403')) {
@@ -46,7 +55,8 @@ String shortPlaybackError(String raw) {
   if (lower.contains('404') || lower.contains('410')) {
     return 'This stream link expired. Try another source.';
   }
-  if (lower.contains('connection reset') || lower.contains('input/output error') ||
+  if (lower.contains('connection reset') ||
+      lower.contains('input/output error') ||
       lower.contains('tcp:')) {
     return 'The connection was interrupted. Try again.';
   }
@@ -54,9 +64,7 @@ String shortPlaybackError(String raw) {
     return 'Playback failed. Tap View details for the full error.';
   }
   final firstLine = raw.split('\n').first.trim();
-  return firstLine.length > 120
-      ? '${firstLine.substring(0, 120)}…'
-      : firstLine;
+  return firstLine.length > 120 ? '${firstLine.substring(0, 120)}…' : firstLine;
 }
 
 class PlayerScreen extends StatefulWidget {
@@ -85,12 +93,14 @@ class PlayerScreen extends StatefulWidget {
   State<PlayerScreen> createState() => _PlayerScreenState();
 }
 
-class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver {
+class _PlayerScreenState extends State<PlayerScreen>
+    with WidgetsBindingObserver {
   late final Player _player;
   late final VideoController _controller;
   late final AppState _state;
   Timer? _saveTimer;
-  final List<StreamSubscription<dynamic>> _subs = <StreamSubscription<dynamic>>[];
+  final List<StreamSubscription<dynamic>> _subs =
+      <StreamSubscription<dynamic>>[];
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
   String? _error;
@@ -158,7 +168,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _source = widget.source;
     _sources = widget.sources ?? <StreamSource>[_source];
     if (_sources.isEmpty) _sources = <StreamSource>[_source];
-    _sourceIndex = widget.sourceIndex ?? _sources.indexWhere((s) => s.url == _source.url);
+    _sourceIndex =
+        widget.sourceIndex ?? _sources.indexWhere((s) => s.url == _source.url);
     if (_sourceIndex < 0) _sourceIndex = 0;
     _currentEpisode = widget.episode;
     _episodes = widget.episodes ?? const <Episode>[];
@@ -193,9 +204,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _subs.add(_player.stream.tracks.listen((tracks) {
       if (!mounted) return;
       setState(() {
-        _audioTracks
-          ..clear()
-          ..addAll(tracks.audio.where((t) => t.id != 'auto' && t.id != 'no'));
+        _refreshAudioTracks(tracks.audio
+            .where((t) => t.id != 'auto' && t.id != 'no')
+            .toList(growable: false));
         final existing = _subtitleTracks.map((t) => t.id).toSet();
         for (final t in tracks.subtitle) {
           if (t.id == 'auto' || t.id == 'no') continue;
@@ -206,9 +217,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       });
       // Auto-select preferred languages once tracks appear.
       if (_audioTracks.isNotEmpty) {
-        final pref = _state
-            .audioLangFor(widget.module.moduleId, _itemId)
-            .toLowerCase();
+        final pref =
+            _state.audioLangFor(widget.module.moduleId, _itemId).toLowerCase();
         if (pref.isNotEmpty) {
           for (var i = 0; i < _audioTracks.length; i++) {
             final t = _audioTracks[i];
@@ -216,7 +226,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             if (lang.contains(pref)) {
               if (_selectedAudio != i) {
                 _selectedAudio = i;
-                try { _player.setAudioTrack(_audioTracks[i]); } catch (_) {}
+                try {
+                  _player.setAudioTrack(_audioTracks[i]);
+                } catch (_) {}
               }
               break;
             }
@@ -234,7 +246,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             if (lang.contains(pref)) {
               if (_selectedSubtitle != i) {
                 _selectedSubtitle = i;
-                try { _player.setSubtitleTrack(_subtitleTracks[i]); } catch (_) {}
+                try {
+                  _player.setSubtitleTrack(_subtitleTracks[i]);
+                } catch (_) {}
               }
               break;
             }
@@ -313,8 +327,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       'sub-border-color': '#000000',
       'sub-border-size': '3',
       'network-timeout': '30',
-      'stream-lavf-o':
-          'reconnect=1,reconnect_streamed=1,reconnect_delay_max=4',
+      'stream-lavf-o': 'reconnect=1,reconnect_streamed=1,reconnect_delay_max=4',
       'cache': 'yes',
       'cache-secs': '20',
       'cache-pause': 'yes',
@@ -327,7 +340,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     };
     for (final entry in opts.entries) {
       try {
-        await (_player.platform as dynamic)?.setProperty(entry.key, entry.value);
+        await (_player.platform as dynamic)
+            ?.setProperty(entry.key, entry.value);
       } catch (e) {
         // ignore: avoid_print
         print('mpv option ${entry.key} not accepted: $e');
@@ -423,8 +437,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     final out = <String, String>{};
     for (final property in properties) {
       try {
-        final value =
-            await (_player.platform as dynamic).getProperty(property);
+        final value = await (_player.platform as dynamic).getProperty(property);
         out[property] = value?.toString() ?? '';
       } on Object catch (e) {
         out[property] = 'error: $e';
@@ -529,7 +542,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         setState(() => _statusText = 'Reconnecting... ($_retryAttempt/2)');
         await Future<void>.delayed(Duration(seconds: backoff));
         if (!mounted) return;
-        final resume = _position.inMilliseconds > 5000 ? _position.inMilliseconds : null;
+        final resume =
+            _position.inMilliseconds > 5000 ? _position.inMilliseconds : null;
         final headers = playbackHeaders(_source.headers, _source.url);
         await _player.open(
           Media(
@@ -548,7 +562,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       final nextIndex = _nextSourceIndex();
       if (nextIndex != null) {
         // Re-resolve once before giving up? We'll try re-resolve if no next.
-        setState(() => _statusText = 'Switching to ${_sources[nextIndex].serverName ?? _sources[nextIndex].quality}...');
+        setState(() => _statusText =
+            'Switching to ${_sources[nextIndex].serverName ?? _sources[nextIndex].quality}...');
         await _switchToSource(nextIndex);
         setState(() => _statusText = null);
         _handlingError = false;
@@ -559,7 +574,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       // If new sources appeared, retry first unfailed.
       final ri = _nextSourceIndex();
       if (ri != null) {
-        setState(() => _statusText = 'Switching to ${_sources[ri].serverName ?? _sources[ri].quality}...');
+        setState(() => _statusText =
+            'Switching to ${_sources[ri].serverName ?? _sources[ri].quality}...');
         await _switchToSource(ri);
         setState(() => _statusText = null);
         _handlingError = false;
@@ -586,9 +602,13 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
   bool _isNetworkError(String m) {
     final l = m.toLowerCase();
-    return l.contains('-110') || l.contains('timed out') || l.contains('timeout') ||
-        l.contains('connection reset') || l.contains('input/output error') ||
-        l.contains('tcp:') || l.contains('server returned 5') ||
+    return l.contains('-110') ||
+        l.contains('timed out') ||
+        l.contains('timeout') ||
+        l.contains('connection reset') ||
+        l.contains('input/output error') ||
+        l.contains('tcp:') ||
+        l.contains('server returned 5') ||
         l.contains('0xffffff92');
   }
 
@@ -609,7 +629,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _retryAttempt = 0;
     _sawVideo = false;
     _firstFrameTimer?.cancel();
-    final resume = _position.inMilliseconds > 5000 ? _position.inMilliseconds : null;
+    final resume =
+        _position.inMilliseconds > 5000 ? _position.inMilliseconds : null;
     final headers = playbackHeaders(_source.headers, _source.url);
     await _player.open(
       Media(
@@ -620,6 +641,139 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       play: true,
     );
     _startVideoWatchdog();
+  }
+
+  /// Track id -> external audio file path for the sibling dub/original file.
+  final Map<String, String> _externalAudio = {};
+
+  String _subtitleTitle(SubtitleRef sub) {
+    final label = sub.label.trim();
+    if (label.isNotEmpty) return label;
+    var lang = sub.language.trim();
+    if (lang.isEmpty) lang = guessSubtitleLanguage(sub.url);
+    return lang == 'und' ? 'Subtitles' : subtitleLanguageName(lang);
+  }
+
+  /// Module subtitles plus sidecar files sitting next to a downloaded video.
+  List<SubtitleTrack> _subtitleTracksFor(StreamSource source) {
+    final out = <SubtitleTrack>[];
+    final seen = <String>{};
+    for (final sub in source.subtitles) {
+      if (!seen.add(sub.url)) continue;
+      out.add(SubtitleTrack.uri(sub.url, title: _subtitleTitle(sub)));
+    }
+    if (kPlayerSidecarV2) {
+      for (final sub in _sidecarSubtitles(source.url)) {
+        if (!seen.add(sub.url)) continue;
+        out.add(SubtitleTrack.uri(sub.url, title: _subtitleTitle(sub)));
+      }
+    }
+    return out;
+  }
+
+  static bool _isLocalPath(String url) =>
+      url.startsWith('/') || url.startsWith('file://');
+
+  static String _localPath(String url) =>
+      url.startsWith('file://') ? Uri.parse(url).toFilePath() : url;
+
+  /// `<video stem>.<lang>.srt` files next to a downloaded episode.
+  List<SubtitleRef> _sidecarSubtitles(String url) {
+    if (!_isLocalPath(url)) return const <SubtitleRef>[];
+    try {
+      final file = File(_localPath(url));
+      final dir = file.parent;
+      if (!dir.existsSync()) return const <SubtitleRef>[];
+      final stem = p.basenameWithoutExtension(file.path);
+      final out = <SubtitleRef>[];
+      for (final entity in dir.listSync()) {
+        if (entity is! File) continue;
+        final name = p.basename(entity.path);
+        final lower = name.toLowerCase();
+        final isSub = lower.endsWith('.srt') ||
+            lower.endsWith('.vtt') ||
+            lower.endsWith('.ass') ||
+            lower.endsWith('.ssa');
+        if (!isSub) continue;
+        if (!name.startsWith(stem)) continue;
+        final rest = name.substring(stem.length);
+        if (rest.isNotEmpty && !rest.startsWith('.')) continue;
+        final lang = guessSubtitleLanguage(name);
+        out.add(SubtitleRef(
+          url: entity.path,
+          language: lang,
+          label: subtitleLanguageName(lang),
+        ));
+      }
+      return out;
+    } catch (_) {
+      return const <SubtitleRef>[];
+    }
+  }
+
+  /// A downloaded episode's sibling dub/original file, if both were saved.
+  List<({String label, String path})> _siblingAudio(String url) {
+    if (!kPlayerSidecarV2 || !_isLocalPath(url)) return const [];
+    try {
+      final file = File(_localPath(url));
+      final dir = file.parent;
+      if (!dir.existsSync()) return const [];
+      final stem = p.basenameWithoutExtension(file.path);
+      final base = stem.replaceFirst(RegExp(r' · (Dub|Original)$'), '');
+      const videoExts = {'.mp4', '.mkv', '.webm', '.m4v', '.mov', '.ts'};
+      final out = <({String label, String path})>[];
+      for (final entity in dir.listSync()) {
+        if (entity is! File || entity.path == file.path) continue;
+        final name = p.basenameWithoutExtension(entity.path);
+        if (name != base &&
+            name != '$base · Dub' &&
+            name != '$base · Original') {
+          continue;
+        }
+        if (!videoExts.contains(p.extension(entity.path).toLowerCase()))
+          continue;
+        final isDub = name.endsWith(' · Dub') || stem.endsWith(' · Original');
+        out.add((
+          label: isDub ? 'English dub' : 'Original (Japanese)',
+          path: entity.path,
+        ));
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  void _refreshAudioTracks(List<AudioTrack> embedded) {
+    _audioTracks
+      ..clear()
+      ..addAll(embedded);
+    _externalAudio.clear();
+    for (final sibling in _siblingAudio(_source.url)) {
+      final track = AudioTrack.uri(sibling.path, title: sibling.label);
+      _audioTracks.add(track);
+      _externalAudio[track.id] = sibling.path;
+    }
+  }
+
+  Future<void> _selectAudio(int index) async {
+    if (index < 0 || index >= _audioTracks.length) return;
+    final track = _audioTracks[index];
+    setState(() => _selectedAudio = index);
+    final external = _externalAudio.containsKey(track.id);
+    if (!external) {
+      try {
+        await _player.setAudioTrack(track);
+      } catch (_) {}
+      return;
+    }
+    // Switching to the sibling file must not restart the episode.
+    final resume = _position;
+    try {
+      await _player.setAudioTrack(track);
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      if (resume.inMilliseconds > 0) await _player.seek(resume);
+    } catch (_) {}
   }
 
   Future<void> _open() async {
@@ -643,17 +797,11 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       _startVideoWatchdog();
       _subtitleTracks
         ..clear()
-        ..addAll(_source.subtitles.map((u) {
-          final base = Uri.tryParse(u)?.pathSegments.isNotEmpty == true
-              ? Uri.parse(u).pathSegments.last
-              : u;
-          final lang = guessSubtitleLanguage(base);
-          final title = lang == 'und' ? base : subtitleLanguageName(lang);
-          return SubtitleTrack.uri(u, title: title);
-        }));
+        ..addAll(_subtitleTracksFor(_source));
       _audioTracks
         ..clear()
-        ..addAll(_player.state.tracks.audio.where((t) => t.id != 'auto' && t.id != 'no'));
+        ..addAll(_player.state.tracks.audio
+            .where((t) => t.id != 'auto' && t.id != 'no'));
       // Apply readable subtitle defaults.
       _applySubtitleDefaults();
       // Auto-select preferred subtitle for local files.
@@ -689,7 +837,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     setState(() => _busy = true);
     try {
       final runtime = await state.runtimeFor(widget.module);
-      final sources = await runtime.sources(_currentItem, episode: _episodes[newIndex]);
+      final sources =
+          await runtime.sources(_currentItem, episode: _episodes[newIndex]);
       if (!mounted || sources.isEmpty) {
         setState(() => _busy = false);
         return;
@@ -698,12 +847,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       _source = chosen;
       _subtitleTracks
         ..clear()
-        ..addAll(chosen.subtitles.map((u) {
-          final name = Uri.tryParse(u)?.pathSegments.isNotEmpty == true
-              ? Uri.parse(u).pathSegments.last
-              : u;
-          return SubtitleTrack.uri(u, title: name);
-        }));
+        ..addAll(_subtitleTracksFor(chosen));
       final resume = await _state.resumeFor(
         widget.module.moduleId,
         '${_currentItem.id}:${_episodes[newIndex].id}',
@@ -747,10 +891,14 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       poster: _currentItem.poster,
       thumbUrl: _currentEpisode?.thumbnail ?? _currentItem.poster,
       audioLang: _audioTracks.isNotEmpty && _selectedAudio < _audioTracks.length
-          ? (_audioTracks[_selectedAudio].language ?? _audioTracks[_selectedAudio].title)
+          ? (_audioTracks[_selectedAudio].language ??
+              _audioTracks[_selectedAudio].title)
           : null,
-      subtitleLang: _subtitleTracks.isNotEmpty && _selectedSubtitle >= 0 && _selectedSubtitle < _subtitleTracks.length
-          ? (_subtitleTracks[_selectedSubtitle].language ?? _subtitleTracks[_selectedSubtitle].title)
+      subtitleLang: _subtitleTracks.isNotEmpty &&
+              _selectedSubtitle >= 0 &&
+              _selectedSubtitle < _subtitleTracks.length
+          ? (_subtitleTracks[_selectedSubtitle].language ??
+              _subtitleTracks[_selectedSubtitle].title)
           : null,
       payload: jsonEncode(_currentItem.toJson()),
       episodeJson: _currentEpisode == null
@@ -815,7 +963,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                 ),
                 title: Text('${s.serverName ?? s.quality}  ·  ${s.quality}'),
                 subtitle: Text(s.isHls ? 'HLS stream' : 'Direct file'),
-                trailing: failed ? const Text('failed', style: TextStyle(color: Colors.redAccent)) : null,
+                trailing: failed
+                    ? const Text('failed',
+                        style: TextStyle(color: Colors.redAccent))
+                    : null,
                 onTap: () {
                   Navigator.of(ctx).pop();
                   unawaited(_switchToSource(i));
@@ -835,7 +986,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   String _detailsText(String message) {
     final masked = _source.headers.map((k, v) {
       final low = k.toLowerCase();
-      final val = (low.contains('key') || low.contains('token') || low.contains('auth') || low.contains('cookie'))
+      final val = (low.contains('key') ||
+              low.contains('token') ||
+              low.contains('auth') ||
+              low.contains('cookie'))
           ? '***'
           : v;
       return MapEntry(k, val);
@@ -851,7 +1005,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     if (existing.isNotEmpty) {
       final e = existing.first;
       if (!mounted) return;
-      final msg = e.status == 'done' ? 'Already downloaded' : 'Already in your downloads';
+      final msg = e.status == 'done'
+          ? 'Already downloaded'
+          : 'Already in your downloads';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(msg),
@@ -859,7 +1015,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             label: 'View',
             onPressed: () {
               Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const DownloadsScreen()),
+                MaterialPageRoute<void>(
+                    builder: (_) => const DownloadsScreen()),
               );
             },
           ),
@@ -896,7 +1053,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   Future<void> _setAutoplay(bool value) async {
     setState(() => _autoplayNext = value);
     try {
-      await context.read<AppState>().setSetting('player.autoplayNext', value ? '1' : '0');
+      await context
+          .read<AppState>()
+          .setSetting('player.autoplayNext', value ? '1' : '0');
     } catch (_) {}
   }
 
@@ -910,7 +1069,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky));
+      unawaited(
+          SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky));
     }
   }
 
@@ -938,7 +1098,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   /// instead of being a thin band in the middle of a black screen.
   Widget _videoBox(Widget child) {
     if (!kPlayerOrientationV2) return child;
-    if (MediaQuery.of(context).orientation != Orientation.portrait) return child;
+    if (MediaQuery.of(context).orientation != Orientation.portrait)
+      return child;
     return Align(
       alignment: Alignment.topCenter,
       child: AspectRatio(
@@ -969,7 +1130,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             Row(
               children: [
                 Text(_format(_position),
-                    style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                    style:
+                        const TextStyle(color: Colors.white54, fontSize: 11)),
                 Expanded(
                   child: Slider(
                     value: duration <= 0
@@ -978,12 +1140,14 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                     onChanged: (v) => setState(() => _position =
                         Duration(milliseconds: (v * duration).round())),
                     onChangeEnd: (v) => unawaited(
-                      _player.seek(Duration(milliseconds: (v * duration).round())),
+                      _player
+                          .seek(Duration(milliseconds: (v * duration).round())),
                     ),
                   ),
                 ),
                 Text(_format(_duration),
-                    style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                    style:
+                        const TextStyle(color: Colors.white54, fontSize: 11)),
               ],
             ),
             const SizedBox(height: 8),
@@ -1068,12 +1232,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                   },
                   audioTracks: _audioTracks,
                   selectedAudio: _selectedAudio,
-                  onAudioSelect: (i) {
-                    setState(() => _selectedAudio = i);
-                    if (i < _audioTracks.length) {
-                      _player.setAudioTrack(_audioTracks[i]);
-                    }
-                  },
+                  onAudioSelect: (i) => unawaited(_selectAudio(i)),
                   locked: _locked,
                   onLockChanged: (v) => setState(() => _locked = v),
                   onAspectRatioTap: () {
@@ -1113,7 +1272,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(_error!, style: const TextStyle(color: Colors.redAccent), textAlign: TextAlign.center),
+                          Text(_error!,
+                              style: const TextStyle(color: Colors.redAccent),
+                              textAlign: TextAlign.center),
                           const SizedBox(height: 12),
                           Wrap(
                             alignment: WrapAlignment.center,
@@ -1146,7 +1307,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                                         padding: const EdgeInsets.all(16),
                                         child: Column(
                                           mainAxisSize: MainAxisSize.min,
-                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
                                           children: [
                                             const Text(
                                               'Playback details',
@@ -1168,7 +1330,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                                               onPressed: () {
                                                 Clipboard.setData(
                                                   ClipboardData(
-                                                    text: _errorDetails ?? _source.url,
+                                                    text: _errorDetails ??
+                                                        _source.url,
                                                   ),
                                                 );
                                                 Navigator.of(context).pop();
@@ -1199,7 +1362,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                 right: 0,
                 child: Center(
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     color: Colors.black54,
                     child: Text(
                       _statusText!,
@@ -1240,30 +1404,50 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         backgroundColor: Colors.black,
         title: Text(_titleText, maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
-          IconButton(tooltip: 'Download', icon: const Icon(Icons.download_outlined), onPressed: _download),
-          IconButton(tooltip: 'Picture in Picture', icon: const Icon(Icons.picture_in_picture_alt), onPressed: () => PictureInPicture.enter()),
+          IconButton(
+              tooltip: 'Download',
+              icon: const Icon(Icons.download_outlined),
+              onPressed: _download),
+          IconButton(
+              tooltip: 'Picture in Picture',
+              icon: const Icon(Icons.picture_in_picture_alt),
+              onPressed: () => PictureInPicture.enter()),
         ],
       ),
       body: Column(
         children: [
-          Expanded(child: Video(controller: _controller, controls: MaterialVideoControls)),
+          Expanded(
+              child: Video(
+                  controller: _controller, controls: MaterialVideoControls)),
           if (_error != null)
-            Padding(padding: const EdgeInsets.all(12), child: Text(_error!, style: const TextStyle(color: Colors.redAccent, fontSize: 12))),
+            Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(_error!,
+                    style: const TextStyle(
+                        color: Colors.redAccent, fontSize: 12))),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Row(
               children: [
-                Text(_format(_position), style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                Text(_format(_position),
+                    style:
+                        const TextStyle(color: Colors.white54, fontSize: 12)),
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     child: LinearProgressIndicator(
-                      value: _duration.inMilliseconds <= 0 ? 0 : (_position.inMilliseconds / _duration.inMilliseconds).clamp(0.0, 1.0),
+                      value: _duration.inMilliseconds <= 0
+                          ? 0
+                          : (_position.inMilliseconds /
+                                  _duration.inMilliseconds)
+                              .clamp(0.0, 1.0),
                       minHeight: 2,
                     ),
                   ),
                 ),
-                Text(_format(_duration), style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                Text(_format(_duration),
+                    style:
+                        const TextStyle(color: Colors.white54, fontSize: 12)),
               ],
             ),
           ),

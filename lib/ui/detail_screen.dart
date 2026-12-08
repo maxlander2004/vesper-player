@@ -21,6 +21,7 @@ import 'downloads_screen.dart';
 import 'player_screen.dart';
 import 'image_reader_screen.dart';
 import '../core/format.dart';
+import '../core/downloads/subtitle_helpers.dart';
 import 'widgets.dart';
 
 class DetailScreen extends StatefulWidget {
@@ -105,7 +106,9 @@ class _DetailScreenState extends State<DetailScreen> {
         final raw = error.message;
         final host = hostFromText(raw) ?? _errorHost;
         final reason = raw.contains('HTTP 0')
-            ? (host != null ? (HostHealth.reasonFor(host) ?? 'Cannot reach the server') : 'Cannot reach the server')
+            ? (host != null
+                ? (HostHealth.reasonFor(host) ?? 'Cannot reach the server')
+                : 'Cannot reach the server')
             : raw;
         if (host != null) HostHealth.record(host, reason);
         NetworkRequestLog.add(widget.module.name, host ?? '', reason);
@@ -143,7 +146,8 @@ class _DetailScreenState extends State<DetailScreen> {
     final title = widget.item.title;
     InstalledModule? bestModule;
     MediaItem? bestItem;
-    for (final m in state.enabledModules.where((m) => m.moduleId != widget.module.moduleId)) {
+    for (final m in state.enabledModules
+        .where((m) => m.moduleId != widget.module.moduleId)) {
       try {
         final items = await state.withRuntime(m, (r) => r.search(title));
         if (items.isNotEmpty) {
@@ -180,7 +184,8 @@ class _DetailScreenState extends State<DetailScreen> {
   }
 
   Future<void> _copyDetails() async {
-    final text = 'Module: ${widget.module.name}\nHost: ${_errorHost ?? ''}\nReason: ${_errorReason ?? _error ?? ''}\nDetails: ${_error ?? ''}';
+    final text =
+        'Module: ${widget.module.name}\nHost: ${_errorHost ?? ''}\nReason: ${_errorReason ?? _error ?? ''}\nDetails: ${_error ?? ''}';
     await Clipboard.setData(ClipboardData(text: text));
     if (mounted) showSnack(context, 'Details copied.');
   }
@@ -283,9 +288,8 @@ class _DetailScreenState extends State<DetailScreen> {
   /// Live download state for one episode row.
   String _episodeStatus(DownloadEntry? entry) {
     if (entry == null) return 'Not downloaded';
-    final percent = entry.bytesTotal > 0
-        ? ' ${(entry.progress * 100).round()}%'
-        : '';
+    final percent =
+        entry.bytesTotal > 0 ? ' ${(entry.progress * 100).round()}%' : '';
     switch (entry.status) {
       case 'done':
         return 'Downloaded';
@@ -363,12 +367,16 @@ class _DetailScreenState extends State<DetailScreen> {
       }
       final sources = List<StreamSource>.from(rawSources)
         ..sort((a, b) {
-          final aFailed = state.failedPlaybackHosts.contains(Uri.tryParse(a.url)?.host);
-          final bFailed = state.failedPlaybackHosts.contains(Uri.tryParse(b.url)?.host);
+          final aFailed =
+              state.failedPlaybackHosts.contains(Uri.tryParse(a.url)?.host);
+          final bFailed =
+              state.failedPlaybackHosts.contains(Uri.tryParse(b.url)?.host);
           if (aFailed != bFailed) return aFailed ? 1 : -1;
           if (state.dataSaver) {
-            final qa = int.tryParse(a.quality.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
-            final qb = int.tryParse(b.quality.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+            final qa =
+                int.tryParse(a.quality.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+            final qb =
+                int.tryParse(b.quality.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
             if (qa != qb) return qa.compareTo(qb); // lower first
           }
           return 0;
@@ -382,9 +390,8 @@ class _DetailScreenState extends State<DetailScreen> {
       }
       if (chosen == null || !mounted) return;
       final picked = chosen;
-      final epIndex = episode == null
-          ? 0
-          : (_detail?.episodes.indexOf(episode) ?? 0);
+      final epIndex =
+          episode == null ? 0 : (_detail?.episodes.indexOf(episode) ?? 0);
       if (routedLabel != null && mounted) {
         showSnack(
           context,
@@ -396,9 +403,8 @@ class _DetailScreenState extends State<DetailScreen> {
           builder: (_) => PlayerScreen(
             module: playModule,
             item: playItem,
-            episode: playModule.moduleId == widget.module.moduleId
-                ? episode
-                : null,
+            episode:
+                playModule.moduleId == widget.module.moduleId ? episode : null,
             source: picked,
             sources: sources,
             sourceIndex: sources.indexOf(picked),
@@ -506,6 +512,7 @@ class _DetailScreenState extends State<DetailScreen> {
                 serverName: source.serverName,
                 language: source.language,
                 requiresHeaders: source.requiresHeaders,
+                audio: source.audio,
               ));
             }
             continue;
@@ -634,7 +641,8 @@ class _DetailScreenState extends State<DetailScreen> {
       return true;
     }
     if (!mounted) return false;
-    final title = estimatedBytes <= 0 ? 'Size unknown' : 'Not enough free space';
+    final title =
+        estimatedBytes <= 0 ? 'Size unknown' : 'Not enough free space';
     final body = estimatedBytes <= 0
         ? 'Size unknown. $freeText. Continue?'
         : 'This download may need about ${formatBytes(estimatedBytes)}, but '
@@ -676,7 +684,9 @@ class _DetailScreenState extends State<DetailScreen> {
             existing.status == 'paused' ||
             existing.status == 'done')) {
       if (!mounted) return;
-      final msg = existing.status == 'done' ? 'Already downloaded' : 'Already in your downloads';
+      final msg = existing.status == 'done'
+          ? 'Already downloaded'
+          : 'Already in your downloads';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(msg),
@@ -684,7 +694,8 @@ class _DetailScreenState extends State<DetailScreen> {
             label: 'View',
             onPressed: () {
               Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const DownloadsScreen()),
+                MaterialPageRoute<void>(
+                    builder: (_) => const DownloadsScreen()),
               );
             },
           ),
@@ -742,7 +753,8 @@ class _DetailScreenState extends State<DetailScreen> {
       await state.queueDownload(
         moduleId: chosenPluginId ?? widget.module.moduleId,
         itemId: '${queueItem.id}:${episode.id}',
-        title: '${_detail?.title ?? widget.item.title} - ${episode.title}',
+        title: '${_detail?.title ?? widget.item.title} - ${episode.title}' +
+            (choice.source.isDub ? ' · Dub' : ''),
         source: choice.source,
         poster: _detail?.backdrop ?? widget.item.poster,
         payload: jsonEncode(queueItem.toJson()),
@@ -891,6 +903,55 @@ class _DetailScreenState extends State<DetailScreen> {
     return results;
   }
 
+  /// One or two sources to queue for an episode: the original audio, the
+  /// English dub, or both (two rows, one suffix each). Falls back to whatever
+  /// the plugin returned when the requested version is not offered.
+  List<({StreamSource source, String titleSuffix, String keySuffix})>
+      _audioVariants(List<StreamSource> sources, String quality, String mode) {
+    if (!kDownloadAudioV2 || sources.isEmpty) {
+      return [
+        (
+          source: _sourceForQuality(sources, quality),
+          titleSuffix: '',
+          keySuffix: ''
+        ),
+      ];
+    }
+    final dub = sources.where((s) => s.audio == 'dub').toList();
+    final original = sources.where((s) => s.audio != 'dub').toList();
+    final originalSource =
+        _sourceForQuality(original.isEmpty ? sources : original, quality);
+    final dubSource = dub.isEmpty ? null : _sourceForQuality(dub, quality);
+    switch (mode) {
+      case 'dub':
+        return [
+          (
+            source: dubSource ?? originalSource,
+            titleSuffix: '',
+            keySuffix: '',
+          ),
+        ];
+      case 'both':
+        if (dubSource == null) {
+          return [
+            (source: originalSource, titleSuffix: '', keySuffix: ''),
+          ];
+        }
+        return [
+          (
+            source: originalSource,
+            titleSuffix: ' · Original',
+            keySuffix: '',
+          ),
+          (source: dubSource, titleSuffix: ' · Dub', keySuffix: ':dub'),
+        ];
+      default:
+        return [
+          (source: originalSource, titleSuffix: '', keySuffix: ''),
+        ];
+    }
+  }
+
   Future<void> _downloadBulk(List<Episode> episodes) async {
     final detail = _detail;
     final state = context.read<AppState>();
@@ -939,22 +1000,29 @@ class _DetailScreenState extends State<DetailScreen> {
           skipped++;
           continue;
         }
-        final chosen = _sourceForQuality(sources, quality);
-        final alternates = sources
-            .where((s) => s.url != chosen.url)
-            .take(5)
-            .toList(growable: false);
-        await state.queueDownload(
-          moduleId: widget.module.moduleId,
-          itemId: '${widget.item.id}:${episode.id}',
-          title: '${detail.title} - ${episode.title}',
-          source: chosen,
-          poster: detail.backdrop ?? widget.item.poster,
-          payload: jsonEncode(widget.item.toJson()),
-          quality: quality,
-          altSources: alternates,
-        );
-        queued++;
+        for (final variant
+            in _audioVariants(sources, quality, state.downloadAudio)) {
+          final chosen = variant.source;
+          final alternates = sources
+              .where((s) => s.url != chosen.url)
+              .take(5)
+              .toList(growable: false);
+          try {
+            await state.queueDownload(
+              moduleId: widget.module.moduleId,
+              itemId: '${widget.item.id}:${episode.id}${variant.keySuffix}',
+              title: '${detail.title} - ${episode.title}${variant.titleSuffix}',
+              source: chosen,
+              poster: detail.backdrop ?? widget.item.poster,
+              payload: jsonEncode(widget.item.toJson()),
+              quality: quality,
+              altSources: alternates,
+            );
+            queued++;
+          } on StateError {
+            already++;
+          }
+        }
       }
       if (!mounted) return;
       setState(() {
@@ -1056,7 +1124,9 @@ class _DetailScreenState extends State<DetailScreen> {
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel')),
             FilledButton(
               onPressed: () {
                 final lo = start < end ? start : end;
@@ -1079,9 +1149,7 @@ class _DetailScreenState extends State<DetailScreen> {
 
   void _selectToHere(Episode target, List<Episode> visible) {
     final ids = visible.map((e) => e.id).toList();
-    final anchorIdx = _dragAnchorId == null
-        ? -1
-        : ids.indexOf(_dragAnchorId!);
+    final anchorIdx = _dragAnchorId == null ? -1 : ids.indexOf(_dragAnchorId!);
     final targetIdx = ids.indexOf(target.id);
     if (anchorIdx < 0 || targetIdx < 0) {
       setState(() => _dragAnchorId = target.id);
@@ -1122,7 +1190,8 @@ class _DetailScreenState extends State<DetailScreen> {
         appBar: _selectionMode
             ? null
             : AppBar(
-                title: Text(widget.item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                title: Text(widget.item.title,
+                    maxLines: 1, overflow: TextOverflow.ellipsis),
                 actions: [
                   IconButton(
                     tooltip: 'Share link',
@@ -1144,7 +1213,9 @@ class _DetailScreenState extends State<DetailScreen> {
                     onPressed: () async {
                       if (saved) {
                         final entry = state.library.firstWhere(
-                          (e) => e.key == '${widget.module.moduleId}:${widget.item.id}',
+                          (e) =>
+                              e.key ==
+                              '${widget.module.moduleId}:${widget.item.id}',
                         );
                         await state.removeFromLibrary(entry);
                       } else {
@@ -1202,7 +1273,8 @@ class _DetailScreenState extends State<DetailScreen> {
         bottomNavigationBar: _selectionMode
             ? SafeArea(
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: BoxDecoration(
                     color: Theme.of(context).colorScheme.surface,
                     border: Border(top: BorderSide(color: Colors.white12)),
@@ -1226,7 +1298,8 @@ class _DetailScreenState extends State<DetailScreen> {
     );
   }
 
-  Widget _buildV2Body(BuildContext context, AppState state, MediaDetail detail) {
+  Widget _buildV2Body(
+      BuildContext context, AppState state, MediaDetail detail) {
     final visible = _visibleEpisodes(detail);
     final seasonEps = _seasonEpisodes(_selectedSeason);
     final rangeLabels = _rangeLabels(seasonEps);
@@ -1234,7 +1307,8 @@ class _DetailScreenState extends State<DetailScreen> {
     // play label with progress
     String playLabel = 'Play S1E1';
     final cw = state.continueWatching
-        .where((e) => e.moduleId == widget.module.moduleId && e.itemId == widget.item.id)
+        .where((e) =>
+            e.moduleId == widget.module.moduleId && e.itemId == widget.item.id)
         .toList();
     if (cw.isNotEmpty) {
       final e = cw.first;
@@ -1248,9 +1322,8 @@ class _DetailScreenState extends State<DetailScreen> {
       playLabel = 'Play S${s}E${n.toString().padLeft(2, '0')}';
     }
 
-    final allVisibleAvailable = visible
-        .where((e) => !_isUnavailable(e))
-        .toList();
+    final allVisibleAvailable =
+        visible.where((e) => !_isUnavailable(e)).toList();
     final allSelected = allVisibleAvailable.isNotEmpty &&
         allVisibleAvailable.every((e) => _selectedEpisodeIds.contains(e.id));
 
@@ -1291,9 +1364,13 @@ class _DetailScreenState extends State<DetailScreen> {
                 },
                 itemBuilder: (_) => const [
                   PopupMenuItem(value: 'range', child: Text('Select range…')),
-                  PopupMenuItem(value: 'unwatched', child: Text('Select unwatched')),
-                  PopupMenuItem(value: 'notDownloaded', child: Text('Select not downloaded')),
-                  PopupMenuItem(value: 'invert', child: Text('Invert selection')),
+                  PopupMenuItem(
+                      value: 'unwatched', child: Text('Select unwatched')),
+                  PopupMenuItem(
+                      value: 'notDownloaded',
+                      child: Text('Select not downloaded')),
+                  PopupMenuItem(
+                      value: 'invert', child: Text('Invert selection')),
                 ],
               ),
             ],
@@ -1368,12 +1445,14 @@ class _DetailScreenState extends State<DetailScreen> {
                     ),
                   ),
                   GestureDetector(
-                    onTap: () => setState(() => _overviewExpanded = !_overviewExpanded),
+                    onTap: () =>
+                        setState(() => _overviewExpanded = !_overviewExpanded),
                     child: Padding(
                       padding: const EdgeInsets.only(top: 4),
                       child: Text(
                         _overviewExpanded ? 'Less' : 'More',
-                        style: const TextStyle(color: Color(0xFF4C8DFF), fontSize: 12.5),
+                        style: const TextStyle(
+                            color: Color(0xFF4C8DFF), fontSize: 12.5),
                       ),
                     ),
                   ),
@@ -1392,10 +1471,14 @@ class _DetailScreenState extends State<DetailScreen> {
                     label: 'Play',
                     button: true,
                     child: FilledButton.icon(
-                    onPressed: _busy ? null : () => _play(detail.episodes.isEmpty ? null : detail.episodes.first),
-                    icon: const Icon(Icons.play_arrow),
-                    label: Text(playLabel, overflow: TextOverflow.ellipsis),
-                  ),
+                      onPressed: _busy
+                          ? null
+                          : () => _play(detail.episodes.isEmpty
+                              ? null
+                              : detail.episodes.first),
+                      icon: const Icon(Icons.play_arrow),
+                      label: Text(playLabel, overflow: TextOverflow.ellipsis),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -1464,7 +1547,8 @@ class _DetailScreenState extends State<DetailScreen> {
               height: 40,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                 itemCount: rangeLabels.length,
                 separatorBuilder: (_, __) => const SizedBox(width: 8),
                 itemBuilder: (ctx, i) {
@@ -1493,7 +1577,8 @@ class _DetailScreenState extends State<DetailScreen> {
               child: ListTile(
                 leading: _selectionMode
                     ? Checkbox(
-                        value: _selectedEpisodeIds.contains(episode.id) || unavailable,
+                        value: _selectedEpisodeIds.contains(episode.id) ||
+                            unavailable,
                         onChanged: unavailable
                             ? null
                             : (v) {
@@ -1542,12 +1627,14 @@ class _DetailScreenState extends State<DetailScreen> {
                                 : Colors.white54,
                       ),
                     ),
-                    if (episode.overview != null && episode.overview!.isNotEmpty)
+                    if (episode.overview != null &&
+                        episode.overview!.isNotEmpty)
                       Text(
                         episode.overview!,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 11, color: Colors.white38),
+                        style: const TextStyle(
+                            fontSize: 11, color: Colors.white38),
                       ),
                   ],
                 ),
@@ -1566,11 +1653,13 @@ class _DetailScreenState extends State<DetailScreen> {
                                       : Icons.downloading,
                               size: 20,
                             ),
-                            onPressed: _busy ? null : () => _downloadEpisode(episode),
+                            onPressed:
+                                _busy ? null : () => _downloadEpisode(episode),
                           ),
                           IconButton(
                             tooltip: 'Play',
-                            icon: const Icon(Icons.play_circle_outline, size: 20),
+                            icon:
+                                const Icon(Icons.play_circle_outline, size: 20),
                             onPressed: _busy ? null : () => _play(episode),
                           ),
                         ],
@@ -1581,7 +1670,8 @@ class _DetailScreenState extends State<DetailScreen> {
                         ? (unavailable
                             ? null
                             : () => setState(() {
-                                  if (_selectedEpisodeIds.contains(episode.id)) {
+                                  if (_selectedEpisodeIds
+                                      .contains(episode.id)) {
                                     _selectedEpisodeIds.remove(episode.id);
                                   } else {
                                     _selectedEpisodeIds.add(episode.id);
@@ -1626,7 +1716,8 @@ class _DetailScreenState extends State<DetailScreen> {
     final detail = _detail;
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        title: Text(widget.item.title,
+            maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
           IconButton(
             tooltip: saved ? 'Remove from library' : 'Save to library',
@@ -1682,9 +1773,11 @@ class _DetailScreenState extends State<DetailScreen> {
                               ? 'film'
                               : '${detail.episodes.length} episodes',
                       ].join('  ·  '),
-                      style: const TextStyle(color: Colors.white54, fontSize: 12.5),
+                      style: const TextStyle(
+                          color: Colors.white54, fontSize: 12.5),
                     ),
-                    if (detail?.overview != null && detail!.overview!.isNotEmpty) ...[
+                    if (detail?.overview != null &&
+                        detail!.overview!.isNotEmpty) ...[
                       const SizedBox(height: 12),
                       Text(
                         detail.overview!,
@@ -1732,7 +1825,8 @@ class _DetailScreenState extends State<DetailScreen> {
                     runSpacing: 8,
                     children: [
                       FilledButton.icon(
-                        onPressed: _busy ? null : () => _play(detail.episodes.first),
+                        onPressed:
+                            _busy ? null : () => _play(detail.episodes.first),
                         icon: const Icon(Icons.play_arrow),
                         label: const Text('Play first'),
                       ),
@@ -1743,7 +1837,8 @@ class _DetailScreenState extends State<DetailScreen> {
                       ),
                       OutlinedButton.icon(
                         onPressed: _toggleSelectMode,
-                        icon: Icon(_selectionMode ? Icons.close : Icons.checklist),
+                        icon: Icon(
+                            _selectionMode ? Icons.close : Icons.checklist),
                         label: Text(_selectionMode ? 'Cancel' : 'Select'),
                       ),
                     ],
@@ -1759,7 +1854,8 @@ class _DetailScreenState extends State<DetailScreen> {
                       children: [
                         TextButton(
                           onPressed: () => setState(() {
-                            if (_selectedEpisodeIds.length == detail.episodes.length) {
+                            if (_selectedEpisodeIds.length ==
+                                detail.episodes.length) {
                               _selectedEpisodeIds.clear();
                             } else {
                               _selectedEpisodeIds
@@ -1778,7 +1874,8 @@ class _DetailScreenState extends State<DetailScreen> {
                               ? null
                               : _downloadSelected,
                           icon: const Icon(Icons.download),
-                          label: Text('Download (${_selectedEpisodeIds.length})'),
+                          label:
+                              Text('Download (${_selectedEpisodeIds.length})'),
                         ),
                       ],
                     ),
@@ -2023,6 +2120,7 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
                   serverName: master.source.serverName,
                   language: master.source.language,
                   requiresHeaders: master.source.requiresHeaders,
+                  audio: master.source.audio,
                 ))
             .toList();
         if (!mounted) return;
@@ -2073,7 +2171,8 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
         final sized = ok.where((row) => row.result!.hasSize).toList();
         final pool = sized.isEmpty ? ok : sized;
         if (pool.isNotEmpty) {
-          pool.sort((a, b) => a.result!.elapsedMs.compareTo(b.result!.elapsedMs));
+          pool.sort(
+              (a, b) => a.result!.elapsedMs.compareTo(b.result!.elapsedMs));
           recommended = pool.first;
         }
       }
@@ -2128,14 +2227,46 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
   }
 
   List<StreamSource> _alternatesFor(_PickerRow chosen) => _rows
-      .where((row) => row.id != chosen.id && row.source.url != chosen.source.url)
+      .where(
+          (row) => row.id != chosen.id && row.source.url != chosen.source.url)
       .map((row) => row.source)
       .take(5)
       .toList(growable: false);
 
+  bool get _hasBothAudioVersions =>
+      _rows.any((r) => r.source.audio == 'dub') &&
+      _rows.any((r) => r.source.audio == 'sub');
+
+  bool get _anySubtitles => _rows.any((r) => r.source.subtitles.isNotEmpty);
+
   @override
   Widget build(BuildContext context) {
     final height = MediaQuery.sizeOf(context).height;
+    final grouped = kDownloadAudioV2 && _hasBothAudioVersions;
+    final subRows = _rows.where((r) => r.source.audio == 'sub').toList();
+    final dubRows = _rows.where((r) => r.source.audio == 'dub').toList();
+    final otherRows = _rows
+        .where((r) => r.source.audio != 'sub' && r.source.audio != 'dub')
+        .toList();
+    final children = <Widget>[
+      if (grouped) ...[
+        _groupHeader('Original (Japanese) · English subtitles'),
+        ...subRows.map(_buildRow),
+        _groupHeader('English dub'),
+        ...dubRows.map(_buildRow),
+        if (otherRows.isNotEmpty) _groupHeader('Other sources'),
+        ...otherRows.map(_buildRow),
+      ] else
+        ..._rows.map(_buildRow),
+      if (kSubtitleObjectsV2 && !_anySubtitles)
+        const Padding(
+          padding: EdgeInsets.fromLTRB(20, 10, 20, 16),
+          child: Text(
+            'No subtitles from this server.',
+            style: TextStyle(color: Colors.white54, fontSize: 12),
+          ),
+        ),
+    ];
     return SafeArea(
       child: SizedBox(
         height: height * 0.62,
@@ -2159,16 +2290,46 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
                 ],
               ),
             ),
-            Expanded(
-              child: ListView.builder(
-                itemCount: _rows.length,
-                itemBuilder: (context, index) => _buildRow(_rows[index]),
-              ),
-            ),
+            Expanded(child: ListView(children: children)),
           ],
         ),
       ),
     );
+  }
+
+  Widget _groupHeader(String text) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
+        child: Text(
+          text,
+          style: const TextStyle(
+            color: Colors.white70,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.2,
+          ),
+        ),
+      );
+
+  String _audioBadge(StreamSource source) {
+    if (!kDownloadAudioV2) return '';
+    if (source.audio == 'dub') return ' · Dub';
+    if (source.audio == 'sub') return ' · Sub';
+    return '';
+  }
+
+  /// ` · EN subs`, ` · EN, JA subs`, or empty when the source has none.
+  String _subtitleBadge(StreamSource source) {
+    if (!kSubtitleObjectsV2) return '';
+    final codes = <String>[];
+    for (final sub in source.subtitles) {
+      var code = sub.language.trim().toLowerCase();
+      if (code.isEmpty) code = guessSubtitleLanguage(sub.url);
+      if (code.isEmpty) continue;
+      final short = code.length <= 3 ? code.toUpperCase() : code;
+      if (!codes.contains(short)) codes.add(short);
+    }
+    if (codes.isEmpty) return '';
+    return ' · ${codes.take(3).join(', ')} subs';
   }
 
   Widget _buildRow(_PickerRow row) {
@@ -2196,14 +2357,16 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
                       : Icons.movie_outlined),
               color: failed ? Theme.of(context).colorScheme.error : null,
             ),
-      title: Text('Source $number · $quality · ${_sizeText(row)}'),
+      title: Text(
+        'Source $number · $quality · ${_sizeText(row)}${_audioBadge(row.source)}',
+      ),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
           if (host.isNotEmpty)
             Text(
-              host,
+              host + _subtitleBadge(row.source),
               style: const TextStyle(color: Colors.white54, fontSize: 11),
             ),
           if (probe != null && probe.ok && !probe.hasSize)
@@ -2268,6 +2431,7 @@ String _resolveVariantUrl(String base, String reference) {
   }
   return Uri.parse(base).resolve(reference).toString();
 }
+
 class _ModuleErrorCard extends StatelessWidget {
   const _ModuleErrorCard({
     required this.host,
