@@ -102,6 +102,10 @@ Future<InstalledModule> installFixtureModule() async {
       'name': fixtureModuleName,
       'version': '1.0.0',
       'contractVersion': kSupportedContractVersion,
+      'moduleIdentityNumber': 1,
+      'moduleFamilyId': fixtureModuleId,
+      'moduleIdentity': fixtureModuleId,
+      'releaseTrack': 'stable',
       'config': {
         'runtime': {'entry': 'index.js'},
       },

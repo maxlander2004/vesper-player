@@ -51,13 +51,59 @@ class ModuleWebViewRuntime implements ModuleRuntime {
     }
 
     var manifest = <String, dynamic>{};
+    var manifestRead = false;
     final manifestFile = File(p.join(module.installPath, 'module.json'));
-    if (await manifestFile.exists()) {
-      try {
-        final decoded = jsonDecode(await manifestFile.readAsString());
-        if (decoded is Map) manifest = Map<String, dynamic>.from(decoded);
-      } catch (_) {
-        // A manifest we cannot read is not fatal: the default entry is used.
+    try {
+      final content = await manifestFile.readAsString();
+      final decoded = jsonDecode(content);
+      if (decoded is Map) {
+        manifest = Map<String, dynamic>.from(decoded);
+        manifestRead = true;
+      }
+    } catch (_) {
+      // A manifest we cannot read is not fatal: the default entry is used.
+    }
+
+    // V3 module manifest validation: runs right after the manifest is read,
+    // before entry-point resolution.
+    if (manifestRead) {
+      final identityNumber = manifest['moduleIdentityNumber'];
+      int? parsedIdentityNumber;
+      if (identityNumber is int) {
+        parsedIdentityNumber = identityNumber;
+      } else if (identityNumber is num) {
+        final d = identityNumber.toDouble();
+        if (d == d.truncateToDouble()) {
+          parsedIdentityNumber = identityNumber.toInt();
+        }
+      }
+      if (parsedIdentityNumber == null || parsedIdentityNumber <= 0) {
+        throw ModuleRuntimeException(
+          'V3 module moduleIdentityNumber must be a positive integer',
+        );
+      }
+
+      final moduleFamilyId = manifest['moduleFamilyId'];
+      if (moduleFamilyId is! String || moduleFamilyId.trim().isEmpty) {
+        throw ModuleRuntimeException(
+          'V3 module missing required field: moduleFamilyId',
+        );
+      }
+
+      final moduleIdentity = manifest['moduleIdentity'];
+      if (moduleIdentity is! String || moduleIdentity.trim().isEmpty) {
+        throw ModuleRuntimeException(
+          'V3 module missing required field: moduleIdentity',
+        );
+      }
+
+      final releaseTrack = manifest['releaseTrack'];
+      final track = releaseTrack is String ? releaseTrack.trim() : null;
+      if (track == null ||
+          !const <String>{'stable', 'beta', 'nightly'}.contains(track)) {
+        throw ModuleRuntimeException(
+          'V3 module releaseTrack must be stable, beta, or nightly',
+        );
       }
     }
 
