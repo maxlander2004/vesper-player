@@ -37,6 +37,7 @@ class _DetailScreenState extends State<DetailScreen> {
   MediaDetail? _detail;
   bool _loading = true;
   bool _busy = false;
+  String? _busyLabel;
   String? _error;
   String? _errorHost;
   String? _errorReason;
@@ -90,6 +91,15 @@ class _DetailScreenState extends State<DetailScreen> {
             _selectedSeason = 1;
           }
         });
+        // Warm the first episode while the user reads the page, so Play does
+        // not pay for the resolve.
+        if (detail.episodes.isNotEmpty) {
+          unawaited(state.resolveStreams(
+            widget.module,
+            widget.item,
+            detail.episodes.first,
+          ));
+        }
         return;
       } on ModuleRuntimeException catch (error) {
         final raw = error.message;
@@ -264,33 +274,58 @@ class _DetailScreenState extends State<DetailScreen> {
 
   // ---- play/download (unchanged logic) ----
 
+  /// Resolves through the shared cache: a Play followed by a Download (or a
+  /// warm-up) reuses one module answer instead of asking twice.
   Future<List<StreamSource>> _sourcesWithRetry(
-    dynamic runtime,
     MediaItem item,
     Episode? episode,
-  ) async {
-    for (var attempt = 0; attempt < 3; attempt++) {
-      try {
-        final sources = await runtime.sources(item, episode: episode);
-        if (sources.isNotEmpty) return List<StreamSource>.from(sources);
-      } catch (_) {}
-      if (attempt < 2) {
-        await Future<void>.delayed(const Duration(seconds: 1));
-      }
-    }
-    return const <StreamSource>[];
-  }
+  ) =>
+      context.read<AppState>().resolveStreams(widget.module, item, episode);
 
   Future<void> _play(Episode? episode) async {
     final state = context.read<AppState>();
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _busyLabel = 'Finding the stream…';
+    });
     try {
-      final runtime = await state.runtimeFor(widget.module);
-      final rawSources = await _sourcesWithRetry(runtime, widget.item, episode);
+      var playModule = widget.module;
+      var playItem = widget.item;
+      String? routedLabel;
+      String? routedReason;
+      var rawSources = await _sourcesWithRetry(widget.item, episode).timeout(
+        const Duration(seconds: 45),
+        onTimeout: () => const <StreamSource>[],
+      );
+      // The active plugin produced nothing: try the backup plugins in the
+      // user's priority order and say which one answered.
+      if (kPlaybackRoutingV2 &&
+          rawSources.isEmpty &&
+          state.backupPlugins &&
+          mounted) {
+        final routed = await state.router.routeSources(
+          _detail?.title ?? widget.item.title,
+          episodeNumber: episode?.number,
+          scope: state.downloadPluginScope,
+        );
+        if (routed != null && routed.sources.isNotEmpty) {
+          rawSources = routed.sources;
+          playModule = routed.module;
+          playItem = routed.item;
+          if (routed.usedFallback) {
+            routedLabel = routed.label;
+            routedReason = routed.primaryReason;
+          }
+        }
+      }
       if (!mounted) return;
       setState(() => _busy = false);
       if (rawSources.isEmpty) {
-        showSnack(context, 'The module returned no playable sources.');
+        showSnack(
+          context,
+          'No plugin returned a playable stream within 45 seconds. '
+          'Check the plugin or try another source.',
+        );
         return;
       }
       final sources = List<StreamSource>.from(rawSources)
@@ -317,17 +352,28 @@ class _DetailScreenState extends State<DetailScreen> {
       final epIndex = episode == null
           ? 0
           : (_detail?.episodes.indexOf(episode) ?? 0);
+      if (routedLabel != null && mounted) {
+        showSnack(
+          context,
+          'Using $routedLabel (plugin failed: $routedReason)',
+        );
+      }
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => PlayerScreen(
-            module: widget.module,
-            item: widget.item,
-            episode: episode,
+            module: playModule,
+            item: playItem,
+            episode: playModule.moduleId == widget.module.moduleId
+                ? episode
+                : null,
             source: picked,
             sources: sources,
             sourceIndex: sources.indexOf(picked),
-            episodes: _detail?.episodes,
-            episodeIndex: epIndex,
+            episodes: playModule.moduleId == widget.module.moduleId
+                ? _detail?.episodes
+                : null,
+            episodeIndex:
+                playModule.moduleId == widget.module.moduleId ? epIndex : null,
           ),
         ),
       );
@@ -614,10 +660,12 @@ class _DetailScreenState extends State<DetailScreen> {
       return;
     }
     if (!await state.ensureDownloadLocation(context) || !mounted) return;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _busyLabel = 'Preparing download…';
+    });
     try {
-      final runtime = await state.runtimeFor(widget.module);
-      var sources = await _sourcesWithRetry(runtime, widget.item, episode);
+      var sources = await _sourcesWithRetry(widget.item, episode);
       String? chosenPluginId;
       MediaItem queueItem = widget.item;
       String? routedLabel;
@@ -784,7 +832,6 @@ class _DetailScreenState extends State<DetailScreen> {
   }
 
   Future<List<(Episode, List<StreamSource>)>> _resolveSourcesParallel(
-    dynamic runtime,
     List<Episode> episodes,
     int limit,
   ) async {
@@ -799,7 +846,7 @@ class _DetailScreenState extends State<DetailScreen> {
         final index = next++;
         if (index >= episodes.length) return;
         final episode = episodes[index];
-        final sources = await _sourcesWithRetry(runtime, widget.item, episode);
+        final sources = await _sourcesWithRetry(widget.item, episode);
         results[index] = (episode, sources);
       }
     }
@@ -823,12 +870,14 @@ class _DetailScreenState extends State<DetailScreen> {
     if (!mounted) return;
     if (!await _confirmSpace(0) || !mounted) return;
 
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _busyLabel = 'Preparing downloads…';
+    });
     var queued = 0;
     var skipped = 0;
     var already = 0;
     try {
-      final runtime = await state.runtimeFor(widget.module);
       // Skip rows already in the queue, then resolve the rest in parallel (four
       // at a time). Nothing is probed here: sources are inserted immediately and
       // the pump prepares each one, respecting the concurrency setting.
@@ -849,7 +898,6 @@ class _DetailScreenState extends State<DetailScreen> {
         }
       }
       final resolved = await _resolveSourcesParallel(
-        runtime,
         pending,
         kDownloadStartV2 ? 4 : 1,
       );
@@ -1105,10 +1153,13 @@ class _DetailScreenState extends State<DetailScreen> {
                   alignment: Alignment.center,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
-                    children: const [
-                      CircularProgressIndicator(),
-                      SizedBox(height: 12),
-                      Text('Loading…', style: TextStyle(color: Colors.white70)),
+                    children: [
+                      const CircularProgressIndicator(),
+                      const SizedBox(height: 12),
+                      Text(
+                        _busyLabel ?? 'Loading…',
+                        style: const TextStyle(color: Colors.white70),
+                      ),
                     ],
                   ),
                 ),
@@ -1694,10 +1745,13 @@ class _DetailScreenState extends State<DetailScreen> {
                 alignment: Alignment.center,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
-                  children: const [
-                    CircularProgressIndicator(),
-                    SizedBox(height: 12),
-                    Text('Loading…', style: TextStyle(color: Colors.white70)),
+                  children: [
+                    const CircularProgressIndicator(),
+                    const SizedBox(height: 12),
+                    Text(
+                      _busyLabel ?? 'Loading…',
+                      style: const TextStyle(color: Colors.white70),
+                    ),
                   ],
                 ),
               ),

@@ -540,8 +540,12 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
   Future<void> _refreshSource() async {
     try {
-      final runtime = await _state.runtimeFor(widget.module);
-      final sources = await runtime.sources(_currentItem, episode: _currentEpisode);
+      final sources = await _state.resolveStreams(
+        widget.module,
+        _currentItem,
+        _currentEpisode,
+        refresh: true,
+      );
       if (sources.isEmpty) return;
       final currentQuality = _source.quality;
       StreamSource chosen = sources.first;
