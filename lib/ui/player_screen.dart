@@ -896,7 +896,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       builder: (_) => PlayerQueueSheet(
         episodes: _episodes,
         currentIndex: _currentEpisodeIndex,
-        isLive: _isLive,
+        isLive: false,
         onSelected: (i) {
           Navigator.of(context).pop();
           unawaited(_switchEpisode(i));
@@ -907,7 +907,7 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   Future<void> _switchEpisode(int newIndex) async {
     if (newIndex < 0 || newIndex >= _episodes.length) return;
-    if (!_isLive) unawaited(_saveProgress());
+    unawaited(_saveProgress());
     final state = _state;
     _sawVideo = false;
     _firstFrameTimer?.cancel();
