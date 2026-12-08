@@ -128,7 +128,8 @@ class ModuleWebViewRuntime implements ModuleRuntime {
           !await engine.hasFunction('extractDetails') &&
           !await engine.hasFunction('home') &&
           !await engine.hasFunction('getHome') &&
-          !await engine.hasFunction('extractHome')) {
+          !await engine.hasFunction('extractHome') &&
+          !await engine.hasFunction('liveHome')) {
         throw ModuleRuntimeException(
           '${module.name} loaded but exported none of the Contract V4 functions.',
         );
@@ -184,6 +185,7 @@ class ModuleWebViewRuntime implements ModuleRuntime {
     'extractHome',
     'home',
     'getHome',
+    'liveHome',
   ];
 
   Future<String?> _firstHomeFunction() async {

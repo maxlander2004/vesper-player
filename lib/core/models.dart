@@ -316,6 +316,7 @@ class MediaItem {
     this.subtitle,
     this.poster,
     this.payload = const {},
+    this.isLive = false,
   });
 
   final String id;
@@ -323,6 +324,7 @@ class MediaItem {
   final String? subtitle;
   final String? poster;
   final Map<String, dynamic> payload;
+  final bool isLive;
 
   factory MediaItem.fromJson(Map<String, dynamic> json) {
     final id = (json['id'] ?? json['href'] ?? json['url'] ?? json['link'] ?? '')
@@ -337,6 +339,7 @@ class MediaItem {
       subtitle: json['subtitle']?.toString() ?? json['year']?.toString(),
       poster: json['poster']?.toString() ?? json['image']?.toString(),
       payload: json,
+      isLive: json['isLive'] == true || json['live'] == true,
     );
   }
 
@@ -346,6 +349,7 @@ class MediaItem {
         'title': title,
         if (subtitle != null) 'subtitle': subtitle,
         if (poster != null) 'poster': poster,
+        'isLive': isLive,
       };
 }
 
@@ -357,6 +361,7 @@ class Episode {
     this.season = 1,
     this.overview,
     this.thumbnail,
+    this.isLive = false,
   });
 
   final String id;
@@ -365,6 +370,7 @@ class Episode {
   final int season;
   final String? overview;
   final String? thumbnail;
+  final bool isLive;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -373,6 +379,7 @@ class Episode {
         'season': season,
         if (overview != null) 'overview': overview,
         if (thumbnail != null) 'thumbnail': thumbnail,
+        'isLive': isLive,
       };
 
   String get label {
@@ -399,6 +406,7 @@ class Episode {
       season: (json['season'] as num?)?.toInt() ?? 1,
       overview: json['overview']?.toString(),
       thumbnail: json['thumbnail']?.toString() ?? json['image']?.toString(),
+      isLive: json['isLive'] == true || json['live'] == true,
     );
   }
 }
