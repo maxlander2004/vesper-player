@@ -151,6 +151,11 @@ class _PlayerScreenState extends State<PlayerScreen>
       ? _currentItem.title
       : '${_currentItem.title} · ${_currentEpisode!.label}';
 
+  bool get _isLive =>
+      widget.item.isLive ||
+      (_currentItem.isLive) ||
+      (_currentEpisode?.isLive ?? false);
+
   @override
   void initState() {
     super.initState();
@@ -267,7 +272,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       unawaited(_handlePlaybackError(m));
     }));
     _subs.add(_player.stream.completed.listen((completed) {
-      if (completed && mounted && _autoplayNext && _episodes.isNotEmpty) {
+      if (!_isLive && completed && mounted && _autoplayNext && _episodes.isNotEmpty) {
         final next = _currentEpisodeIndex + 1;
         if (next < _episodes.length) {
           unawaited(_switchEpisode(next));
@@ -298,8 +303,8 @@ class _PlayerScreenState extends State<PlayerScreen>
       final state = context.read<AppState>();
       setState(() {
         _allowAutoRotate = state.playerAutoRotate;
-        _autoplayNext = state.playerAutoplayNext;
-        _skipIntroSeconds = state.playerSkipIntroSeconds;
+        _autoplayNext = _isLive ? false : state.playerAutoplayNext;
+        _skipIntroSeconds = _isLive ? 0 : state.playerSkipIntroSeconds;
       });
     } catch (_) {}
   }
@@ -837,7 +842,9 @@ class _PlayerScreenState extends State<PlayerScreen>
   Future<void> _open() async {
     try {
       _sawVideo = false;
-      final resume = await _state.resumeFor(widget.module.moduleId, _itemId);
+      final resume = _isLive
+          ? null
+          : await _state.resumeFor(widget.module.moduleId, _itemId);
       final headers = _state.playerResilience
           ? playbackHeaders(_source.headers, _source.url)
           : mergedDownloadHeaders(_source.headers, _source.url);
@@ -926,10 +933,12 @@ class _PlayerScreenState extends State<PlayerScreen>
       _subtitleTracks
         ..clear()
         ..addAll(_subtitleTracksFor(chosen));
-      final resume = await _state.resumeFor(
-        widget.module.moduleId,
-        '${_currentItem.id}:${_episodes[newIndex].id}',
-      );
+      final resume = _isLive
+          ? null
+          : await _state.resumeFor(
+              widget.module.moduleId,
+              '${_currentItem.id}:${_episodes[newIndex].id}',
+            );
       await _player.open(
         Media(
           chosen.url,
@@ -954,7 +963,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _busy = false;
 
   Future<void> _saveProgress() async {
-    if (!mounted) return;
+    if (!mounted || _isLive) return;
     if (_position.inMilliseconds < 5000) return;
     await _state.saveProgress(
       widget.module.moduleId,
@@ -1322,7 +1331,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                     });
                   },
                   onSubtitleTap: () {},
-                  playerTrackSheet: _state.playerTrackSheet,
+                  playerTrackSheet: !_isLive && _state.playerTrackSheet,
+                  isLive: _isLive,
                   onSkipIntro: _skipIntro,
                   skipIntroSeconds: _skipIntroSeconds,
                   onTitleLongPress: () => unawaited(_showDiagnostics()),

@@ -59,6 +59,7 @@ class SynthetiqControls extends StatefulWidget {
     required this.onAspectRatioTap,
     required this.onSubtitleTap,
     this.playerTrackSheet = true,
+    this.isLive = false,
     required this.onSkipIntro,
     this.skipIntroSeconds = 0,
     this.onTitleLongPress,
@@ -90,6 +91,7 @@ class SynthetiqControls extends StatefulWidget {
   final VoidCallback onAspectRatioTap;
   final VoidCallback onSubtitleTap;
   final bool playerTrackSheet;
+  final bool isLive;
   final VoidCallback onSkipIntro;
 
   /// 0 hides the Skip intro button entirely.
@@ -963,15 +965,16 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              StreamBuilder<Duration>(
-                stream: widget.player.stream.position,
-                builder: (_, snap) {
-                  final pos = snap.data ?? widget.player.state.position;
-                  final dur = widget.player.state.duration;
-                  final v = dur.inMilliseconds <= 0
-                      ? 0.0
-                      : (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0);
-                  return Slider(
+              if (!widget.isLive)
+                StreamBuilder<Duration>(
+                  stream: widget.player.stream.position,
+                  builder: (_, snap) {
+                    final pos = snap.data ?? widget.player.state.position;
+                    final dur = widget.player.state.duration;
+                    final v = dur.inMilliseconds <= 0
+                        ? 0.0
+                        : (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0);
+                    return Slider(
                     value: v,
                     activeColor: _accent,
                     onChanged: (nv) {
@@ -986,12 +989,13 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
                   );
                 },
               ),
-              Row(
-                children: [
-                  StreamBuilder<Duration>(
-                    stream: widget.player.stream.position,
-                    builder: (_, snap) => Text(
-                      _format(snap.data ?? widget.player.state.position),
+              if (!widget.isLive)
+                Row(
+                  children: [
+                    StreamBuilder<Duration>(
+                      stream: widget.player.stream.position,
+                      builder: (_, snap) => Text(
+                        _format(snap.data ?? widget.player.state.position),
                       style: const TextStyle(color: Colors.white70, fontSize: 11),
                     ),
                   ),
