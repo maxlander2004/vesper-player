@@ -1,14 +1,17 @@
 {
-  "version": "0.1.96",
-  "build": 10293,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.96/app-release.apk",
-  "sha256": "cebf32981215508999f8452f69ad66537de36f0da49bbf4d18a1234cf8a210ae",
-  "sizeBytes": 169843336,
+  "version": "0.1.97",
+  "build": 10294,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.97/app-release.apk",
+  "sha256": "60a1804860f051f38f9fcd65a08c2163dae1c8982bb2c8bd4587be1073bdff69",
+  "sizeBytes": 169925392,
   "changelog": [
-    "Merge remote-tracking branch 'origin/main'",
-    "Add widget tests for source/quality picker",
-    "Log swallowed errors in UI catch blocks instead of ignoring them",
-    "Remove legacy HLS quality parser; use chooseVariant everywhere",
-    "Refresh check.json for v0.1.95 [skip ci]"
+    "Merge remote main into feature branch",
+    "Add queue sheet and live playback tests",
+    "Gate live TV and queue behavior behind feature flags",
+    "Add live playback rules for live channels",
+    "Fix queue sheet live flag reference in player screen",
+    "Add live TV capability handling to module runtime",
+    "Add in-player queue sheet for episodes and live channels",
+    "Refresh check.json for v0.1.96 [skip ci]"
   ]
 }
