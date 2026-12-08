@@ -157,7 +157,7 @@ class _DetailScreenState extends State<DetailScreen> {
           bestItem = items.first;
           break;
         }
-      } catch (_) {}
+      } on Exception catch (error) { debugPrint('detail_screen: search backup module: $error'); }
     }
     if (bestModule == null || bestItem == null || !mounted) {
       showSnack(context, 'No other source found for this title.');
@@ -352,7 +352,7 @@ class _DetailScreenState extends State<DetailScreen> {
         for (final s in extra) {
           if (seen.add(s.url)) aggregated.add(s);
         }
-      } catch (_) {
+      } on Exception catch (error) { debugPrint('detail_screen: resolve backup streams: $error');
         // Ignore a failing backup copy; the primary answer still stands.
       }
     }
@@ -490,7 +490,7 @@ class _DetailScreenState extends State<DetailScreen> {
         try {
           final r = await _probeSource(s);
           return (s, r);
-        } catch (_) {
+        } on Exception catch (error) { debugPrint('detail_screen: probe source: $error');
           return (s, null);
         }
       }));
@@ -561,7 +561,7 @@ class _DetailScreenState extends State<DetailScreen> {
         }
         // Single media playlist: one row.
         expanded.add(source);
-      } catch (_) {
+      } on Exception catch (error) { debugPrint('detail_screen: expand HLS variants: $error');
         expanded.add(source);
       }
     }
@@ -2191,7 +2191,7 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
         return '$host|$signature';
       }
       return '$host|${text.hashCode}';
-    } catch (_) {
+    } on Exception catch (error) { debugPrint('detail_screen: compute source signature: $error');
       return '$host|${source.url}';
     }
   }
@@ -2267,11 +2267,11 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
         try {
           row.resultsByQuality[quality] =
               await row.probesByQuality[quality]!;
-        } catch (_) {
+        } on Exception catch (error) { debugPrint('detail_screen: probe quality: $error');
           row.resultsByQuality[quality] = null;
         }
       }
-    } catch (_) {
+    } on Exception catch (error) { debugPrint('detail_screen: parse source qualities: $error');
       final quality =
           source.quality.trim().isEmpty ? 'auto' : source.quality.trim();
       row.qualities = <String>[quality];
@@ -2279,7 +2279,7 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
       row.probesByQuality[quality] = _probeSource(source);
       try {
         row.resultsByQuality[quality] = await row.probesByQuality[quality]!;
-      } catch (_) {
+      } on Exception catch (error) { debugPrint('detail_screen: probe quality: $error');
         row.resultsByQuality[quality] = null;
       }
     } finally {

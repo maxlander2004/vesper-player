@@ -46,7 +46,7 @@ class LibraryScreen extends StatelessWidget {
             try {
               item = MediaItem.fromJson(
                   jsonDecode(saved.payload) as Map<String, dynamic>);
-            } catch (_) {
+            } on Exception catch (error) { debugPrint('library_screen: decode saved payload: $error');
               item = MediaItem(id: saved.key, title: saved.title, poster: saved.poster);
             }
             Navigator.of(context).push(

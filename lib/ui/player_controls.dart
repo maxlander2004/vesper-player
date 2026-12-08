@@ -166,16 +166,16 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
   Future<void> _initLevels() async {
     try {
       _brightness = await ScreenBrightness().application;
-    } catch (_) {
+    } on Exception catch (error) { debugPrint('player_controls: read application brightness: $error');
       try {
         _brightness = await ScreenBrightness().system;
-      } catch (_) {
+      } on Exception catch (error) { debugPrint('player_controls: read system brightness: $error');
         _brightness = 0.5;
       }
     }
     try {
       _volume = await VolumeController.instance.getVolume();
-    } catch (_) {
+    } on Exception catch (error) { debugPrint('player_controls: read volume: $error');
       _volume = widget.player.state.volume / 100.0;
     }
     if (mounted) setState(() {});
@@ -592,18 +592,18 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
   void _applySubtitleProps() {
     try {
       (widget.player.platform as dynamic)?.setProperty('sub-delay', _subtitleDelay.toString());
-    } catch (_) {}
+    } on Exception catch (error) { debugPrint('player_controls: set sub-delay: $error'); }
     final scales = [0.8, 1.0, 1.3];
     try {
       (widget.player.platform as dynamic)
           ?.setProperty('sub-scale', (scales[_subtitleSizeIndex.clamp(0, 2)]).toString());
-    } catch (_) {}
+    } on Exception catch (error) { debugPrint('player_controls: set sub-scale: $error'); }
     try {
       (widget.player.platform as dynamic)?.setProperty(
         'sub-back-color',
         _subtitleBg ? '#80000000' : '#00000000',
       );
-    } catch (_) {}
+    } on Exception catch (error) { debugPrint('player_controls: set sub-back-color: $error'); }
   }
 
   Future<void> _addSubtitleFile() async {

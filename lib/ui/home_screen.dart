@@ -191,7 +191,7 @@ class _HomeScreenState extends State<HomeScreen>
     try {
       item = MediaItem.fromJson(
           jsonDecode(entry.payload ?? '{}') as Map<String, dynamic>);
-    } catch (_) {
+    } on Exception catch (error) { debugPrint('home_screen: decode continue-watching item: $error');
       item = MediaItem(id: entry.itemId, title: entry.title, poster: entry.poster);
     }
     Episode? episode;
@@ -199,7 +199,7 @@ class _HomeScreenState extends State<HomeScreen>
       try {
         episode = Episode.fromJson(
             jsonDecode(entry.episodeJson!) as Map<String, dynamic>);
-      } catch (_) {}
+      } on Exception catch (error) { debugPrint('home_screen: decode episode json: $error'); }
     }
     // Opening is a real wait (detail + stream), so show one honest state and
     // remove it before the player is pushed.
@@ -276,7 +276,7 @@ class _HomeScreenState extends State<HomeScreen>
             ));
           }
           episodes = detail.episodes;
-        } catch (_) {}
+        } on Exception catch (error) { debugPrint('home_screen: load detail episodes: $error'); }
       } else {
         // Try to load episodes for next/prev without blocking too long.
         try {
@@ -285,7 +285,7 @@ class _HomeScreenState extends State<HomeScreen>
           episodes = detail.episodes;
           final idx = episodes.indexWhere((e) => e.id == episode!.id);
           if (idx >= 0) episodeIndex = idx;
-        } catch (_) {}
+        } on Exception catch (error) { debugPrint('home_screen: load detail episodes: $error'); }
       }
       if (episode != null) {
         final idx = episodes.indexWhere((e) => e.id == episode!.id);

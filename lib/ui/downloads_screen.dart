@@ -560,7 +560,7 @@ class _DownloadsV2State extends State<_DownloadsV2> {
           ));
         }
       }
-    } catch (_) {}
+    } on Exception catch (error) { debugPrint('downloads_screen: scan sidecar subtitles: $error'); }
     InstalledModule? module;
     for (final m in _state.installed) {
       if (m.moduleId == entry.moduleId) {
@@ -2410,7 +2410,7 @@ class _DownloadCard extends StatelessWidget {
                       }
                     }
                   }
-                } catch (_) {}
+                } on Exception catch (error) { debugPrint('downloads_screen: scan sidecar subtitles: $error'); }
                 final label = subs.isEmpty
                     ? 'Subtitles: none found'
                     : 'Subtitles: ${subs.join(', ')}';
