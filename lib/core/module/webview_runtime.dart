@@ -507,22 +507,61 @@ class ModuleWebViewRuntime implements ModuleRuntime {
             result['defaultQuality'] ??
             'auto')
         .toString();
-    String serverNameOf(Map<String, dynamic> m) =>
-        (m['name'] ?? m['label'] ?? m['server'] ?? m['title'] ?? '')
-            .toString()
-            .trim();
+    String serverNameOf(Map<String, dynamic> m) {
+      final raw = (m['name'] ?? m['label'] ?? m['server'] ?? m['title'] ?? '')
+          .toString()
+          .trim();
+      if (raw.isEmpty) return '';
+      // A value that is just a quality label (320/480/720/1080, with or
+      // without a trailing 'p') is not a server name. Dropping it keeps the
+      // UI from showing "720p" as a server subtitle while the quality chip
+      // says "auto".
+      if (RegExp(r'^\d{3,4}p?$', caseSensitive: false).hasMatch(raw)) {
+        return '';
+      }
+      return raw;
+    }
 
     String normalizeQuality(Map<String, dynamic> m, String fallback) {
-      final label = (m['label'] ?? m['quality'] ?? '').toString().trim();
-      if (RegExp(r'^\d{3,4}p$').hasMatch(label)) return label;
+      // 1. Prefer explicit quality/height fields over anything derived from
+      //    the server name.
+      String label = '';
+      final rawQuality = m['quality'];
+      if (rawQuality != null) {
+        if (rawQuality is num) {
+          final h = rawQuality.toInt();
+          if (h > 0) return '${h}p';
+        }
+        label = rawQuality.toString().trim();
+      }
+      if (label.isEmpty) {
+        label = (m['label'] ?? '').toString().trim();
+      }
+      // Bare number (320/480/720/1080) -> append 'p'.
+      if (RegExp(r'^\d{3,4}$').hasMatch(label)) label = '${label}p';
+      if (RegExp(r'^\d{3,4}p$', caseSensitive: false).hasMatch(label)) {
+        return label;
+      }
       final height = m['height'];
       if (height != null) {
         final h = height is num ? height.toInt() : int.tryParse('$height');
         if (h != null && h > 0) return '${h}p';
       }
+      // 2. Recover a quality from name/server/title when they look like one.
+      for (final key in const <String>['name', 'server', 'title']) {
+        final v = (m[key] ?? '').toString().trim();
+        if (v.isEmpty) continue;
+        var candidate = v;
+        if (RegExp(r'^\d{3,4}$').hasMatch(candidate)) {
+          candidate = '${candidate}p';
+        }
+        if (RegExp(r'^\d{3,4}p$', caseSensitive: false).hasMatch(candidate)) {
+          return candidate;
+        }
+      }
+      // 3. Keep a meaningful non-numeric label (e.g. 'Auto', 'Source 2').
       if (label.isNotEmpty && label.toLowerCase() != 'auto' &&
           label.toLowerCase() != 'source') {
-        // keep a non-numeric but meaningful label (e.g. 'Auto', 'Source 2')
         if (RegExp(r'^\d').hasMatch(label)) return label;
       }
       return fallback.isNotEmpty ? fallback : topLevelQuality;
@@ -678,7 +717,7 @@ class ModuleWebViewRuntime implements ModuleRuntime {
     }
   }
 
-  // ── helpers ────────────────────────────────────────────────────────────────
+  // ── helpers ──────────────────────────────────────────────────────────────
 
   Future<bool> _has(String function) async =>
       _engine?.hasFunction(function) ?? false;
