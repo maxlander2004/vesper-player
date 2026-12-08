@@ -1993,6 +1993,24 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
     return '${probe.isEstimate ? '~' : ''}${formatBytes(probe.total)}';
   }
 
+  /// Why a playable source still has no size, said under the row instead of a
+  /// bare "Size unknown".
+  String _sizeUnknownNote(ProbeResult probe) {
+    var reason = probe.reason.trim();
+    const prefix = 'Size unavailable - ';
+    if (reason.toLowerCase().startsWith(prefix.toLowerCase())) {
+      reason = reason.substring(prefix.length).trim();
+    }
+    final low = reason.toLowerCase();
+    if (reason.isEmpty ||
+        low == 'size unknown' ||
+        low.contains('no bandwidth') ||
+        low.contains('no bitrate')) {
+      return 'Size unknown - playlist has no bitrate';
+    }
+    return 'Size unknown - $reason';
+  }
+
   List<StreamSource> _alternatesFor(_PickerRow chosen) => _rows
       .where((row) => row.id != chosen.id && row.source.url != chosen.source.url)
       .map((row) => row.source)
@@ -2070,6 +2088,11 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
           if (host.isNotEmpty)
             Text(
               host,
+              style: const TextStyle(color: Colors.white54, fontSize: 11),
+            ),
+          if (probe != null && probe.ok && !probe.hasSize)
+            Text(
+              _sizeUnknownNote(probe),
               style: const TextStyle(color: Colors.white54, fontSize: 11),
             ),
           if (failed && probe.reason.isNotEmpty)

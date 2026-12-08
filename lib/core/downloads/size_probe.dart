@@ -339,59 +339,127 @@ int? estimateHlsSizeFromText({
 }
 
 /// Counts the media segments and sums their durations in a media playlist.
-({List<String> segments, double duration}) _parseMediaPlaylist(
+({List<String> segments, List<double> durations, double duration})
+    _parseMediaPlaylist(
   String text,
   String baseUrl,
 ) {
   final segments = <String>[];
+  final durations = <double>[];
   var duration = 0.0;
+  var pending = 0.0;
   for (final raw in text.split('\n')) {
     final line = raw.trim();
     if (line.isEmpty) continue;
     if (line.startsWith('#EXTINF')) {
       final m = RegExp(r'#EXTINF:([0-9.]+)').firstMatch(line);
-      duration += double.tryParse(m?.group(1) ?? '') ?? 0;
+      pending = double.tryParse(m?.group(1) ?? '') ?? 0;
+      duration += pending;
       continue;
     }
     if (line.startsWith('#')) continue;
     segments.add(_resolve(baseUrl, line));
+    durations.add(pending);
+    pending = 0;
   }
-  return (segments: segments, duration: duration);
+  return (segments: segments, durations: durations, duration: duration);
 }
 
-/// Probes one segment's size with HEAD, falling back to a `Range: bytes=0-0`
-/// GET. Returns 0 when the host will not say.
-Future<int> _segmentBytes(Dio dio, String url, Map<String, String> headers) async {
+/// One sampled piece: bytes counted, the exact piece size when the host said
+/// it, and why sampling failed otherwise.
+class _SegmentSample {
+  const _SegmentSample({
+    this.bytes = 0,
+    this.pieceBytes = 0,
+    this.duration = 0,
+    this.error = '',
+  });
+
+  final int bytes;
+  final int pieceBytes;
+  final double duration;
+  final String error;
+}
+
+/// Measures one piece with `Range: bytes=0-65535`.
+///
+/// A 206 with Content-Range (or a 200 with Content-Length) gives the exact
+/// piece size. When the host ignores Range and streams chunked, the piece body
+/// is read up to a hard cap so its real size is still measured.
+Future<_SegmentSample> _sampleSegment(
+  Dio dio,
+  String url,
+  Map<String, String> headers,
+  double duration,
+) async {
+  const rangeCap = 64 * 1024;
+  const hardCap = 4 * 1024 * 1024;
   final merged = mergedDownloadHeaders(headers, url);
-  try {
-    final head = await dio.head<void>(url, options: Options(headers: merged));
-    final length = int.tryParse(
-      head.headers.value(Headers.contentLengthHeader) ?? '',
-    );
-    if (length != null && length > 0) return length;
-  } on Object {
-    // Fall through to a range GET.
-  }
   try {
     final response = await dio.get<ResponseBody>(
       url,
       options: Options(
         responseType: ResponseType.stream,
-        headers: {...merged, 'Range': 'bytes=0-0'},
+        headers: {...merged, 'Range': 'bytes=0-${rangeCap - 1}'},
+        validateStatus: (s) => s != null,
       ),
     );
+    final status = response.statusCode ?? 0;
+    final contentType = response.headers.value('content-type') ?? '';
     final total =
         parseContentRangeTotal(response.headers.value('content-range'));
-    await _cancelProbeBody(response.data);
-    if (total != null && total > 0) return total;
     final length = int.tryParse(
       response.headers.value(Headers.contentLengthHeader) ?? '',
     );
-    if (length != null && length > 0) return length;
-  } on Object {
-    // Unknown.
+    final ct = contentType.toLowerCase();
+    if (status >= 400) {
+      await _cancelProbeBody(response.data);
+      return _SegmentSample(duration: duration, error: 'HTTP $status');
+    }
+    if (ct.contains('text/html') || ct.contains('json')) {
+      await _cancelProbeBody(response.data);
+      return _SegmentSample(
+        duration: duration,
+        error: 'HTML/JSON page instead of a piece',
+      );
+    }
+    if (total != null && total > 0) {
+      await _cancelProbeBody(response.data);
+      return _SegmentSample(
+        bytes: total,
+        pieceBytes: total,
+        duration: duration,
+      );
+    }
+    if (status == 200 && length != null && length > 0) {
+      await _cancelProbeBody(response.data);
+      return _SegmentSample(
+        bytes: length,
+        pieceBytes: length,
+        duration: duration,
+      );
+    }
+    final body = response.data;
+    if (body == null) {
+      return _SegmentSample(duration: duration, error: 'Empty response body');
+    }
+    var read = 0;
+    await for (final chunk in body.stream) {
+      read += chunk.length;
+      if (read >= hardCap) break;
+    }
+    if (read == 0) {
+      return _SegmentSample(duration: duration, error: 'Piece sent no bytes');
+    }
+    // Under the hard cap the whole piece arrived, so this is its real size.
+    return _SegmentSample(
+      bytes: read,
+      pieceBytes: read < hardCap ? read : 0,
+      duration: duration,
+    );
+  } on Object catch (error) {
+    return _SegmentSample(duration: duration, error: '$error');
   }
-  return 0;
 }
 
 Future<void> _cancelProbeBody(ResponseBody? body) async {
@@ -426,29 +494,60 @@ Future<HlsSizeResult> estimateHlsSizeFromSegments({
       reason: 'Size unavailable - no media segments to measure',
     );
   }
-  final sample = segments.take(sampleCount).toList(growable: false);
-  final sizes = <int>[];
-  for (final url in sample) {
-    final bytes = await _segmentBytes(d, url, headers);
-    if (bytes > 0) sizes.add(bytes);
+  final samples = <_SegmentSample>[];
+  for (var i = 0; i < segments.length && samples.length < sampleCount; i++) {
+    samples.add(await _sampleSegment(
+      d,
+      segments[i],
+      headers,
+      i < parsed.durations.length ? parsed.durations[i] : 0,
+    ));
   }
-  if (sizes.isEmpty) {
+  final measured = samples.where((s) => s.bytes > 0).toList();
+  if (measured.isEmpty) {
+    final reason = samples
+        .map((s) => s.error)
+        .firstWhere((e) => e.isNotEmpty, orElse: () => 'no piece answered');
+    return HlsSizeResult(
+      bytes: 0,
+      isEstimate: true,
+      reason: 'Size unavailable - sampling failed: $reason',
+    );
+  }
+  final exact = measured.where((s) => s.pieceBytes > 0).toList();
+  if (exact.isNotEmpty) {
+    final average =
+        exact.fold<int>(0, (a, s) => a + s.pieceBytes) / exact.length;
+    final estimate = (average * segments.length).round();
+    final method = exact.length == 1
+        ? 'HLS estimate (1 of ${segments.length} pieces sampled)'
+        : 'HLS estimate (${exact.length} of ${segments.length} pieces sampled,'
+            ' ~${(average / (1024 * 1024)).toStringAsFixed(2)} MB each)';
+    return HlsSizeResult(
+      bytes: estimate,
+      isEstimate: true,
+      reason: method,
+    );
+  }
+  // Every sample hit the cap: extrapolate from the bytes read per second of
+  // playlist time instead of pretending each piece is the cap.
+  final sampledSeconds =
+      measured.fold<double>(0, (a, s) => a + s.duration);
+  final sampledBytes = measured.fold<int>(0, (a, s) => a + s.bytes);
+  if (sampledSeconds <= 0 || parsed.duration <= 0) {
     return const HlsSizeResult(
       bytes: 0,
       isEstimate: true,
-      reason: 'Size unavailable - segment probe failed',
+      reason: 'Size unavailable - pieces too large to sample',
     );
   }
-  final average = sizes.reduce((a, b) => a + b) / sizes.length;
-  final estimate = (average * segments.length).round();
-  final method = sizes.length == 1
-      ? 'HLS estimate (1 of ${segments.length} segments sampled)'
-      : 'HLS estimate (${sizes.length} of ${segments.length} segments sampled,'
-          ' ~${(average / (1024 * 1024)).toStringAsFixed(2)} MB each)';
+  final estimate =
+      (sampledBytes / sampledSeconds * parsed.duration).round();
   return HlsSizeResult(
     bytes: estimate,
     isEstimate: true,
-    reason: method,
+    reason: 'HLS estimate (${measured.length} of ${segments.length} pieces '
+        'sampled, ~${(sampledBytes / sampledSeconds * 8 / 1000).toStringAsFixed(0)} kbps)',
   );
 }
 
