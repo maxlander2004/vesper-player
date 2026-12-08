@@ -38,7 +38,7 @@ class WebviewJsEngine {
   static const String channelName = 'SynthetiqHost';
   static const Duration _pageTimeout = Duration(seconds: 20);
   static const Duration _callTimeout = Duration(seconds: 120);
-  static const int _maxBodyLength = 20 * 1024 * 1024;
+  static const int _maxBodyLength = 4 * 1024 * 1024;
 
   final Dio _dio;
   final Map<String, Completer<String>> _calls = {};

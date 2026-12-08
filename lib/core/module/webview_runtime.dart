@@ -78,6 +78,7 @@ class ModuleWebViewRuntime implements ModuleRuntime {
       await engine.loadScript(source);
       if (!await engine.hasFunction('searchResults') &&
           !await engine.hasFunction('discoveryHome') &&
+          !await engine.hasFunction('discoveryFeed') &&
           !await engine.hasFunction('extractDetails') &&
           !await engine.hasFunction('home') &&
           !await engine.hasFunction('getHome') &&
@@ -453,19 +454,27 @@ class ModuleWebViewRuntime implements ModuleRuntime {
           index++;
           final episode = Map<String, dynamic>.from(entry);
           final number = (episode['number'] as num?)?.toInt() ??
-              int.tryParse('${episode['number']}') ??
+              (episode['episodeNumber'] as num?)?.toInt() ??
+              int.tryParse('${episode['number'] ?? episode['episodeNumber']}') ??
               index;
+          final season = (episode['season'] as num?)?.toInt() ??
+              (episode['seasonNumber'] as num?)?.toInt() ??
+              1;
           episodes.add(
             Episode(
-              id: (episode['href'] ?? episode['url'] ?? episode['id'] ?? '')
+              id: (episode['href'] ??
+                      episode['url'] ??
+                      episode['id'] ??
+                      '')
                   .toString(),
               title: (episode['title'] ?? episode['name'] ?? 'Episode $number')
                   .toString(),
               number: number,
-              season: (episode['season'] as num?)?.toInt() ?? 1,
-              overview: episode['overview']?.toString(),
-              thumbnail: episode['image']?.toString() ??
-                  episode['thumbnail']?.toString(),
+              season: season <= 0 ? 1 : season,
+              overview: (episode['overview'] ?? episode['description'])
+                  ?.toString(),
+              thumbnail: (episode['image'] ?? episode['thumbnail'])
+                  ?.toString(),
             ),
           );
         }
@@ -494,28 +503,122 @@ class ModuleWebViewRuntime implements ModuleRuntime {
     final result =
         raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
 
+    final topLevelQuality = (result['quality'] ??
+            result['defaultQuality'] ??
+            'auto')
+        .toString();
+    String serverNameOf(Map<String, dynamic> m) =>
+        (m['name'] ?? m['label'] ?? m['server'] ?? m['title'] ?? '')
+            .toString()
+            .trim();
+
+    String normalizeQuality(Map<String, dynamic> m, String fallback) {
+      final label = (m['label'] ?? m['quality'] ?? '').toString().trim();
+      if (RegExp(r'^\d{3,4}p$').hasMatch(label)) return label;
+      final height = m['height'];
+      if (height != null) {
+        final h = height is num ? height.toInt() : int.tryParse('$height');
+        if (h != null && h > 0) return '${h}p';
+      }
+      if (label.isNotEmpty && label.toLowerCase() != 'auto' &&
+          label.toLowerCase() != 'source') {
+        // keep a non-numeric but meaningful label (e.g. 'Auto', 'Source 2')
+        if (RegExp(r'^\d').hasMatch(label)) return label;
+      }
+      return fallback.isNotEmpty ? fallback : topLevelQuality;
+    }
+
     final streams = <StreamSource>[];
+    // Top-level qualities array (Shape A: Synthetiq-Anime).
+    final topLevelQualities = result['qualities'];
+    if (topLevelQualities is List && topLevelQualities.isNotEmpty) {
+      final headers = _headersOf(result['headers']);
+      final subtitles = subtitleRefsFromRaw(result['subtitles']);
+      final audio = _audioKindOf(result);
+      final streamType = (result['streamType'] ?? result['type'])?.toString();
+      for (final entry in topLevelQualities) {
+        if (entry is! Map) continue;
+        final q = Map<String, dynamic>.from(entry);
+        final url = (q['url'] ?? q['file'] ?? '').toString();
+        if (url.isEmpty) continue;
+        final quality = normalizeQuality(q, topLevelQuality);
+        streams.add(
+          StreamSource(
+            url: url,
+            type: _typeOf(q['streamType'] ?? q['type'] ?? streamType, url),
+            streamType: (q['streamType'] ?? q['type'] ?? streamType)?.toString(),
+            quality: quality,
+            headers: _headersOf(q['headers']).isNotEmpty
+                ? _headersOf(q['headers'])
+                : headers,
+            subtitles: subtitleRefsFromRaw(q['subtitles']).isNotEmpty
+                ? subtitleRefsFromRaw(q['subtitles'])
+                : subtitles,
+            audio: _audioKindOf(q).isNotEmpty ? _audioKindOf(q) : audio,
+            serverName: serverNameOf(q).isNotEmpty
+                ? serverNameOf(q)
+                : null,
+          ),
+        );
+      }
+    }
+
     final servers = result['servers'];
     if (servers is List) {
       for (final entry in servers) {
         if (entry is! Map) continue;
         final server = Map<String, dynamic>.from(entry);
+        final serverName = serverNameOf(server);
+        final serverHeaders = _headersOf(server['headers']);
+        final serverSubs = subtitleRefsFromRaw(server['subtitles']);
+        final serverAudio = _audioKindOf(server);
+        final serverStreamType =
+            (server['streamType'] ?? server['type'])?.toString();
+        final serverQualities = server['qualities'];
+        // Per-server qualities array (Shape B and variants).
+        if (serverQualities is List && serverQualities.isNotEmpty) {
+          for (final qEntry in serverQualities) {
+            if (qEntry is! Map) continue;
+            final q = Map<String, dynamic>.from(qEntry);
+            final url = (q['url'] ?? q['file'] ?? '').toString();
+            if (url.isEmpty) continue;
+            final quality = normalizeQuality(q, topLevelQuality);
+            streams.add(
+              StreamSource(
+                url: url,
+                type: _typeOf(
+                    q['streamType'] ?? q['type'] ?? serverStreamType, url),
+                streamType:
+                    (q['streamType'] ?? q['type'] ?? serverStreamType)
+                        ?.toString(),
+                quality: quality,
+                headers: _headersOf(q['headers']).isNotEmpty
+                    ? _headersOf(q['headers'])
+                    : serverHeaders,
+                subtitles: subtitleRefsFromRaw(q['subtitles']).isNotEmpty
+                    ? subtitleRefsFromRaw(q['subtitles'])
+                    : serverSubs,
+                audio: _audioKindOf(q).isNotEmpty
+                    ? _audioKindOf(q)
+                    : serverAudio,
+                serverName: serverName.isNotEmpty ? serverName : null,
+              ),
+            );
+          }
+          continue;
+        }
         final url = (server['url'] ?? server['file'] ?? '').toString();
         if (url.isEmpty) continue;
         streams.add(
           StreamSource(
             url: url,
             type: _typeOf(server['streamType'] ?? server['type'], url),
-            streamType: (server['streamType'] ?? server['type'])?.toString(),
-            quality: (server['name'] ??
-                    server['quality'] ??
-                    (server['height'] == null
-                        ? 'auto'
-                        : '${server['height']}p'))
-                .toString(),
-            headers: _headersOf(server['headers']),
-            subtitles: subtitleRefsFromRaw(server['subtitles']),
-            audio: _audioKindOf(server),
+            streamType: serverStreamType,
+            quality: normalizeQuality(server, topLevelQuality),
+            headers: serverHeaders,
+            subtitles: serverSubs,
+            audio: serverAudio,
+            serverName: serverName.isNotEmpty ? serverName : null,
           ),
         );
       }
@@ -529,10 +632,13 @@ class ModuleWebViewRuntime implements ModuleRuntime {
             url: url,
             type: _typeOf(result['streamType'] ?? result['type'], url),
             streamType: (result['streamType'] ?? result['type'])?.toString(),
-            quality: (result['quality'] ?? 'auto').toString(),
+            quality: normalizeQuality(result, topLevelQuality),
             headers: _headersOf(result['headers']),
             subtitles: subtitleRefsFromRaw(result['subtitles']),
             audio: _audioKindOf(result),
+            serverName: serverNameOf(result).isNotEmpty
+                ? serverNameOf(result)
+                : null,
           ),
         );
       }
