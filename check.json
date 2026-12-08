@@ -1,16 +1,18 @@
 {
-  "version": "0.1.78",
-  "build": 10275,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.78/app-release.apk",
-  "sha256": "8a16411bc7febc097e0ce88545db469f11a7d7ed6244392847fe8499d37f1eff",
-  "sizeBytes": 169351584,
+  "version": "0.1.79",
+  "build": 10276,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.79/app-release.apk",
+  "sha256": "609d622a3da9f13a4fc24728165a4167f813ec4ce5dbefe0f5d9be7838428b64",
+  "sizeBytes": 169548188,
   "changelog": [
-    "Say \"downloading\" in group headers to match the rows",
-    "Route titles across primary and backup plugins",
-    "Show clean one-line module names on the Models screen",
-    "Estimate HLS size from segments when BANDWIDTH is missing",
+    "Follow player pages when measuring and remember finished sizes",
+    "Show real download state, harden Continue Watching, remember tracks",
+    "Reuse one resolve for play, warm-up and download",
+    "Switch plugins without waiting on a load",
+    "Add persisted Home rows and one shared stream resolve",
     "Merge branch 'main' of https://github.com/maxlander2004/vesper-player",
-    "Add multi-source repository support and 15 follow-ups",
-    "Refresh check.json for v0.1.77 [skip ci]"
+    "Estimate HLS size by sampling pieces when no BANDWIDTH exists",
+    "Record and resume HLS downloads piece by piece",
+    "Refresh check.json for v0.1.78 [skip ci]"
   ]
 }
