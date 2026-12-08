@@ -1,11 +1,11 @@
 {
-  "version": "0.1.92",
-  "build": 10289,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.92/app-release.apk",
-  "sha256": "47d805a6dc04e0ece6290d39656c0cf232f8930f99853de29629174996d31d3d",
+  "version": "0.1.93",
+  "build": 10290,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.93/app-release.apk",
+  "sha256": "9e1cda2b861d2597a65228623b0e27d9860d5a27b53b6d4a3f48f661ae7fb11f",
   "sizeBytes": 169761416,
   "changelog": [
-    "Add V3 module manifest validation in ModuleWebViewRuntime.load",
-    "Refresh check.json for v0.1.91 [skip ci]"
+    "Disable sibling-dub injection (doubled audio) and small UX polish",
+    "Refresh check.json for v0.1.92 [skip ci]"
   ]
 }
