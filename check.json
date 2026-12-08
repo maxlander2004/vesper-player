@@ -1,11 +1,11 @@
 {
-  "version": "0.1.88",
-  "build": 10285,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.88/app-release.apk",
-  "sha256": "2d30149054da5da97e4a88d379ea86b9b85a520669d217bd1668288a0caa3d08",
+  "version": "0.1.89",
+  "build": 10286,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.89/app-release.apk",
+  "sha256": "0265c079aed49d8ad33f32bf3c36f3c13ddcadabcab5bdc5a3c833870eb6b0be",
   "sizeBytes": 169695880,
   "changelog": [
-    "Implement missing-quality dialog wording and cross-module aggregation",
-    "Refresh check.json for v0.1.87 [skip ci]"
+    "Preserve selected audio track across refresh; pin subtitles to bottom",
+    "Refresh check.json for v0.1.88 [skip ci]"
   ]
 }
