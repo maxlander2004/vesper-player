@@ -1,11 +1,11 @@
 {
-  "version": "0.1.91",
-  "build": 10288,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.91/app-release.apk",
-  "sha256": "946d907f10abc6419735bdf433b8b319a0f39d42b7cf164a4057fd1b1763669d",
+  "version": "0.1.92",
+  "build": 10289,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.92/app-release.apk",
+  "sha256": "47d805a6dc04e0ece6290d39656c0cf232f8930f99853de29629174996d31d3d",
   "sizeBytes": 169761416,
   "changelog": [
-    "Prefer quality/height over server name in stream normalization",
-    "Refresh check.json for v0.1.90 [skip ci]"
+    "Add V3 module manifest validation in ModuleWebViewRuntime.load",
+    "Refresh check.json for v0.1.91 [skip ci]"
   ]
 }
