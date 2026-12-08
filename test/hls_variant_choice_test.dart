@@ -41,6 +41,22 @@ void main() {
     expect(choice.height, isNot(2));
   });
 
+  test('four quality master picks the requested height', () {
+    final master =
+        File('test/fixtures/hls/four_quality_master.m3u8').readAsStringSync();
+    final expected = <String, int>{
+      '360p': 360,
+      '480p': 480,
+      '720p': 720,
+      '1080p': 1080,
+    };
+    for (final entry in expected.entries) {
+      final choice = chooseVariant(master, entry.key)!;
+      expect(choice.height, entry.value, reason: entry.key);
+    }
+    expect(parseRequestedHeight('HD-2'), 0);
+  });
+
   test('auto picks the highest bandwidth', () {
     final choice = chooseVariant(master, 'auto')!;
     expect(choice.uri, '1080.m3u8');

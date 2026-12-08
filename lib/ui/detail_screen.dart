@@ -2395,15 +2395,7 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
   VariantChoice? _variantFor(_PickerRow row, String quality) {
     final text = row.masterText;
     if (text == null || text.trim().isEmpty) return null;
-    if (kHlsVariantV2) return chooseVariant(text, quality);
-    final legacy = pickHlsVariant(text, quality);
-    if (legacy == null) return null;
-    return VariantChoice(
-      uri: legacy.uri,
-      height: legacy.height,
-      bandwidth: legacy.bandwidth,
-      label: legacy.qualityLabel,
-    );
+    return chooseVariant(text, quality);
   }
 
   void _startQuality(_PickerRow row, String quality) {

@@ -269,42 +269,8 @@ List<HlsVariant> parseHlsVariants(String master) {
   return variants;
 }
 
-/// Pick the rendition closest to [quality] without going above it whenever a
-/// rendition at or below the target exists. This makes a 320p request really
-/// download 320p (or the next lower rendition), never a 720p stream.
-HlsVariant? pickHlsVariant(String master, String quality) {
-  final variants = parseHlsVariants(master);
-  if (variants.isEmpty) return null;
-  final q = quality.toLowerCase();
-  if (q == 'best' || q == 'auto' || q.isEmpty) {
-    variants.sort((a, b) => b.bandwidth.compareTo(a.bandwidth));
-    return variants.first;
-  }
-  // Use the leading number so a label like "720p · 320 requested" still maps
-  // to a real rendition height.
-  final target = int.tryParse(RegExp(r'\d+').firstMatch(q)?.group(0) ?? '') ?? 0;
-  if (target <= 0) {
-    variants.sort((a, b) => b.bandwidth.compareTo(a.bandwidth));
-    return variants.first;
-  }
-  final sized = variants.where((v) => v.height > 0).toList();
-  if (sized.isEmpty) {
-    variants.sort((a, b) => b.bandwidth.compareTo(a.bandwidth));
-    return variants.first;
-  }
-  final atOrBelow = sized.where((v) => v.height <= target).toList()
-    ..sort((a, b) => b.height.compareTo(a.height));
-  if (atOrBelow.isNotEmpty) return atOrBelow.first;
-  // Nothing at or below the target: take the smallest rendition available so
-  // the download is as close to the request as the stream allows.
-  sized.sort((a, b) => a.height.compareTo(b.height));
-  return sized.first;
-}
-
 String? _pickVariant(String master, String quality) =>
-    kHlsVariantV2
-        ? chooseVariant(master, quality)?.uri
-        : pickHlsVariant(master, quality)?.uri;
+    chooseVariant(master, quality)?.uri;
 
 /// Pure computation of an HLS size estimate from already-fetched playlist text.
 int? estimateHlsSizeFromText({
@@ -1325,11 +1291,9 @@ class SourceInfoService {
       var playlistUrl = effectiveUrl;
       String? variantText;
       if (text.contains('#EXT-X-STREAM-INF')) {
-        final variant = kHlsVariantV2
-        ? chooseVariant(text, request.quality)
-        : pickHlsVariant(text, request.quality);
+        final variant = chooseVariant(text, request.quality);
         if (variant != null) {
-          final resolvedUri = _resolve(playlistUrl, (variant as dynamic).uri as String);
+          final resolvedUri = _resolve(playlistUrl, variant.uri);
           final variantResponse = await _dio.get<String>(
             resolvedUri,
             options: Options(

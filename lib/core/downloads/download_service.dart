@@ -311,7 +311,7 @@ class DownloadService {
   // progress callback never overwrites it with a stale row copy.
   final Map<int, String> _hlsDoneJsonById = <int, String>{};
   final Map<int, int> _hlsResumeSegmentById = <int, int>{};
-  final Map<int, HlsVariant?> _lastPickedVariantById = <int, HlsVariant?>{};
+        final Map<int, VariantChoice?> _lastPickedVariantById = <int, VariantChoice?>{};
 
   Stream<void> get changes => _changes.stream;
 
@@ -1749,14 +1749,12 @@ class DownloadService {
         _lastPickedVariantById[entryId] = null;
       }
     } else if (text.contains('#EXT-X-STREAM-INF')) {
-      final variant = kHlsVariantV2
-          ? chooseVariant(text, entry.quality)
-          : pickHlsVariant(text, entry.quality);
-      if (entryId != null && variant is HlsVariant) {
+      final variant = chooseVariant(text, entry.quality);
+      if (entryId != null && variant != null) {
         _lastPickedVariantById[entryId] = variant;
       }
-      bandwidth = (variant as dynamic)?.bandwidth as int?;
-      final variantUri = (variant as dynamic)?.uri as String?;
+      bandwidth = variant?.bandwidth;
+      final variantUri = variant?.uri;
       if (variantUri != null) {
         playlistUrl = _resolve(playlistUrl, variantUri);
         final fetchedVariant = await _fetchText(playlistUrl, headers, token);
