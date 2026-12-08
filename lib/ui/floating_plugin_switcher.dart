@@ -216,9 +216,11 @@ class _PluginMenu extends StatelessWidget {
                             trailing: isActive
                                 ? const Icon(Icons.check, color: Color(0xFF2979FF))
                                 : null,
-                            onTap: () async {
-                              await manager.select(plugin.id);
-                              if (context.mounted) Navigator.of(context).pop();
+                            onTap: () {
+                              // Close first: selecting must never hold the sheet
+                              // open while SharedPreferences or a WebView loads.
+                              Navigator.of(context).pop();
+                              unawaited(manager.select(plugin.id));
                             },
                           );
                         },

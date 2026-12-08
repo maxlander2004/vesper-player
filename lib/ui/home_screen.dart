@@ -9,6 +9,7 @@ import '../core/telemetry.dart';
 import '../core/feature_flags.dart';
 import '../core/db/app_database.dart';
 import '../core/models.dart';
+import '../core/plugin/home_cache.dart';
 import '../core/plugin/plugin.dart';
 import '../core/plugin/plugin_manager.dart';
 import 'detail_screen.dart';
@@ -28,16 +29,15 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen>
+    with SingleTickerProviderStateMixin {
   final ScrollController _scrollController = ScrollController();
+  late final AnimationController _fade;
+  late final Animation<double> _opacity;
   List<HomeSection> _sections = const <HomeSection>[];
   bool _loading = false;
   String? _error;
   int _loadToken = 0;
-
-  // Stale-while-revalidate cache keyed by active module id.
-  static final Map<String, List<HomeSection>> _homeCache =
-      <String, List<HomeSection>>{};
 
   PluginManager? _manager;
   String? _activeId;
@@ -45,6 +45,12 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _fade = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 180),
+      value: 1,
+    );
+    _opacity = _fade.drive(Tween<double>(begin: 0.4, end: 1));
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
@@ -68,14 +74,28 @@ class _HomeScreenState extends State<HomeScreen> {
     final next = _manager?.active?.id;
     if (next == _activeId) return;
     _activeId = next;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _load();
-    });
+    // Render this plugin's stored rows in the same frame as the switch. Only
+    // when nothing is stored do we show a skeleton; the refresh runs after.
+    final cached = next == null ? null : HomeCache.peek(next);
+    if (mounted) {
+      setState(() {
+        _sections = cached == null
+            ? const <HomeSection>[]
+            : List<HomeSection>.from(cached);
+        _loading = cached == null;
+        _error = null;
+      });
+      _fade.forward(from: 0);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _load();
+      });
+    }
   }
 
   @override
   void dispose() {
     _manager?.removeListener(_onManagerChanged);
+    _fade.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -83,30 +103,38 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _load() async {
     final token = ++_loadToken;
     final manager = context.read<PluginManager>();
+    final state = context.read<AppState>();
     final activeId = manager.active?.id;
-    final cached =
-        activeId == null ? null : _homeCache[activeId];
-    if (cached != null && mounted) {
-      setState(() {
-        _sections = List<HomeSection>.from(cached);
-        _loading = false;
-        _error = null;
-      });
-    } else if (mounted) {
-      setState(() {
-        _loading = true;
-        _error = null;
-      });
+    var cached = activeId == null ? null : HomeCache.peek(activeId);
+    if (cached == null && activeId != null && kHomeCacheV2) {
+      // First build may beat AppState.init's prime in tests; make sure the
+      // persisted rows are in memory before deciding to show a skeleton.
+      await HomeCache.prime(state.db);
+      if (!mounted) return;
+      cached = HomeCache.peek(activeId);
     }
-    final sections = await manager.loadSections();
-    if (!mounted || token != _loadToken) return;
-    if (activeId != null) {
-      _homeCache[activeId] = List<HomeSection>.from(sections);
-    }
+    if (!mounted) return;
     setState(() {
-      _sections = sections;
+      if (cached != null) {
+        _sections = List<HomeSection>.from(cached!);
+        _loading = false;
+      } else {
+        _loading = true;
+      }
+      _error = null;
+    });
+    final sections = await manager.loadSections();
+    // Cache even when a switch has moved on: the rows are still the right rows
+    // for this plugin, and discarding them would make the next visit reload.
+    if (kHomeCacheV2 && activeId != null && sections.isNotEmpty) {
+      await HomeCache.save(state.db, activeId, sections);
+    }
+    if (!mounted || token != _loadToken) return;
+    setState(() {
+      // A failed refresh keeps the cached rows on screen instead of blanking
+      // them; the error is surfaced only when there is nothing to show.
+      if (sections.isNotEmpty) _sections = sections;
       _loading = false;
-      // loadSections reports its own error via manager; mirror it.
       _error = manager.error;
     });
   }
@@ -243,18 +271,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (idx >= 0) episodeIndex = idx;
     }
     try {
-      final runtime = await state.runtimeFor(module);
-      List<StreamSource> sources = const [];
-      for (var attempt = 0; attempt < 3; attempt++) {
-        try {
-          final got = await runtime.sources(item, episode: episode);
-          if (got.isNotEmpty) {
-            sources = List<StreamSource>.from(got);
-            break;
-          }
-        } catch (_) {}
-        if (attempt < 2) await Future<void>.delayed(const Duration(seconds: 1));
-      }
+      final sources = await state.resolveStreams(module, item, episode);
       if (!mounted) return;
       if (sources.isEmpty) {
         unawaited(Telemetry.recordPlaybackFailure(
@@ -365,7 +382,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Stack(
       children: [
-        RefreshIndicator(
+        FadeTransition(
+          opacity: _opacity,
+          child: RefreshIndicator(
           onRefresh: _load,
           child: CustomScrollView(
             controller: _scrollController,
@@ -428,6 +447,7 @@ class _HomeScreenState extends State<HomeScreen> {
               const SliverToBoxAdapter(child: SizedBox(height: 120)),
             ],
           ),
+        ),
         ),
         if (widget.isActive)
           Positioned(

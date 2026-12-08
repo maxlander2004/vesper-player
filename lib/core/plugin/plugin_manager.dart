@@ -23,9 +23,11 @@ class PluginManager extends ChangeNotifier {
   Set<String> _previousEnabled = <String>{};
 
   static const String _kActivePlugin = 'active_plugin_id';
+  static const String _kPreviousPlugin = 'previous_plugin_id';
 
   final List<Plugin> _plugins = <Plugin>[];
   String? _activeId;
+  String? _previousId;
   bool _loading = false;
   String? _error;
 
@@ -42,7 +44,16 @@ class PluginManager extends ChangeNotifier {
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
     _activeId = prefs.getString(_kActivePlugin);
+    _previousId = prefs.getString(_kPreviousPlugin);
     await rebuild();
+    // Warm the current plugin and the one most likely to be switched to, so
+    // the first switch after a cold start does not start a WebView then.
+    final activeId = _activeId;
+    if (activeId != null) unawaited(state.prewarmPlugin(activeId));
+    final previousId = _previousId;
+    if (previousId != null && previousId != activeId) {
+      unawaited(state.prewarmPlugin(previousId));
+    }
   }
 
   /// Rebuilds the plugin list from the currently installed+enabled modules.
@@ -71,11 +82,25 @@ class PluginManager extends ChangeNotifier {
   }
 
   Future<void> select(String id) async {
-    if (!_plugins.any((p) => p.id == id)) return;
+    if (!_plugins.any((p) => p.id == id) || _activeId == id) return;
+    final outgoing = _activeId;
     _activeId = id;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kActivePlugin, id);
+    _previousId = outgoing;
+    // Publish the switch before any I/O: Home renders the cached rows for the
+    // new plugin in this same frame instead of waiting for SharedPreferences.
     notifyListeners();
+    // Warm the plugin the user just left, so switching back is instant too.
+    if (outgoing != null) unawaited(state.prewarmPlugin(outgoing));
+    unawaited(state.prewarmPlugin(id));
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kActivePlugin, id);
+      if (outgoing != null) {
+        await prefs.setString(_kPreviousPlugin, outgoing);
+      }
+    } catch (_) {
+      // The in-memory switch still holds for this session.
+    }
   }
 
   /// Loads the active plugin's sections.
