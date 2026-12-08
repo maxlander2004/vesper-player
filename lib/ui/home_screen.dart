@@ -489,8 +489,8 @@ class _HomeScreenState extends State<HomeScreen>
                   child: EmptyState(
                     icon: Icons.home_outlined,
                     title: 'Nothing on Home yet',
-                    body: 'This module did not return a home feed. '
-                        'Try Search to browse its catalogue.',
+                    body: 'This module returned no home feed. '
+                        'Try Search, or switch to another installed module.',
                     action: FilledButton(
                       onPressed: _load,
                       child: const Text('Retry'),

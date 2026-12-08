@@ -735,7 +735,9 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   /// A downloaded episode's sibling dub/original file, if both were saved.
   List<({String label, String path})> _siblingAudio(String url) {
-    if (!kPlayerSidecarV2 || !_isLocalPath(url)) return const [];
+    if (!kPlayerSiblingAudioV2 || !kPlayerSidecarV2 || !_isLocalPath(url)) {
+      return const [];
+    }
     try {
       final file = File(_localPath(url));
       final dir = file.parent;
@@ -754,7 +756,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         }
         if (!videoExts.contains(p.extension(entity.path).toLowerCase()))
           continue;
-        final isDub = name.endsWith(' · Dub') || stem.endsWith(' · Original');
+        final isDub = name.endsWith(' · Dub');
         out.add((
           label: isDub ? 'English dub' : 'Original (Japanese)',
           path: entity.path,

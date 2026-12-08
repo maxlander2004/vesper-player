@@ -84,6 +84,13 @@ const bool kDownloadAudioV2 = true;
 /// Load sidecar subtitles and sibling dub files for downloaded episodes. ON.
 const bool kPlayerSidecarV2 = true;
 
+/// Inject sibling dub/original files as switchable audio tracks for downloaded
+/// episodes. OFF by default: mpv cannot switch to an external audio file via
+/// setAudioTrack, so enabling it played both the embedded and external audio
+/// at once (doubled Japanese+English). Re-enable only once playback swaps the
+/// whole media source instead of overlaying tracks.
+const bool kPlayerSiblingAudioV2 = false;
+
 /// One awaited orientation decision: landscape on open unless the user turned
 /// on Auto-rotate; portrait fallback layout when the phone stays upright. ON.
 const bool kPlayerOrientationV2 = true;
