@@ -1,11 +1,11 @@
 {
-  "version": "0.1.90",
-  "build": 10287,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.90/app-release.apk",
-  "sha256": "e63e74c340dc41333a6d33ef65b7991fc93cebbdfd08a76270cb58ec43edc3d1",
+  "version": "0.1.91",
+  "build": 10288,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.91/app-release.apk",
+  "sha256": "946d907f10abc6419735bdf433b8b319a0f39d42b7cf164a4057fd1b1763669d",
   "sizeBytes": 169761416,
   "changelog": [
-    "Align module runtime with Contract V4 exact mechanism",
-    "Refresh check.json for v0.1.89 [skip ci]"
+    "Prefer quality/height over server name in stream normalization",
+    "Refresh check.json for v0.1.90 [skip ci]"
   ]
 }
