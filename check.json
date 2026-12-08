@@ -1,11 +1,10 @@
 {
-  "version": "0.1.93",
-  "build": 10290,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.93/app-release.apk",
-  "sha256": "9e1cda2b861d2597a65228623b0e27d9860d5a27b53b6d4a3f48f661ae7fb11f",
+  "version": "0.1.94",
+  "build": 10291,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.94/app-release.apk",
+  "sha256": "148e4255e177953c7091f98a226ec48e7ff6eb2c147c96e21673e53e4026d65d",
   "sizeBytes": 169761416,
   "changelog": [
-    "Disable sibling-dub injection (doubled audio) and small UX polish",
-    "Refresh check.json for v0.1.92 [skip ci]"
+    "Harden module fetch allowlist (IPv6 loopback/private ranges)"
   ]
 }
