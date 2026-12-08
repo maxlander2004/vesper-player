@@ -12,8 +12,10 @@ import 'package:screen_brightness/screen_brightness.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../core/app_state.dart';
+import '../core/telemetry.dart';
 import '../core/db/app_database.dart';
 import '../core/feature_flags.dart';
+import '../core/live_favorites.dart';
 import '../core/models.dart';
 import '../core/pip.dart';
 import '../core/downloads/subtitle_helpers.dart';
@@ -888,15 +890,28 @@ class _PlayerScreenState extends State<PlayerScreen>
       }
     } on Object catch (error) {
       if (!mounted) return;
+      unawaited(Telemetry.recordPlaybackFailure(
+        context: 'live_channel',
+        error: error,
+      ));
       setState(() {
         _error = _shortPlaybackError(error.toString());
         _errorDetails = _detailsText(error.toString());
       });
+      if (_isLive && _currentEpisodeIndex + 1 < _episodes.length) {
+        Future<void>.delayed(const Duration(seconds: 2), () {
+          if (mounted && _error != null) {
+            unawaited(_switchEpisode(_currentEpisodeIndex + 1));
+          }
+        });
+      }
     }
   }
 
   Future<void> _showQueue() async {
     if (!kPlayerQueueSheet || !mounted) return;
+    final favs = _isLive ? await LiveFavorites.load() : <String>{};
+    if (!mounted) return;
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -905,6 +920,18 @@ class _PlayerScreenState extends State<PlayerScreen>
         episodes: _episodes,
         currentIndex: _currentEpisodeIndex,
         isLive: _isLive,
+        favoriteIds: favs,
+        onToggleFavorite: _isLive
+            ? (id) async {
+                final added = await LiveFavorites.toggle(id);
+                if (added) {
+                  favs.add(id);
+                } else {
+                  favs.remove(id);
+                }
+                // Rebuild the sheet by popping and reopening is simpler; keep state.
+              }
+            : null,
         onSelected: (i) {
           Navigator.of(context).pop();
           unawaited(_switchEpisode(i));

@@ -18,6 +18,8 @@ class PlayerQueueSheet extends StatefulWidget {
     this.onEpisodeSelected,
     this.onEpisodeChange,
     this.title,
+    this.favoriteIds = const <String>{},
+    this.onToggleFavorite,
   });
 
   final List<Episode> episodes;
@@ -32,6 +34,8 @@ class PlayerQueueSheet extends StatefulWidget {
   final ValueChanged<int>? onEpisodeSelected;
   final ValueChanged<int>? onEpisodeChange;
   final String? title;
+  final Set<String> favoriteIds;
+  final ValueChanged<String>? onToggleFavorite;
 
   @override
   State<PlayerQueueSheet> createState() => _PlayerQueueSheetState();
@@ -58,6 +62,9 @@ class _QueueEntry {
 
 class _PlayerQueueSheetState extends State<PlayerQueueSheet> {
   final ScrollController _controller = ScrollController();
+  String _query = '';
+  bool _favoritesOnly = false;
+  late Set<String> _favorites;
 
   int get _currentIndex =>
       widget.selectedIndex ?? widget.current ?? widget.currentIndex;
@@ -119,6 +126,7 @@ class _PlayerQueueSheetState extends State<PlayerQueueSheet> {
   @override
   void initState() {
     super.initState();
+    _favorites = Set<String>.from(widget.favoriteIds);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_controller.hasClients || _entries.isEmpty) return;
       final index = _currentIndex.clamp(0, _entries.length - 1);
@@ -133,10 +141,29 @@ class _PlayerQueueSheetState extends State<PlayerQueueSheet> {
     super.dispose();
   }
 
+  List<_QueueEntry> get _filteredEntries {
+    var out = _entries;
+    if (_favoritesOnly) {
+      out = out.where((e) => _favorites.contains('${e.index}')).toList();
+    }
+    if (_query.trim().isNotEmpty) {
+      final q = _query.trim().toLowerCase();
+      out = out.where((e) => e.title.toLowerCase().contains(q)).toList();
+    }
+    return out;
+  }
+
+  void _scrollToCurrent() {
+    if (!_controller.hasClients || _entries.isEmpty) return;
+    final index = widget.selectedIndex ?? widget.current ?? widget.currentIndex;
+    final offset = (index * 72.0).clamp(0.0, _controller.position.maxScrollExtent);
+    _controller.animateTo(offset, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final entries = _entries;
-    final isLive = widget.isLive || entries.any((e) => e.isLive);
+    final entries = _filteredEntries;
+    final isLive = widget.isLive || _entries.any((e) => e.isLive);
     return SafeArea(
       child: SizedBox(
         height: MediaQuery.sizeOf(context).height * 0.6,
@@ -144,12 +171,43 @@ class _PlayerQueueSheetState extends State<PlayerQueueSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-              child: Text(
-                widget.title ?? (isLive ? 'Channels' : 'Queue'),
-                style: Theme.of(context).textTheme.titleMedium,
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.title ?? (isLive ? 'Channels' : 'Queue'),
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.my_location),
+                    tooltip: 'Jump to current',
+                    onPressed: _scrollToCurrent,
+                  ),
+                ],
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+              child: TextField(
+                decoration: const InputDecoration(
+                  hintText: 'Search',
+                  prefixIcon: Icon(Icons.search),
+                  isDense: true,
+                ),
+                onChanged: (v) => setState(() => _query = v),
+              ),
+            ),
+            if (widget.onToggleFavorite != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+                child: FilterChip(
+                  label: const Text('Favorites'),
+                  selected: _favoritesOnly,
+                  onSelected: (v) => setState(() => _favoritesOnly = v),
+                ),
+              ),
             Expanded(
               child: entries.isEmpty
                   ? const Center(
@@ -178,7 +236,31 @@ class _PlayerQueueSheetState extends State<PlayerQueueSheet> {
                           subtitle: entry.isLive
                               ? null
                               : (entry.number > 0 ? Text('Episode ${entry.number}') : null),
-                          trailing: current ? const Icon(Icons.check, color: Color(0xFF4C8DFF)) : null,
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (widget.onToggleFavorite != null)
+                                IconButton(
+                                  icon: Icon(
+                                    _favorites.contains('${entry.index}')
+                                        ? Icons.star
+                                        : Icons.star_border,
+                                    size: 20,
+                                  ),
+                                  onPressed: () {
+                                    widget.onToggleFavorite?.call('${entry.index}');
+                                    setState(() {
+                                      if (_favorites.contains('${entry.index}')) {
+                                        _favorites.remove('${entry.index}');
+                                      } else {
+                                        _favorites.add('${entry.index}');
+                                      }
+                                    });
+                                  },
+                                ),
+                              if (current) const Icon(Icons.check, color: Color(0xFF4C8DFF)),
+                            ],
+                          ),
                           onTap: () => _callback?.call(i),
                         );
                       },
