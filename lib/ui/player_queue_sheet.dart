@@ -47,6 +47,7 @@ typedef EpisodeQueueSheet = PlayerQueueSheet;
 class _QueueEntry {
   const _QueueEntry({
     required this.index,
+    required this.id,
     required this.title,
     this.number = 0,
     this.imageUrl,
@@ -54,6 +55,7 @@ class _QueueEntry {
   });
 
   final int index;
+  final String id;
   final String title;
   final int number;
   final String? imageUrl;
@@ -80,6 +82,7 @@ class _PlayerQueueSheetState extends State<PlayerQueueSheet> {
         if (item is Episode) {
           out.add(_QueueEntry(
             index: i,
+            id: item.id,
             title: item.title,
             number: item.number,
             imageUrl: item.thumbnail,
@@ -88,12 +91,13 @@ class _PlayerQueueSheetState extends State<PlayerQueueSheet> {
         } else if (item is MediaItem) {
           out.add(_QueueEntry(
             index: i,
+            id: item.id,
             title: item.title,
             imageUrl: item.poster,
             isLive: widget.isLive,
           ));
         } else {
-          out.add(_QueueEntry(index: i, title: item.toString(), isLive: widget.isLive));
+          out.add(_QueueEntry(index: i, id: item.toString(), title: item.toString(), isLive: widget.isLive));
         }
       }
       return out;
@@ -104,6 +108,7 @@ class _PlayerQueueSheetState extends State<PlayerQueueSheet> {
           .entries
           .map((e) => _QueueEntry(
                 index: e.key,
+                id: e.value.id,
                 title: e.value.title,
                 imageUrl: e.value.poster,
                 isLive: widget.isLive,
@@ -115,6 +120,7 @@ class _PlayerQueueSheetState extends State<PlayerQueueSheet> {
         .entries
         .map((e) => _QueueEntry(
               index: e.key,
+              id: e.value.id,
               title: e.value.title,
               number: e.value.number,
               imageUrl: e.value.thumbnail,
@@ -144,7 +150,7 @@ class _PlayerQueueSheetState extends State<PlayerQueueSheet> {
   List<_QueueEntry> get _filteredEntries {
     var out = _entries;
     if (_favoritesOnly) {
-      out = out.where((e) => _favorites.contains('${e.index}')).toList();
+      out = out.where((e) => _favorites.contains(e.id)).toList();
     }
     if (_query.trim().isNotEmpty) {
       final q = _query.trim().toLowerCase();
@@ -242,18 +248,18 @@ class _PlayerQueueSheetState extends State<PlayerQueueSheet> {
                               if (widget.onToggleFavorite != null)
                                 IconButton(
                                   icon: Icon(
-                                    _favorites.contains('${entry.index}')
+                                    _favorites.contains(entry.id)
                                         ? Icons.star
                                         : Icons.star_border,
                                     size: 20,
                                   ),
                                   onPressed: () {
-                                    widget.onToggleFavorite?.call('${entry.index}');
+                                    widget.onToggleFavorite?.call(entry.id);
                                     setState(() {
-                                      if (_favorites.contains('${entry.index}')) {
-                                        _favorites.remove('${entry.index}');
+                                      if (_favorites.contains(entry.id)) {
+                                        _favorites.remove(entry.id);
                                       } else {
-                                        _favorites.add('${entry.index}');
+                                        _favorites.add(entry.id);
                                       }
                                     });
                                   },

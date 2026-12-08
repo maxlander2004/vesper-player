@@ -139,6 +139,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   Episode? _currentEpisode;
   late int _currentEpisodeIndex;
   late List<Episode> _episodes;
+  final Set<String> _failedLiveChannels = <String>{};
+  bool _failoverScheduled = false;
   bool _locked = false;
   bool _autoplayNext = true;
   BoxFit _fit = BoxFit.contain;
@@ -862,6 +864,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         play: true,
       );
       unawaited(PictureInPicture.setPlaying(true));
+      _failedLiveChannels.clear();
       _startVideoWatchdog();
       _failedSubtitleUrls.clear();
       _subtitleTracks
@@ -898,12 +901,35 @@ class _PlayerScreenState extends State<PlayerScreen>
         _error = _shortPlaybackError(error.toString());
         _errorDetails = _detailsText(error.toString());
       });
-      if (_isLive && _currentEpisodeIndex + 1 < _episodes.length) {
-        Future<void>.delayed(const Duration(seconds: 2), () {
-          if (mounted && _error != null) {
-            unawaited(_switchEpisode(_currentEpisodeIndex + 1));
-          }
-        });
+      if (_isLive) {
+        _failedLiveChannels.add(_currentEpisode?.id ?? _currentItem.id);
+        if (!_failoverScheduled) {
+          _failoverScheduled = true;
+          Future<void>.delayed(const Duration(seconds: 2), () {
+            _failoverScheduled = false;
+            if (!mounted || _error == null) return;
+            // Find the next channel that has not already failed.
+            int next = -1;
+            for (var i = _currentEpisodeIndex + 1; i < _episodes.length; i++) {
+              if (!_failedLiveChannels.contains(_episodes[i].id)) {
+                next = i;
+                break;
+              }
+            }
+            if (next < 0) {
+              // Wrap around once, skipping failed channels.
+              for (var i = 0; i < _currentEpisodeIndex; i++) {
+                if (!_failedLiveChannels.contains(_episodes[i].id)) {
+                  next = i;
+                  break;
+                }
+              }
+            }
+            if (next >= 0) {
+              unawaited(_switchEpisode(next));
+            }
+          });
+        }
       }
     }
   }
