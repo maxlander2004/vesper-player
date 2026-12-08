@@ -1,11 +1,11 @@
 {
-  "version": "0.1.83",
-  "build": 10280,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.83/app-release.apk",
-  "sha256": "5552eb0a21c4296e88f5c883ce330a302bdfb9333f2d1a60dbcb6ca0f585c5bc",
+  "version": "0.1.84",
+  "build": 10281,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.1.84/app-release.apk",
+  "sha256": "3a64e5393c33c2bf4facfaae3e71756b6e1f4e41ad031da777c4d75a264075de",
   "sizeBytes": 169663112,
   "changelog": [
-    "Fix subtitle errors not reaching playback card; make Undo snacks auto-hide",
-    "Refresh check.json for v0.1.82 [skip ci]"
+    "Stop trusting module labels for stream sizes; prefer measured Content-Length",
+    "Refresh check.json for v0.1.83 [skip ci]"
   ]
 }
