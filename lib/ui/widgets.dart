@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 /// A poster tile with a title underneath and an optional badge for state
@@ -257,4 +259,39 @@ void showSnack(BuildContext context, String message) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(message)));
+}
+
+/// Shows an Undo snack bar that always disappears after 5 seconds, even when
+/// accessibility navigation is on (which makes Flutter ignore the SnackBar's
+/// own duration). [onUndo] is invoked when the user taps Undo; the message is
+/// hidden immediately in that case.
+void showUndoSnack(
+  BuildContext context,
+  String message,
+  VoidCallback onUndo, {
+  Duration duration = const Duration(seconds: 5),
+}) {
+  final messenger = ScaffoldMessenger.of(context);
+  messenger.hideCurrentSnackBar();
+  Timer? timer;
+  final action = SnackBarAction(
+    label: 'Undo',
+    onPressed: () {
+      timer?.cancel();
+      onUndo();
+      messenger.hideCurrentSnackBar();
+    },
+  );
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(message),
+      // A very long duration keeps Flutter from auto-hiding; our timer below
+      // is the single source of truth for when the message leaves.
+      duration: const Duration(days: 365),
+      action: action,
+    ),
+  );
+  timer = Timer(duration, () {
+    messenger.hideCurrentSnackBar();
+  });
 }

@@ -483,30 +483,23 @@ class _DownloadsV2State extends State<_DownloadsV2> {
         _selectMode = false;
         _selected.clear();
       });
-      final messenger = ScaffoldMessenger.of(context);
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text('Deleted ${entries.length} download(s).'),
-            duration: const Duration(seconds: 6),
-            action: SnackBarAction(
-              label: 'Undo',
-              onPressed: () {
-                _batchDeleteTimer?.cancel();
-                _batchDeleteTimer = null;
-                _batchDeleteEntries = const [];
-                if (mounted) {
-                  setState(() {
-                    for (final e in entries) {
-                      _pendingDelete.remove(e.key);
-                    }
-                  });
-                }
-              },
-            ),
-          ),
-        );
+      showUndoSnack(
+        context,
+        'Deleted ${entries.length} download(s).',
+        () {
+          _batchDeleteTimer?.cancel();
+          _batchDeleteTimer = null;
+          _batchDeleteEntries = const [];
+          if (mounted) {
+            setState(() {
+              for (final e in entries) {
+                _pendingDelete.remove(e.key);
+              }
+            });
+          }
+        },
+        duration: const Duration(seconds: 6),
+      );
     }
   }
 
@@ -521,27 +514,15 @@ class _DownloadsV2State extends State<_DownloadsV2> {
       await _state.deleteDownload(entry);
     });
     _deleteTimers[key] = timer;
-    final messenger = ScaffoldMessenger.of(context);
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(
-            'Deleted "${entry.title}"',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          duration: const Duration(seconds: 5),
-          action: SnackBarAction(
-            label: 'Undo',
-            onPressed: () {
-              timer.cancel();
-              _deleteTimers.remove(key);
-              if (mounted) setState(() => _pendingDelete.remove(key));
-            },
-          ),
-        ),
-      );
+    showUndoSnack(
+      context,
+      'Deleted "${entry.title}"',
+      () {
+        timer.cancel();
+        _deleteTimers.remove(key);
+        if (mounted) setState(() => _pendingDelete.remove(key));
+      },
+    );
   }
 
   void _openPlayer(DownloadEntry entry) {

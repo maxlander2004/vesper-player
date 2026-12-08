@@ -111,6 +111,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _handlingError = false;
   bool _allowAutoRotate = false;
   final List<SubtitleTrack> _subtitleTracks = <SubtitleTrack>[];
+  final Set<String> _failedSubtitleUrls = <String>{};
   int _selectedSubtitle = -1;
   final List<AudioTrack> _audioTracks = <AudioTrack>[];
   int _selectedAudio = 0;
@@ -258,6 +259,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     }));
     _subs.add(_player.stream.error.listen((m) {
       if (!mounted) return;
+      if (_isSubtitleError(m)) {
+        _handleSubtitleError(m);
+        return;
+      }
       unawaited(_handlePlaybackError(m));
     }));
     _subs.add(_player.stream.completed.listen((completed) {
@@ -655,12 +660,27 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   /// Module subtitles plus sidecar files sitting next to a downloaded video.
+  static bool _isValidSubtitleUrl(String url) {
+    final t = url.trim();
+    if (t.isEmpty) return false;
+    if (!(t.startsWith('http://') || t.startsWith('https://'))) return false;
+    if (t.contains('{') || t.contains('}')) return false;
+    if (t != url) return false; // surrounding spaces
+    return true;
+  }
+
   List<SubtitleTrack> _subtitleTracksFor(StreamSource source) {
     final out = <SubtitleTrack>[];
     final seen = <String>{};
     for (final sub in source.subtitles) {
-      if (!seen.add(sub.url)) continue;
-      out.add(SubtitleTrack.uri(sub.url, title: _subtitleTitle(sub)));
+      final url = sub.url.trim();
+      if (!_isValidSubtitleUrl(url)) {
+        // ignore: avoid_print
+        debugPrint('[player] skipping invalid subtitle url: ${sub.url}');
+        continue;
+      }
+      if (!seen.add(url)) continue;
+      out.add(SubtitleTrack.uri(url, title: _subtitleTitle(sub)));
     }
     if (kPlayerSidecarV2) {
       for (final sub in _sidecarSubtitles(source.url)) {
@@ -776,6 +796,29 @@ class _PlayerScreenState extends State<PlayerScreen>
     } catch (_) {}
   }
 
+  bool _isSubtitleError(String message) {
+    for (final t in _subtitleTracks) {
+      final id = t.id;
+      if (id.isNotEmpty && message.contains(id)) return true;
+    }
+    return false;
+  }
+
+  void _handleSubtitleError(String message) {
+    // ignore: avoid_print
+    debugPrint('[player] subtitle failed: $message');
+    String? failed;
+    for (final t in _subtitleTracks) {
+      if (t.id.isNotEmpty && message.contains(t.id)) {
+        failed = t.id;
+        break;
+      }
+    }
+    if (failed != null && mounted) {
+      setState(() => _failedSubtitleUrls.add(failed!));
+    }
+  }
+
   Future<void> _open() async {
     try {
       _sawVideo = false;
@@ -795,6 +838,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       );
       unawaited(PictureInPicture.setPlaying(true));
       _startVideoWatchdog();
+      _failedSubtitleUrls.clear();
       _subtitleTracks
         ..clear()
         ..addAll(_subtitleTracksFor(_source));
@@ -845,6 +889,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       }
       final chosen = sources.first;
       _source = chosen;
+      _failedSubtitleUrls.clear();
       _subtitleTracks
         ..clear()
         ..addAll(_subtitleTracksFor(chosen));
@@ -1221,6 +1266,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                   episodeIndex: _currentEpisodeIndex,
                   onEpisodeChange: (i) => unawaited(_switchEpisode(i)),
                   subtitleTracks: _subtitleTracks,
+                  failedSubtitleUrls: _failedSubtitleUrls,
                   selectedSubtitle: _selectedSubtitle,
                   onSubtitleSelect: (i) {
                     setState(() => _selectedSubtitle = i);

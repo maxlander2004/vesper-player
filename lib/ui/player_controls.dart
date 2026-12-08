@@ -46,6 +46,7 @@ class SynthetiqControls extends StatefulWidget {
     required this.episodeIndex,
     required this.onEpisodeChange,
     required this.subtitleTracks,
+    this.failedSubtitleUrls = const <String>{},
     required this.selectedSubtitle,
     required this.onSubtitleSelect,
     required this.audioTracks,
@@ -74,6 +75,7 @@ class SynthetiqControls extends StatefulWidget {
   final int episodeIndex;
   final ValueChanged<int> onEpisodeChange;
   final List<SubtitleTrack> subtitleTracks;
+  final Set<String> failedSubtitleUrls;
   final int selectedSubtitle;
   final ValueChanged<int> onSubtitleSelect;
   final List<AudioTrack> audioTracks;
@@ -461,6 +463,12 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
 
   Future<void> _openTrackSheet() async {
     final labels = _subtitleLabels();
+    final failedIndices = <int>{};
+    for (var i = 0; i < widget.subtitleTracks.length; i++) {
+      if (widget.failedSubtitleUrls.contains(widget.subtitleTracks[i].id)) {
+        failedIndices.add(i);
+      }
+    }
     final audioLabels = <String>[];
     for (var i = 0; i < widget.audioTracks.length; i++) {
       final t = widget.audioTracks[i];
@@ -493,6 +501,8 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
             widthFactor: 0.45,
             child: _TrackSheet(
               subtitleLabels: labels,
+              failedSubtitleUrls: widget.failedSubtitleUrls,
+              failedSubtitleIndices: failedIndices,
               audioLabels: audioLabels,
               selectedSubtitle: widget.selectedSubtitle,
               selectedAudio: widget.selectedAudio,
@@ -1217,6 +1227,8 @@ class _SpeedSheet extends StatelessWidget {
 class _TrackSheet extends StatefulWidget {
   const _TrackSheet({
     required this.subtitleLabels,
+    this.failedSubtitleUrls = const <String>{},
+    this.failedSubtitleIndices = const <int>{},
     required this.audioLabels,
     required this.selectedSubtitle,
     required this.selectedAudio,
@@ -1234,6 +1246,8 @@ class _TrackSheet extends StatefulWidget {
   });
 
   final List<String> subtitleLabels;
+  final Set<String> failedSubtitleUrls;
+  final Set<int> failedSubtitleIndices;
   final List<String> audioLabels;
   final int selectedSubtitle;
   final int selectedAudio;
@@ -1353,6 +1367,15 @@ class _TrackSheetState extends State<_TrackSheet> {
                             widget.subtitleLabels[i],
                             style: const TextStyle(color: Colors.white),
                           ),
+                          subtitle: widget.failedSubtitleIndices.contains(i)
+                              ? const Text(
+                                  'Subtitle unavailable · Try another',
+                                  style: TextStyle(
+                                    color: Colors.amber,
+                                    fontSize: 11,
+                                  ),
+                                )
+                              : null,
                           secondary: _selectedSubtitle == i
                               ? const Icon(Icons.check, color: Color(0xFF4C8DFF))
                               : null,
