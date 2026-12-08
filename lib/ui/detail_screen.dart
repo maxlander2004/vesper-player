@@ -592,7 +592,7 @@ class _DetailScreenState extends State<DetailScreen> {
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (_) => _SourcePickerSheet(
+      builder: (_) => SourcePickerSheet(
         sources: sources,
         pluginId: widget.module.moduleId,
         defaultQuality: state.defaultQuality,
@@ -2115,24 +2115,32 @@ class _PickerRow {
   ProbeResult? resultFor(String quality) => resultsByQuality[quality];
 }
 
-class _SourcePickerSheet extends StatefulWidget {
-  const _SourcePickerSheet({
+class SourcePickerSheet extends StatefulWidget {
+  const SourcePickerSheet({
+    super.key,
     required this.sources,
     required this.pluginId,
     required this.defaultQuality,
     this.pageUrl,
+    this.directQualityPicker = kDirectQualityPicker,
+    this.autoPopSingleQuality = true,
   });
 
   final List<StreamSource> sources;
   final String pluginId;
   final String defaultQuality;
   final String? pageUrl;
+  /// Test/feature override for the direct quality picker. Defaults to the
+  /// global flag so production behaviour is unchanged.
+  final bool directQualityPicker;
+  /// Whether a single distinct quality auto-starts. Defaults to true.
+  final bool autoPopSingleQuality;
 
   @override
-  State<_SourcePickerSheet> createState() => _SourcePickerSheetState();
+  State<SourcePickerSheet> createState() => _SourcePickerSheetState();
 }
 
-class _SourcePickerSheetState extends State<_SourcePickerSheet> {
+class _SourcePickerSheetState extends State<SourcePickerSheet> {
   final List<_PickerRow> _rows = <_PickerRow>[];
   int _nextRowId = 0;
   bool _settled = false;
@@ -2350,7 +2358,7 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
         ..clear()
         ..addAll(sorted);
     });
-    if (kDirectQualityPicker && !_autoPopped) {
+    if (widget.directQualityPicker && widget.autoPopSingleQuality && !_autoPopped) {
       final distinct = _distinctQualityCount();
       if (distinct <= 1 && _rows.isNotEmpty) {
         _autoPopped = true;
@@ -2438,9 +2446,9 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
     final otherRows = _rows
         .where((r) => r.source.audio != 'sub' && r.source.audio != 'dub')
         .toList();
-    final directQualities = kDirectQualityPicker ? _directQualities() : const <String>[];
+    final directQualities = widget.directQualityPicker ? _directQualities() : const <String>[];
     final children = <Widget>[
-      if (kDirectQualityPicker && directQualities.isNotEmpty) ...[
+      if (widget.directQualityPicker && directQualities.isNotEmpty) ...[
         for (final q in directQualities)
           _buildDirectQualityTile(q),
       ] else if (grouped) ...[
@@ -2479,7 +2487,7 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
                   const SizedBox(height: 2),
                   Text(
                     'Sizes load as each server answers. '
-                    '${(kDirectQualityPicker ? directQualities.length : _distinctQualityCount()) > 1
+                    '${(widget.directQualityPicker ? directQualities.length : _distinctQualityCount()) > 1
                         ? 'Tap a quality to start.'
                         : 'Tap to start.'}',
                     style: const TextStyle(color: Colors.white54, fontSize: 12),
@@ -2583,7 +2591,7 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
       title: Text(
         quality.toLowerCase() == 'auto'
             ? 'Download best available'
-            : 'Download ${quality}p',
+            : 'Download ${quality.toLowerCase().endsWith('p') ? quality : '${quality}p'}',
         style: TextStyle(
           fontWeight: isDefault ? FontWeight.w700 : FontWeight.normal,
         ),
