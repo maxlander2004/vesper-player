@@ -22,7 +22,9 @@ import 'downloads/size_probe.dart';
 import 'models.dart';
 import 'module/module_runtime.dart';
 import 'module/webview_runtime.dart';
+import 'plugin/home_cache.dart';
 import 'plugin/plugin_router.dart';
+import 'plugin/stream_resolve_cache.dart';
 import 'update/update_checker.dart';
 
 /// The single mutable place in the app.
@@ -69,6 +71,9 @@ class AppState extends ChangeNotifier {
 
   /// Routes a title across the primary and backup plugins.
   late final PluginRouter router = PluginRouter(this);
+
+  /// Shared stream resolution cache (Play, picker and Download).
+  final StreamResolveCache resolves = StreamResolveCache();
 
   CatalogueSnapshot? snapshot;
 
@@ -311,6 +316,7 @@ class AppState extends ChangeNotifier {
   Future<void> init({String? version}) async {
     if (version != null) appVersion = version;
     settings = await db.allSettings();
+    if (kHomeCacheV2) await HomeCache.prime(db);
     await _migrateLegacyPlayerSettings();
     settings = await db.allSettings();
     downloads.maxConcurrentDownloads = downloadConcurrency;
@@ -624,6 +630,59 @@ class AppState extends ChangeNotifier {
   /// when the package is broken or has no script.
   Future<ModuleRuntime> runtimeFor(InstalledModule module) =>
       _runtimeFor(module);
+
+  /// Resolves an episode's sources once and reuses the answer for every caller
+  /// within [StreamResolveCache.ttl]. [refresh] bypasses the cache for a Retry
+  /// or a dead link.
+  Future<List<StreamSource>> resolveStreams(
+    InstalledModule module,
+    MediaItem item,
+    Episode? episode, {
+    bool refresh = false,
+  }) {
+    Future<List<StreamSource>> load() async {
+      final runtime = await runtimeFor(module);
+      for (var attempt = 0; attempt < 3; attempt++) {
+        try {
+          final sources = await runtime.sources(item, episode: episode);
+          if (sources.isNotEmpty) {
+            return List<StreamSource>.from(sources);
+          }
+        } catch (_) {}
+        if (attempt < 2) {
+          await Future<void>.delayed(const Duration(seconds: 1));
+        }
+      }
+      return const <StreamSource>[];
+    }
+
+    if (!kResolveOnceV2) return load();
+    return resolves.resolve(
+      pluginId: module.moduleId,
+      itemId: item.id,
+      episodeId: episode?.id,
+      quality: defaultQuality,
+      refresh: refresh,
+      load: load,
+    );
+  }
+
+  /// Starts a module's WebView ahead of time so the first switch to it does not
+  /// pay the load cost. Failures are ignored on purpose: warming is optional and
+  /// the real call will surface its own reason.
+  Future<void> prewarmPlugin(String moduleId) async {
+    InstalledModule? module;
+    for (final m in installed) {
+      if (m.moduleId == moduleId) {
+        module = m;
+        break;
+      }
+    }
+    if (module == null) return;
+    try {
+      await runtimeFor(module);
+    } catch (_) {}
+  }
 
   /// Runs [body] against this module's own runtime and marks it busy, so a
   /// parallel call for another plugin cannot evict it halfway through.

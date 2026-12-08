@@ -48,3 +48,15 @@ const bool kDownloadStartV2 = true;
 /// re-resolve an expired/refused link once for the same episode. Default ON;
 /// flip to false for the previous whole-file retry behaviour.
 const bool kHlsRecoveryV2 = true;
+
+/// Home renders each plugin's persisted rows immediately on switch and
+/// refreshes in the background. Default ON.
+const bool kHomeCacheV2 = true;
+
+/// One resolved stream list per (plugin, title, episode, quality) shared by
+/// Play and Download, with a 10-minute TTL. Default ON.
+const bool kResolveOnceV2 = true;
+
+/// When the active plugin cannot produce a stream, Play tries the backup
+/// plugins in the user's priority order and says which one answered. ON.
+const bool kPlaybackRoutingV2 = true;
