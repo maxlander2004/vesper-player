@@ -14,7 +14,7 @@ class HomeCache {
 
   static const int maxRows = 8;
   static const int maxItems = 20;
-  static const String keyPrefix = 'home_cache:';
+  static const String keyPrefix = 'home_cache:v2:';
 
   static final Map<String, List<HomeSection>> _memory =
       <String, List<HomeSection>>{};

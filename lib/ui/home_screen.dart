@@ -482,15 +482,63 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  /// The banner rotates through exactly the titles in the first row beneath
-  /// it, so what the user sees up top is what they can browse below.
+  /// The banner rotates through the highest-rated titles on Home, so the hero
+  /// always has something to show even when the first plugin row is empty.
   List<ContentItem> get _heroItems {
-    for (final section in _sections) {
-      if (section.items.isNotEmpty) {
-        return section.items.take(6).toList(growable: false);
+    final all = _allItems;
+    if (all.isEmpty) return const <ContentItem>[];
+    final sorted = List<ContentItem>.from(all)
+      ..sort((a, b) => (b.rating ?? 0).compareTo(a.rating ?? 0));
+    final picked = sorted.take(6).toList(growable: false);
+    return picked.isEmpty ? all.take(6).toList(growable: false) : picked;
+  }
+
+  List<ContentItem> get _allItems =>
+      _sections.expand((s) => s.items).toList(growable: false);
+
+  /// Netflix-style rows derived from everything the plugin returned, so Home
+  /// keeps its shape (Top 10, Movies, TV Shows, genre rows) even when the
+  /// plugin only sends a flat feed.
+  List<HomeSection> get _derivedSections {
+    final all = _allItems;
+    if (all.isEmpty) return const <HomeSection>[];
+    final out = <HomeSection>[];
+    final top10 = (List<ContentItem>.from(all)
+          ..sort((a, b) => (b.rating ?? 0).compareTo(a.rating ?? 0)))
+        .take(10)
+        .toList(growable: false);
+    if (top10.length >= 3) {
+      out.add(HomeSection(title: 'Top 10', items: top10));
+    }
+    final movies = all.where((i) => i.type == 'movie').toList(growable: false);
+    if (movies.length >= 3) {
+      out.add(HomeSection(title: 'Movies', items: movies));
+    }
+    final shows = all.where((i) => i.isSeries).toList(growable: false);
+    if (shows.length >= 3) {
+      out.add(HomeSection(title: 'TV Shows', items: shows));
+    }
+    final genres = <String>{};
+    for (final i in all) {
+      genres.addAll(i.genres);
+    }
+    for (final genre in genres) {
+      final items =
+          all.where((i) => i.genres.contains(genre)).toList(growable: false);
+      if (items.length >= 3) {
+        out.add(HomeSection(title: genre, items: items));
       }
     }
-    return const <ContentItem>[];
+    return out;
+  }
+
+  /// Plugin rows plus any derived rows whose title is not already present.
+  List<HomeSection> get _displaySections {
+    final existing = _sections.map((s) => s.title.toLowerCase()).toSet();
+    final extra = _derivedSections
+        .where((s) => !existing.contains(s.title.toLowerCase()))
+        .toList(growable: false);
+    return <HomeSection>[..._sections, ...extra];
   }
 
   void _openSettings() {
@@ -539,7 +587,7 @@ class _HomeScreenState extends State<HomeScreen>
     }
 
     final active = manager.active;
-    final hasSections = _sections.isNotEmpty;
+    final hasSections = _displaySections.isNotEmpty;
 
     return Stack(
       children: [
@@ -595,7 +643,7 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
                 )
               else ...[
-                for (final section in _sections)
+                for (final section in _displaySections)
                   SliverToBoxAdapter(
                     child: _ContentRow(
                       title: section.title,
