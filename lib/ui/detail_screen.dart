@@ -2480,9 +2480,18 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
   bool _isDefaultQuality(String quality) {
     final target = widget.defaultQuality.toLowerCase();
     final q = quality.toLowerCase();
-    return target != 'auto' &&
-        target != 'best' &&
-        (q == target || q.contains(target));
+    if (target == 'auto' || target == 'best' || target.isEmpty) return false;
+    // Bitrate labels such as 1320kbps must not masquerade as a 320p pick.
+    if (q.contains('kbps')) return false;
+    final targetHeight = parseRequestedHeight(widget.defaultQuality);
+    final labelHeight = parseLabelHeight(quality);
+    if (targetHeight > 0) {
+      if (labelHeight > 0) return labelHeight == targetHeight;
+      // Labels without a parseable height (e.g. "HD-1080") still match by text.
+      final targetNum = target.replaceAll(RegExp(r'[^0-9]'), '');
+      return targetNum.isNotEmpty && q.contains(targetNum);
+    }
+    return q == target || q.contains(target);
   }
 
   VariantChoice? _variantFor(_PickerRow row, String quality) {
