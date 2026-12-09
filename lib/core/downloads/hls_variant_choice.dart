@@ -100,10 +100,14 @@ VariantChoice? chooseVariant(String masterText, String requestedQuality) {
   }
 
   final sized = variants.where((v) => v.height > 0).toList();
-  // If no rendition declares a height, fall back to highest bandwidth without
-  // pretending a numeric label was a height.
+  // If no rendition declares a height, a request for a specific quality must
+  // not silently turn into the biggest file: take the smallest stream instead
+  // and say so. Auto/best still takes the highest bandwidth.
   if (sized.isEmpty) {
-    final best = variants.reduce(
+    final smallest = variants.reduce(
+      (a, b) => a.bandwidth <= b.bandwidth ? a : b,
+    );
+    final best = target > 0 ? smallest : variants.reduce(
       (a, b) => a.bandwidth >= b.bandwidth ? a : b,
     );
     return VariantChoice(
@@ -112,7 +116,7 @@ VariantChoice? chooseVariant(String masterText, String requestedQuality) {
       bandwidth: best.bandwidth,
       label: _labelFor(best.height, best.name, best.bandwidth),
       reason: target > 0
-          ? '$requestedLabel not offered by this source; using ${_labelFor(best.height, best.name, best.bandwidth)}'
+          ? '$requestedLabel not offered by this source; using the smallest stream (${_labelFor(best.height, best.name, best.bandwidth)})'
           : '',
     );
   }

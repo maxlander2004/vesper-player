@@ -62,6 +62,19 @@ void main() {
     expect(choice.uri, '1080.m3u8');
   });
 
+  test('a master without heights never picks the biggest file', () {
+    const plain = '''#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=600000
+low.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=4000000
+high.m3u8
+''';
+    final choice = chooseVariant(plain, '480p')!;
+    expect(choice.uri, 'low.m3u8');
+    expect(choice.reason, contains('smallest stream'));
+    expect(chooseVariant(plain, 'auto')!.uri, 'high.m3u8');
+  });
+
   test('per-variant sizes use their own BANDWIDTH', () {
     const variantText = '''#EXTM3U
 #EXTINF:10.0,

@@ -882,20 +882,66 @@ class _DetailScreenState extends State<DetailScreen> {
     return _downloadBulk(selected);
   }
 
+  /// Qualities a bulk download steps through, low to high.
+  static const List<int> _qualityLadder = <int>[320, 480, 720, 1080];
+
+  /// Picks the source that matches the requested quality.
+  ///
+  /// Heights compare as numbers, so `320` matches `320p`. When that quality is
+  /// not offered, the next quality up the ladder is taken (320 → 480 → 720 →
+  /// 1080) until a source is found. A source is only skipped when the episode
+  /// has no such quality at all.
   StreamSource _sourceForQuality(List<StreamSource> sources, String quality) {
-    final target = quality.toLowerCase();
+    final target = quality.trim().toLowerCase();
     if (target != 'auto' && target != 'best') {
       for (final source in sources) {
-        if (source.quality.toLowerCase() == target) return source;
+        if (source.quality.trim().toLowerCase() == target) return source;
       }
+      final wanted = parseRequestedHeight(quality);
+      if (wanted > 0) {
+        final upTheLadder = <int>[
+          wanted,
+          ..._qualityLadder.where((height) => height > wanted),
+        ];
+        for (final height in upTheLadder) {
+          for (final source in sources) {
+            if (parseLabelHeight(source.quality) == height) return source;
+          }
+        }
+      }
+      // Text-only labels such as "HD-720" still match, but a bitrate label
+      // such as 1320kbps must not look like a 320p pick.
       for (final source in sources) {
-        if (source.quality.toLowerCase().contains(target)) return source;
+        final label = source.quality.toLowerCase();
+        if (!label.contains('kbps') && label.contains(target)) return source;
       }
     }
     for (final source in sources) {
       if (source.isHls) return source;
     }
     return sources.first;
+  }
+
+  /// Bulk downloads must fetch the variant the user picked. When an HLS master
+  /// is the only source and no source names a height, list its real variants
+  /// so the requested quality can be honoured.
+  Future<({List<StreamSource> sources, bool expanded})> _expandForQuality(
+    List<StreamSource> sources,
+    String quality,
+  ) async {
+    final target = quality.trim().toLowerCase();
+    if (target == 'auto' || target == 'best') {
+      return (sources: sources, expanded: false);
+    }
+    if (sources.any((s) => parseLabelHeight(s.quality) > 0)) {
+      return (sources: sources, expanded: false);
+    }
+    if (!sources.any((s) => s.isHls)) {
+      return (sources: sources, expanded: false);
+    }
+    final expanded = await _expandSources(sources);
+    final foundHeight = expanded.any((s) => parseLabelHeight(s.quality) > 0);
+    return (sources: foundHeight ? expanded : sources, expanded: foundHeight);
   }
 
   Future<String?> _chooseBulkQuality(int count) async {
@@ -920,7 +966,7 @@ class _DetailScreenState extends State<DetailScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Text(
                 'One choice for all $count episodes. Episodes without that '
-                'quality use the closest available.',
+                'quality use the next quality up.',
                 style: const TextStyle(color: Colors.white54, fontSize: 12.5),
               ),
             ),
@@ -1060,18 +1106,33 @@ class _DetailScreenState extends State<DetailScreen> {
         pending,
         kDownloadStartV2 ? 4 : 1,
       );
-      for (final (episode, sources) in resolved) {
-        if (sources.isEmpty) {
+      final wantedHeight = parseRequestedHeight(quality);
+      var switched = 0;
+      for (final (episode, rawSources) in resolved) {
+        if (rawSources.isEmpty) {
           skipped++;
           continue;
         }
+        final expansion = await _expandForQuality(rawSources, quality);
+        final sources = expansion.sources;
         for (final variant
             in _audioVariants(sources, quality, state.downloadAudio)) {
           final chosen = variant.source;
+          final chosenHeight = parseLabelHeight(chosen.quality);
+          // Retries must not swap in a bigger file than the one asked for.
           final alternates = sources
               .where((s) => s.url != chosen.url)
+              .where((s) =>
+                  chosenHeight <= 0 ||
+                  (parseLabelHeight(s.quality) > 0 &&
+                      parseLabelHeight(s.quality) <= chosenHeight))
               .take(5)
               .toList(growable: false);
+          if (wantedHeight > 0 &&
+              chosenHeight > 0 &&
+              chosenHeight != wantedHeight) {
+            switched++;
+          }
           try {
             await state.queueDownload(
               moduleId: widget.module.moduleId,
@@ -1080,8 +1141,11 @@ class _DetailScreenState extends State<DetailScreen> {
               source: chosen,
               poster: detail.backdrop ?? widget.item.poster,
               payload: jsonEncode(widget.item.toJson()),
-              quality: quality,
+              quality: chosenHeight > 0 ? '${chosenHeight}p' : quality,
               altSources: alternates,
+              variantUri:
+                  expansion.expanded && chosen.isHls ? chosen.url : null,
+              variantHeight: chosenHeight > 0 ? chosenHeight : null,
             );
             queued++;
           } on StateError {
@@ -1096,11 +1160,16 @@ class _DetailScreenState extends State<DetailScreen> {
         _selectionMode = false;
       });
       final label = quality == 'auto' ? 'best available' : '${quality}p';
+      final switchedNote = switched > 0
+          ? ' ${switched == 1 ? 'One episode' : '$switched episodes'} had no $label; '
+              'the next quality up was used.'
+          : '';
       showSnack(
         context,
         queued == 0 && already > 0
             ? '$already already downloaded.'
             : 'Queued $queued episodes at $label.'
+                '$switchedNote'
                 '${skipped > 0 ? ' $skipped had no source.' : ''}'
                 '${already > 0 ? ' $already already downloaded or queued.' : ''}',
       );
