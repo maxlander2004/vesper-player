@@ -253,14 +253,22 @@ jobs:
           fi
           IFS='.' read -r MAJOR MINOR PATCH <<< "$LATEST_VER"
           PATCH="${PATCH:-0}"
-          TAG_VER="${MAJOR}.${MINOR}.$((PATCH + 1))"
+          # Keep two patch digits (0.2.01, not 0.2.1) so the version string in
+          # pubspec.yaml survives the round trip to the tag and the APK.
+          TAG_VER="${MAJOR}.${MINOR}.$(printf '%02d' $((10#$PATCH + 1)))"
           PUB_VER="$(sed -n 's/^version: *//p' pubspec.yaml | head -1 | cut -d+ -f1)"
-          HIGHER="$(printf '%s\n%s\n' "$TAG_VER" "$PUB_VER" | sort -V | tail -1)"
-          if [ "$HIGHER" = "$PUB_VER" ] && [ "$PUB_VER" != "$TAG_VER" ]; then
-            VERSION="$PUB_VER"
-          else
-            VERSION="$TAG_VER"
-          fi
+          # Numeric compare: the pubspec string wins on a tie so 0.2.01 stays
+          # 0.2.01 instead of being rewritten to 0.2.1.
+          HIGHER="$(python3 - "$TAG_VER" "$PUB_VER" <<'PY'
+          import sys
+          def key(text):
+              parts = [int(p) for p in text.split('.') if p.isdigit()]
+              return parts + [0] * (3 - len(parts))
+          tag, pub = key(sys.argv[1]), key(sys.argv[2])
+          print(sys.argv[2] if pub >= tag and sys.argv[2] else sys.argv[1])
+          PY
+          )"
+          VERSION="$HIGHER"
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             VERSION="${GITHUB_REF_NAME#v}"
           fi
