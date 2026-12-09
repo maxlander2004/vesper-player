@@ -1,14 +1,12 @@
 {
-  "version": "0.2.03",
-  "build": 10301,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.03/app-release.apk",
-  "sha256": "3c175dc68a5d113989dce5fe867a831ffaf45a2f2fe9b0b2db60eefe504498d9",
+  "version": "0.2.04",
+  "build": 10302,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.04/app-release.apk",
+  "sha256": "8f74dad3ca356954b83ef043b650d11567848104dc87cef3c0a11d518df3c118",
   "sizeBytes": 170122192,
   "changelog": [
     "Merge remote main",
-    "Add tests for subtitle sidecar naming",
-    "Auto-select the subtitle sidecar matching the language setting",
-    "Use readable subtitle names next to downloaded videos",
-    "Refresh check.json for v0.2.02 [skip ci]"
+    "Restore Netflix-style Home rows and invalidate stale cache",
+    "Refresh check.json for v0.2.03 [skip ci]"
   ]
 }
