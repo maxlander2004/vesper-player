@@ -925,23 +925,30 @@ class _DetailScreenState extends State<DetailScreen> {
   /// Bulk downloads must fetch the variant the user picked. When an HLS master
   /// is the only source and no source names a height, list its real variants
   /// so the requested quality can be honoured.
-  Future<({List<StreamSource> sources, bool expanded})> _expandForQuality(
+  Future<({List<StreamSource> sources, bool expanded, bool unverified})>
+      _expandForQuality(
     List<StreamSource> sources,
     String quality,
   ) async {
     final target = quality.trim().toLowerCase();
     if (target == 'auto' || target == 'best') {
-      return (sources: sources, expanded: false);
+      return (sources: sources, expanded: false, unverified: false);
     }
     if (sources.any((s) => parseLabelHeight(s.quality) > 0)) {
-      return (sources: sources, expanded: false);
+      return (sources: sources, expanded: false, unverified: false);
     }
     if (!sources.any((s) => s.isHls)) {
-      return (sources: sources, expanded: false);
+      // No heights and no master to expand: cannot verify the quality.
+      return (sources: sources, expanded: false, unverified: true);
     }
     final expanded = await _expandSources(sources);
     final foundHeight = expanded.any((s) => parseLabelHeight(s.quality) > 0);
-    return (sources: foundHeight ? expanded : sources, expanded: foundHeight);
+    if (!foundHeight) {
+      // Expansion found no heights: fall back to the original sources and
+      // report the episode as unverified instead of silently continuing.
+      return (sources: sources, expanded: false, unverified: true);
+    }
+    return (sources: expanded, expanded: true, unverified: false);
   }
 
   Future<String?> _chooseBulkQuality(int count) async {
@@ -1108,6 +1115,7 @@ class _DetailScreenState extends State<DetailScreen> {
       );
       final wantedHeight = parseRequestedHeight(quality);
       var switched = 0;
+      var unverified = 0;
       for (final (episode, rawSources) in resolved) {
         if (rawSources.isEmpty) {
           skipped++;
@@ -1115,6 +1123,7 @@ class _DetailScreenState extends State<DetailScreen> {
         }
         final expansion = await _expandForQuality(rawSources, quality);
         final sources = expansion.sources;
+        var episodeUnverified = expansion.unverified;
         for (final variant
             in _audioVariants(sources, quality, state.downloadAudio)) {
           final chosen = variant.source;
@@ -1133,6 +1142,7 @@ class _DetailScreenState extends State<DetailScreen> {
               chosenHeight != wantedHeight) {
             switched++;
           }
+          if (chosenHeight <= 0) episodeUnverified = true;
           try {
             await state.queueDownload(
               moduleId: widget.module.moduleId,
@@ -1141,7 +1151,11 @@ class _DetailScreenState extends State<DetailScreen> {
               source: chosen,
               poster: detail.backdrop ?? widget.item.poster,
               payload: jsonEncode(widget.item.toJson()),
-              quality: chosenHeight > 0 ? '${chosenHeight}p' : quality,
+              quality: chosenHeight > 0
+                  ? '${chosenHeight}p'
+                  : (chosen.quality.trim().isNotEmpty
+                      ? chosen.quality.trim()
+                      : 'unverified'),
               altSources: alternates,
               variantUri:
                   expansion.expanded && chosen.isHls ? chosen.url : null,
@@ -1152,6 +1166,7 @@ class _DetailScreenState extends State<DetailScreen> {
             already++;
           }
         }
+        if (episodeUnverified) unverified++;
       }
       if (!mounted) return;
       setState(() {
@@ -1171,6 +1186,7 @@ class _DetailScreenState extends State<DetailScreen> {
             : 'Queued $queued episodes at $label.'
                 '$switchedNote'
                 '${skipped > 0 ? ' $skipped had no source.' : ''}'
+                '${unverified > 0 ? ' $unverified unverified.' : ''}'
                 '${already > 0 ? ' $already already downloaded or queued.' : ''}',
       );
     } on Object catch (error) {
