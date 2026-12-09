@@ -1210,7 +1210,10 @@ class DownloadService {
       } catch (_) {
         finalFile = doneFile;
       }
-      // Rename downloaded subtitle sidecars to the final video stem.
+      // Rename downloaded subtitle sidecars to the final video stem. The
+      // temporary name is `<jobHash>.<lang>...`; replace the hash prefix with
+      // the final stem so qualifiers survive. A failed rename keeps the file
+      // and is recorded on the row instead of being swallowed.
       try {
         final jobHash =
             sha256.convert(utf8.encode(entry.key)).toString().substring(0, 16);
@@ -1221,36 +1224,32 @@ class DownloadService {
             .whereType<File>()
             .where((f) => p.basename(f.path).startsWith('$jobHash.'))
             .toList();
-        // Group by language.
-        final byLang = <String, List<File>>{};
         for (final f in tempSubs) {
           final rest = p.basename(f.path).substring(jobHash.length + 1);
-          final dot = rest.lastIndexOf('.');
-          final lang = dot > 0 ? rest.substring(0, dot) : 'und';
-          byLang.putIfAbsent(lang, () => []).add(f);
-        }
-        for (final langEntry in byLang.entries) {
-          final lang = langEntry.key;
-          final files = langEntry.value;
-          for (var i = 0; i < files.length; i++) {
-            final f = files[i];
-            final ext = p.extension(f.path).replaceFirst('.', '');
-            final finalExt = ext.isEmpty ? 'srt' : ext;
-            String baseName;
-            if (lang == 'und') {
-              baseName = (i == 0) ? finalStem : '$finalStem.${i + 1}';
-            } else {
-              baseName =
-                  (i == 0) ? '$finalStem.$lang' : '$finalStem.$lang.${i + 1}';
+          final outFile = File(p.join(dir.path, '$finalStem.$rest'));
+          try {
+            if (outFile.path != f.path && await outFile.exists()) {
+              await outFile.delete();
             }
-            final outFile = File(p.join(dir.path, '$baseName.$finalExt'));
-            try {
-              if (await outFile.exists()) await outFile.delete();
+            if (outFile.path != f.path) {
               await f.rename(outFile.path);
-            } catch (_) {}
+            }
+          } catch (error) {
+            // Keep the file under its temporary name and record the failure.
+            current = current.copyWith(
+              subtitleError: 'Subtitle rename failed: ${_short(error)}',
+            );
+            await _db.updateDownload(current);
+            _changes.add(null);
           }
         }
-      } catch (_) {}
+      } catch (error) {
+        current = current.copyWith(
+          subtitleError: 'Subtitle rename failed: ${_short(error)}',
+        );
+        await _db.updateDownload(current);
+        _changes.add(null);
+      }
       current = current.copyWith(
         status: 'done',
         localPath: finalFile.path,
@@ -1321,7 +1320,9 @@ class DownloadService {
               : 'srt';
       final nth = (perLang[lang] ?? 0) + 1;
       perLang[lang] = nth;
-      final suffix = nth == 1 ? '' : '.$nth';
+      // A readable qualifier for the second and later file of one language,
+      // never a bare number.
+      final suffix = nth == 1 ? '' : ' (source $nth)';
       final name = videoStem != null
           ? '$videoStem.$lang$suffix.$ext'
           : '$jobHash.$lang$suffix.$ext';
