@@ -1,12 +1,12 @@
 {
-  "version": "0.2.04",
-  "build": 10302,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.04/app-release.apk",
-  "sha256": "8f74dad3ca356954b83ef043b650d11567848104dc87cef3c0a11d518df3c118",
+  "version": "0.2.05",
+  "build": 10303,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.05/app-release.apk",
+  "sha256": "2aca66259490084894a13d86c8c354a14fab6b8ccfeb213a12ca6d98b7e2f672",
   "sizeBytes": 170122192,
   "changelog": [
     "Merge remote main",
-    "Restore Netflix-style Home rows and invalidate stale cache",
-    "Refresh check.json for v0.2.03 [skip ci]"
+    "Group downloads by title across plugins",
+    "Refresh check.json for v0.2.04 [skip ci]"
   ]
 }
