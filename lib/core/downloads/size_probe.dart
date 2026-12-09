@@ -1,10 +1,10 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 
 import 'header_ladder.dart';
 import 'hls_variant_choice.dart';
-import '../feature_flags.dart';
 import 'size_memory.dart';
 import '../format.dart';
 
@@ -771,7 +771,17 @@ class SourceInfoService {
   /// Number of real network probes started, for tests and diagnostics.
   int networkProbeCount = 0;
 
+  /// Test-only results, so widget tests can size a source without a network.
+  final Map<String, ProbeResult> _debugResults = <String, ProbeResult>{};
+
+  @visibleForTesting
+  void debugSetResult(String url, String quality, ProbeResult result) {
+    _debugResults['$url|$quality'] = result;
+  }
+
   Future<ProbeResult> info(SourceProbeRequest request, {bool refresh = false}) {
+    final override = _debugResults['${request.url}|${request.quality}'];
+    if (override != null) return Future<ProbeResult>.value(override);
     final key = refresh
         ? '${_key(request)}#${DateTime.now().microsecondsSinceEpoch}'
         : _key(request);
@@ -808,6 +818,7 @@ class SourceInfoService {
   void clearCache() {
     _cache.clear();
     _inflight.clear();
+    _debugResults.clear();
   }
 
   /// Last successful probe for a URL, if it is still cached.

@@ -434,7 +434,10 @@ class _DetailScreenState extends State<DetailScreen> {
       StreamSource? chosen;
       if (state.askSourceBeforePlay) {
         chosen =
-            (await _pickSource(sources, episodeLabel: episode?.label))?.source;
+            (await _pickSource(
+              sources,
+              episodeLabel: episode?.title,
+            ))?.source;
       } else {
         // Parallel probe: pick first passing candidate, up to 4 at a time.
         chosen = await _resolveWinner(sources);
@@ -816,7 +819,10 @@ class _DetailScreenState extends State<DetailScreen> {
           variant: null,
         );
       } else {
-        choice = await _pickSource(sources, episodeLabel: episode.label);
+        choice = await _pickSource(
+          sources,
+          episodeLabel: episode.title,
+        );
       }
       if (choice == null || !mounted) return;
       final reason = choice.variant?.reason ?? '';
@@ -2557,7 +2563,7 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
   }
 
   String _sizesSubtitle(List<_QualityEntry> entries) {
-    if (entries.any((e) => e.available && e.total <= 0)) {
+    if (entries.any((e) => !e.loading && (!e.available || e.total <= 0))) {
       return 'Some sizes are unknown.';
     }
     if (entries.any((e) => e.available && e.isEstimate)) {
