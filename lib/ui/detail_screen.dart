@@ -2593,6 +2593,7 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
                 ],
               ),
             ),
+            if (kDownloadAudioV2 && _hasBothAudioVersions) _audioControl(),
             Flexible(
               child: ListView(
                 shrinkWrap: true,
@@ -2721,6 +2722,29 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
           ? const Icon(Icons.check, color: Color(0xFF4C8DFF))
           : null,
       onTap: loading ? null : () => _startQuality(row, quality),
+    );
+  }
+
+  Widget _audioControl() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+      child: SegmentedButton<String>(
+        segments: const [
+          ButtonSegment(value: 'original', label: Text('Original')),
+          ButtonSegment(value: 'dub', label: Text('Dub')),
+          ButtonSegment(value: 'both', label: Text('Both')),
+        ],
+        selected: <String>{_audioMode},
+        showSelectedIcon: false,
+        style: const ButtonStyle(
+          minimumSize: WidgetStatePropertyAll<Size>(Size(0, 48)),
+          tapTargetSize: MaterialTapTargetSize.padded,
+        ),
+        onSelectionChanged: (selection) {
+          if (selection.isEmpty) return;
+          setState(() => _audioMode = selection.first);
+        },
+      ),
     );
   }
 
