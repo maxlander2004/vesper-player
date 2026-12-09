@@ -1,10 +1,13 @@
 {
-  "version": "0.2.1",
-  "build": 10298,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.1/app-release.apk",
-  "sha256": "2faca30cdb2bf52b1c9298e0b976be7dd36a1b16b73143f9066feeee9f63db34",
+  "version": "0.2.01",
+  "build": 10299,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.01/app-release.apk",
+  "sha256": "8f57b2341fefe57798bb5832b70b5263c77d917ad9d95805e3f4cb75236a8df2",
   "sizeBytes": 170056656,
   "changelog": [
+    "Merge branch 'main' of https://github.com/maxlander2004/vesper-player into feature/download-quality-sheet",
+    "Keep the pubspec version string when computing the release version",
+    "Refresh check.json for v0.2.1 [skip ci]",
     "Merge branch 'main' of https://github.com/maxlander2004/vesper-player into feature/download-quality-sheet",
     "Make bulk downloads honour the picked quality and step up when it is missing",
     "Refresh check.json for v0.2.00 [skip ci]"
