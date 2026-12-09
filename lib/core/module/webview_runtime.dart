@@ -250,7 +250,7 @@ class ModuleWebViewRuntime implements ModuleRuntime {
     final homeFn = await _firstHomeFunction();
     if (homeFn != null) {
       try {
-        final raw = await _decode(await _invoke(homeFn, const []));
+        final raw = _decode(await _invoke(homeFn, const []));
         _parseHomePayload(raw, result);
       } on Object catch (e) {
         lastError = e;
@@ -316,7 +316,7 @@ class ModuleWebViewRuntime implements ModuleRuntime {
       }
     }
     if (result.isEmpty && lastError != null) {
-      throw lastError!;
+      throw lastError;
     }
     return result;
   }

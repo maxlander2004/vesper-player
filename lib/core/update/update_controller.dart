@@ -76,7 +76,6 @@ class UpdateController extends ChangeNotifier {
   DateTime? _lastCheck;
   final List<int> _speedSamples = <int>[];
   DateTime? _speedStart;
-  int _lastReceived = 0;
 
   Future<void> check() async {
     state = UpdateState.checking;
@@ -100,7 +99,7 @@ class UpdateController extends ChangeNotifier {
               changelog: info!.changelog,
               sizeBytes: probed,
             );
-            this.info = info;
+            info = info;
           }
         }
         totalBytes = info?.sizeBytes ?? 0;
@@ -227,13 +226,12 @@ class UpdateController extends ChangeNotifier {
     // free space check: need ~2x apk size
     if (totalBytes > 0) {
       try {
-        final dir = await _updateDir();
+        await _updateDir();
         // best-effort: skip strict check
       } catch (_) {}
     }
     state = UpdateState.downloading;
     bytesReceived = 0;
-    _lastReceived = 0;
     _speedSamples.clear();
     _speedStart = DateTime.now();
     _cancelToken = CancelToken();

@@ -55,12 +55,12 @@ class _ModulesPanelState extends State<ModulesPanel> {
                 style: TextStyle(fontSize: 13),
               ),
               const SizedBox(height: 8),
-              Text(
+              const Text(
                 'Two things this check does not tell you: who signed the '
                 'package (the public key is not published), and whether the '
                 'module works once it runs. The install does refuse a module '
                 'built for a contract newer than v$kSupportedContractVersion.',
-                style: const TextStyle(fontSize: 13, color: Colors.white54),
+                style: TextStyle(fontSize: 13, color: Colors.white54),
               ),
               const SizedBox(height: 8),
               Text(
@@ -191,7 +191,6 @@ class _ModulesPanelState extends State<ModulesPanel> {
       );
     }
 
-    final installedIds = state.installedIds;
     final catalogue = state.browseable;
 
     final children = <Widget>[
@@ -295,10 +294,10 @@ class _ModulesPanelState extends State<ModulesPanel> {
                           case 'rollback':
                             try {
                               await state.rollbackModule(module);
-                              if (!mounted) return;
+                              if (!context.mounted) return;
                               showSnack(context, 'Rolled back to v${module.rollbackVersion}.');
                             } on Object catch (error) {
-                              if (!mounted) return;
+                              if (!context.mounted) return;
                               showSnack(context, error.toString());
                             }
                             break;
@@ -309,7 +308,7 @@ class _ModulesPanelState extends State<ModulesPanel> {
                               } else {
                                 await state.pinModuleVersion(module);
                               }
-                              if (!mounted) return;
+                              if (!context.mounted) return;
                               showSnack(
                                 context,
                                 module.pinnedVersion != null
@@ -317,7 +316,7 @@ class _ModulesPanelState extends State<ModulesPanel> {
                                     : 'Pinned to v${module.version}.',
                               );
                             } on Object catch (error) {
-                              if (!mounted) return;
+                              if (!context.mounted) return;
                               showSnack(context, error.toString());
                             }
                             break;
@@ -502,14 +501,14 @@ class _ModuleHealthDialogState extends State<_ModuleHealthDialog> {
             onPressed: () async {
               try {
                 await context.read<AppState>().rollbackModule(widget.module);
-                if (!mounted) return;
+                if (!context.mounted) return;
                 Navigator.of(context).pop();
                 showSnack(
                   context,
                   'Rolled back to v${widget.module.rollbackVersion}.',
                 );
               } on Object catch (error) {
-                if (!mounted) return;
+                if (!context.mounted) return;
                 showSnack(context, error.toString());
               }
             },

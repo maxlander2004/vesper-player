@@ -205,7 +205,7 @@ class _SourceDiagnosticsScreenState extends State<SourceDiagnosticsScreen> {
 }
 
 class PluginDiagnosticsCard extends StatelessWidget {
-  const PluginDiagnosticsCard({required this.result});
+  const PluginDiagnosticsCard({super.key, required this.result});
 
   final PluginSourceDiagnostics result;
 

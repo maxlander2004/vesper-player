@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Winning header profile cache keyed by 'pluginId|host'.
@@ -46,7 +44,6 @@ class HeaderLadder {
   }) {
     final profiles = <Map<String, String>>[];
     final uri = Uri.tryParse(requestUrl);
-    final host = uri?.host ?? '';
     final origin = (uri != null && uri.host.isNotEmpty)
         ? '${uri.scheme}://${uri.host}'
         : '';
@@ -87,8 +84,11 @@ class HeaderLadder {
     final p5 = Map<String, String>.from(pluginHeaders);
     // pick best referer: pageUrl > pluginBaseUrl > origin
     String? bestRef;
-    if (siteUrl != null && siteUrl.isNotEmpty) bestRef = siteUrl;
-    else if (origin.isNotEmpty) bestRef = '$origin/';
+    if (siteUrl != null && siteUrl.isNotEmpty) {
+      bestRef = siteUrl;
+    } else if (origin.isNotEmpty) {
+      bestRef = '$origin/';
+    }
     if (bestRef != null) {
       p5['Referer'] = bestRef;
       final ru = Uri.tryParse(bestRef);
@@ -124,7 +124,7 @@ class HeaderLadder {
       if (bodyPrefix.length >= 8 && bodyPrefix[4] == 0x66 && bodyPrefix[5] == 0x74 && bodyPrefix[6] == 0x79 && bodyPrefix[7] == 0x70) return true;
       // fMP4 / generic
     }
-    if (bodyPrefix.length >= 1 && bodyPrefix[0] == 0x47) return true;
+    if (bodyPrefix.isNotEmpty && bodyPrefix[0] == 0x47) return true;
     return false;
   }
 }

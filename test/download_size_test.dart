@@ -91,13 +91,13 @@ seg2.ts
   });
 
   test('probe size label is consistent everywhere', () {
-    final exact = ProbeResult(
+    const exact = ProbeResult(
       total: 1024,
       isEstimate: false,
       source: 'HEAD',
       debugLog: '',
     );
-    final estimate = ProbeResult(
+    const estimate = ProbeResult(
       total: 1024,
       isEstimate: true,
       source: 'HLS estimate',

@@ -4,10 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_state.dart';
-import '../core/db/app_database.dart';
 import '../core/models.dart';
-import '../core/plugin/plugin.dart';
-import '../core/plugin/plugin_manager.dart';
 import '../core/plugin/plugin_manager.dart';
 import '../core/search/search_engine.dart';
 import '../core/search/tmdb_suggestions.dart';
@@ -56,7 +53,6 @@ class _LegacySearchScreenState extends State<LegacySearchScreen> {
   // Suggestions
   List<TmdbSuggestion> _suggestions = const <TmdbSuggestion>[];
   bool _showSuggestions = false;
-  Timer? _suggDebounceHandle;
 
   // History
   List<({String query, DateTime time, String? key})> _history = const [];
@@ -478,7 +474,6 @@ class _LegacySearchScreenState extends State<LegacySearchScreen> {
     if (_selectedTypes.isEmpty) _selectedTypes = Set<String>.from(supportedTypes);
 
     final query = _controller.text.trim();
-    final showHistory = query.isEmpty;
 
     return Scaffold(
       appBar: widget.embedded ? null : AppBar(title: const Text('Search')),

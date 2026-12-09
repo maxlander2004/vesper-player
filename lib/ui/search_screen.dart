@@ -1905,7 +1905,6 @@ class _FullResultsScreen extends StatefulWidget {
 class _FullResultsScreenState extends State<_FullResultsScreen> {
   late List<MediaItem> _items;
   late bool _hasMore;
-  late int _nextPage;
   bool _loadingMore = false;
   String _type = 'all';
 
@@ -1914,7 +1913,6 @@ class _FullResultsScreenState extends State<_FullResultsScreen> {
     super.initState();
     _items = List<MediaItem>.from(widget.items);
     _hasMore = widget.hasMore;
-    _nextPage = widget.nextPage;
   }
 
   List<MediaItem> get _filtered {

@@ -27,7 +27,7 @@ void main() {
   });
 
   test('StreamSource treats type hls as HLS even for tokenized URLs', () {
-    final source = StreamSource(
+    const source = StreamSource(
       url: 'https://og.bakayaro.live/stream/abc123token',
       type: 'hls',
     );
@@ -35,7 +35,7 @@ void main() {
   });
 
   test('StreamSource treats type mp4 as direct even for tokenized URLs', () {
-    final source = StreamSource(
+    const source = StreamSource(
       url: 'https://og.bakayaro.live/stream/abc123token',
       type: 'mp4',
     );

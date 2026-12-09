@@ -210,7 +210,6 @@ String webVttToSrt(String vtt) {
   final lines = text.split('\n');
   final out = <String>[];
   // Find cues: lines with -->
-  final cues = <_Cue>[];
   int i = 0;
   // skip header
   while (i < lines.length && !lines[i].contains('-->')) {
@@ -270,13 +269,6 @@ String _vttTimeToSrt(String t) {
     return '00:${pieces[0].padLeft(2, '0')}:${pieces[1]}';
   }
   return s;
-}
-
-class _Cue {
-  _Cue(this.start, this.end, this.text);
-  final String start;
-  final String end;
-  final String text;
 }
 
 /// Scans a directory for sidecar subtitle files sharing the given video stem.

@@ -3,9 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -103,6 +101,12 @@ class AppState extends ChangeNotifier {
   final Set<String> failedPlaybackHosts = <String>{};
 
   List<ContinueWatchingEntry> get continueWatching => continueWatchingList;
+
+  /// Reloads Continue Watching from the database and rebuilds listeners.
+  Future<void> reloadContinueWatching() async {
+    continueWatchingList = await db.continueWatching();
+    notifyListeners();
+  }
   Map<String, String> settings = const {};
   UpdateInfo? pendingUpdate;
   UpdateCheckResult? lastUpdateCheck;
@@ -116,7 +120,6 @@ class AppState extends ChangeNotifier {
   String appVersion = '0.1.0';
 
   ModuleRuntime? _runtime;
-  InstalledModule? _runtimeModule;
   final Set<String> _installingModules = <String>{};
 
   /// One WebView runtime per loaded module. A single shared runtime used to be
@@ -723,7 +726,6 @@ class AppState extends ChangeNotifier {
     if (existing != null) {
       _touchRuntime(id);
       _runtime = existing;
-      _runtimeModule = module;
       return existing;
     }
     final pending = _runtimeLoads[id];
@@ -747,7 +749,6 @@ class AppState extends ChangeNotifier {
     // host widget mounts the WebView; otherwise the platform view is never
     // created and the module's JavaScript never runs.
     _runtime = runtime;
-    _runtimeModule = module;
     notifyListeners();
     try {
       await WidgetsBinding.instance.endOfFrame;
@@ -758,7 +759,6 @@ class AppState extends ChangeNotifier {
       _runtimeOrder.remove(id);
       if (identical(_runtime, runtime)) {
         _runtime = null;
-        _runtimeModule = null;
       }
       notifyListeners();
       rethrow;
@@ -791,7 +791,6 @@ class AppState extends ChangeNotifier {
       _runtimeOrder.remove(victim);
       if (identical(_runtime, runtime)) {
         _runtime = null;
-        _runtimeModule = null;
       }
       await runtime?.dispose();
       notifyListeners();
@@ -805,7 +804,6 @@ class AppState extends ChangeNotifier {
     _runtimeLoads.remove(moduleId);
     if (identical(_runtime, runtime)) {
       _runtime = null;
-      _runtimeModule = null;
     }
     await runtime?.dispose();
   }
@@ -1037,8 +1035,9 @@ class AppState extends ChangeNotifier {
       }
     }
     if (module == null) return null;
-    if (entry.payload.trim().isEmpty || entry.payload.trim() == '{}')
+    if (entry.payload.trim().isEmpty || entry.payload.trim() == '{}') {
       return null;
+    }
     try {
       final decoded = jsonDecode(entry.payload);
       if (decoded is! Map) return null;
@@ -1142,8 +1141,8 @@ class AppState extends ChangeNotifier {
 
   /// Data saver: prefer lower-quality sources when enabled.
   bool get dataSaver => settings['player.dataSaver'] == '1';
-  String get preferredAudioLang => settings['player.audioLang'] ?? '';
-  String get preferredSubtitleLang => settings['player.subtitleLang'] ?? '';
+  String get preferredAudioLang => settings[_kPlayerAudioLang] ?? '';
+  String get preferredSubtitleLang => settings[_kPlayerSubtitleLang] ?? '';
 
   /// The track chosen for this series last time (looked up by title, so it
   /// carries to the next episode), falling back to the global preference.

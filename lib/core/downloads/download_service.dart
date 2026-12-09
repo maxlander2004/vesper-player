@@ -164,8 +164,9 @@ int hlsResumeIndex(String? doneJson, int fallback, int total) {
 String qualityLabel({required String requested, required String actual}) {
   final r = requested.trim().toLowerCase();
   final a = actual.trim().toLowerCase();
-  if (r.isEmpty || r == 'auto' || r == 'best' || a.isEmpty)
+  if (r.isEmpty || r == 'auto' || r == 'best' || a.isEmpty) {
     return actual.isEmpty ? requested : actual;
+  }
   final rNum = r.replaceAll(RegExp(r'[^0-9]'), '');
   final aNum = a.replaceAll(RegExp(r'[^0-9]'), '');
   if (rNum.isNotEmpty && rNum == aNum) return actual;
@@ -336,7 +337,6 @@ class DownloadService {
 
   final Map<int, bool> _wifiOnlyById = {};
   final Map<int, String> _directoryById = {};
-  final Map<int, String> _resumeMetadata = {};
 
   Future<void> enqueue(DownloadRequest request) async {
     final source = request.source;
@@ -468,7 +468,9 @@ class DownloadService {
       if (id == null) continue;
       if (entry.status != 'running' &&
           entry.status != 'queued' &&
-          entry.status != 'preparing') continue;
+          entry.status != 'preparing') {
+        continue;
+      }
       _paused.add(id);
       final token = _tokens[id];
       if (token != null) {
@@ -601,12 +603,6 @@ class DownloadService {
       if (!waiter.isCompleted) waiter.complete();
     }
     _wake();
-  }
-
-  Future<void> _waitForSlot() {
-    final completer = Completer<void>();
-    _slotWaiters.add(completer);
-    return completer.future;
   }
 
   Future<DownloadEntry?> _nextRunnable() async {
@@ -842,23 +838,22 @@ class DownloadService {
         _changes.add(null);
       }
 
-      DateTime _lastProgress = DateTime.fromMillisecondsSinceEpoch(0);
-      int _lastProgressBytes = entry.bytesDone;
-      bool _responseTotalRecorded = false;
+      DateTime lastProgress = DateTime.fromMillisecondsSinceEpoch(0);
+      int lastProgressBytes = entry.bytesDone;
       Future<void> progress(int done, int bytesTotal,
           {bool isEstimate = false}) async {
         final now = DateTime.now();
-        if (now.difference(_lastProgress).inMilliseconds < 500 &&
+        if (now.difference(lastProgress).inMilliseconds < 500 &&
             (bytesTotal <= 0 || done < bytesTotal)) {
           return;
         }
-        final elapsedMs = now.difference(_lastProgress).inMilliseconds;
+        final elapsedMs = now.difference(lastProgress).inMilliseconds;
         int speed = current.speedBps;
-        if (elapsedMs > 0 && done > _lastProgressBytes) {
-          speed = ((done - _lastProgressBytes) * 1000 / elapsedMs).round();
+        if (elapsedMs > 0 && done > lastProgressBytes) {
+          speed = ((done - lastProgressBytes) * 1000 / elapsedMs).round();
         }
-        _lastProgress = now;
-        _lastProgressBytes = done;
+        lastProgress = now;
+        lastProgressBytes = done;
         var newTotal = bytesTotal;
         var newEstimate = isEstimate;
         if (newTotal <= 0) {
@@ -890,8 +885,8 @@ class DownloadService {
         // Bytes are moving again: drop a "Retrying…" note so the row reads
         // "Downloading" while it transfers.
         final note = current.error ?? '';
-        final hlsDone = id == null ? null : _hlsDoneJsonById[id];
-        final hlsResume = id == null ? null : _hlsResumeSegmentById[id];
+        final hlsDone = _hlsDoneJsonById[id];
+        final hlsResume = _hlsResumeSegmentById[id];
         current = current.copyWith(
           bytesDone: done,
           bytesTotal: newTotal,
@@ -1130,7 +1125,7 @@ class DownloadService {
             await _db.updateDownload(current);
             _changes.add(null);
             final wifiOnly =
-                entry.wifiOnly || (_wifiOnlyById[id ?? -1] ?? false);
+                entry.wifiOnly || (_wifiOnlyById[id] ?? false);
             await _waitForNetwork(wifiOnly, token);
             attempt = 0;
             continue;
@@ -1190,10 +1185,10 @@ class DownloadService {
         await _db.updateDownload(current);
         _changes.add(null);
       }
-      final doneFile = File(resultPath ?? target.path);
+      final doneFile = File(resultPath);
       final doneLen = await doneFile.length();
       // Give the finished file a proper, single-file name instead of a hash.part.
-      final desiredName = _fileNameFor(entry, resultPath ?? target.path);
+      final desiredName = _fileNameFor(entry, resultPath);
       // Avoid clobbering an existing file with the same name (e.g. two episodes
       // that sanitize to the same stem): pick a clash-safe name.
       var finalName = desiredName;
@@ -1452,16 +1447,6 @@ class DownloadService {
     var existing = await target.exists() ? await target.length() : 0;
     final storedMeta = id == null ? entry.resumeToken : entry.resumeToken;
     final baseHeaders = _mergedHeaders(entry.headers, entry.url);
-    // If-Range only for a strong ETag (no W/ prefix). For a weak validator or
-    // Last-Modified, fall back to trusting Content-Range on the response.
-    final strongMeta =
-        storedMeta != null && !storedMeta.trim().startsWith('W/');
-    final requestHeaders = <String, String>{
-      ...baseHeaders,
-      if (existing > 0) 'Range': 'bytes=$existing-',
-      if (existing > 0 && storedMeta != null && strongMeta)
-        'If-Range': storedMeta!,
-    };
     // Trust the file length on disk for the resume point.
     if (existing > 0) {
       final onDisk = await target.exists() ? await target.length() : 0;
@@ -1477,7 +1462,7 @@ class DownloadService {
         ...baseHeaders,
         if (existing > 0) 'Range': 'bytes=$existing-',
         if (existing > 0 && storedMeta != null && strongMeta2)
-          'If-Range': storedMeta!,
+          'If-Range': storedMeta,
       };
       response = await _dio.get<ResponseBody>(
         entry.url,
@@ -1532,7 +1517,7 @@ class DownloadService {
       if (media != null && media.isNotEmpty) {
         throw _MediaPageSignal(
           mediaUrl: _resolve(entry.url, media),
-          pageUrl: response.realUri?.toString() ?? entry.url,
+          pageUrl: response.realUri.toString(),
         );
       }
       throw DownloadException(
@@ -1578,7 +1563,7 @@ class DownloadService {
         entry.bytesTotal > 0 &&
         rangeTotal != entry.bytesTotal) {
       final reason =
-          'Restart: total changed ${entry.bytesTotal}->${rangeTotal}';
+          'Restart: total changed ${entry.bytesTotal}->$rangeTotal';
       if (id != null) {
         await _db.updateDownload(entry.copyWith(
           status: 'paused',
@@ -1605,7 +1590,7 @@ class DownloadService {
         0;
     var total = rangeTotal != null && rangeTotal > 0
         ? rangeTotal
-        : (length != null && length > 0
+        : (length > 0
             ? (append ? existing + length : length)
             : 0);
     if (!credibleTotal) total = 0;
@@ -1966,7 +1951,7 @@ class DownloadService {
         try {
           await downloadOne(i);
         } on Object catch (error) {
-          completers[i!].completeError(error);
+          completers[i].completeError(error);
           rethrow;
         }
       }
@@ -2149,9 +2134,10 @@ class DownloadService {
       throw DownloadException(
           'The downloaded file is too small ($len B); the stream may have expired.');
     }
-    if (entryId != null)
+    if (entryId != null) {
       _lastHlsEstimateById[entryId] =
           estimatedTotal > 0 ? estimatedTotal : doneBytes;
+    }
     return resultPath;
   }
 
@@ -2174,7 +2160,6 @@ class DownloadService {
     int? pendingByteRangeLen;
     int? pendingByteRangeOffset;
     int byteRangeCursor = 0;
-    String? lastResourceForByteRange;
     double currentDuration = 0;
     bool pendingDiscontinuity = false;
     final segments = <_HlsSegment>[];
@@ -2373,44 +2358,6 @@ class DownloadService {
     return result;
   }
 
-  Future<void> _downloadOne(
-    String url,
-    File target,
-    Map<String, String> headers,
-    CancelToken token,
-  ) async {
-    final h = _mergedHeaders(headers, url);
-    final response = await _dio.get<ResponseBody>(
-      url,
-      cancelToken: token,
-      options: Options(
-        responseType: ResponseType.stream,
-        headers: h,
-        validateStatus: (s) => s != null && (s == 200 || s == 206),
-      ),
-    );
-    final body = response.data;
-    if (body == null) throw DownloadException('Empty response body.');
-    final ct = response.headers.value('content-type') ?? '';
-    if (ct.toLowerCase().contains('text/html')) {
-      throw DownloadException('Server returned an HTML page instead of media.');
-    }
-    if (ct.toLowerCase().contains('mpegurl') ||
-        url.toLowerCase().contains('.m3u8')) {
-      throw DownloadException(
-        'This URL is an HLS playlist and cannot be saved as a single file.',
-      );
-    }
-    final sink = target.openWrite();
-    var done = 0;
-    await for (final chunk in body.stream) {
-      sink.add(chunk);
-      done += chunk.length;
-    }
-    await sink.flush();
-    await sink.close();
-  }
-
   /// Reads at most [maxBytes] of a response body as text so an HTML player
   /// page can be inspected without buffering a whole movie.
   Future<String> _readBodyText(
@@ -2443,13 +2390,15 @@ class DownloadService {
       ),
     );
     final status = response.statusCode ?? 0;
-    if (status == 401)
+    if (status == 401) {
       throw DownloadException('Server refused the download (401).');
-    if (status == 403)
+    }
+    if (status == 403) {
       throw DownloadException('Server refused the download (403).');
+    }
     if (status == 404) throw DownloadException('Link expired (404).');
     if (status == 410) throw DownloadException('Link expired (410).');
-    final finalUrl = response.realUri?.toString() ?? url;
+    final finalUrl = response.realUri.toString();
     return (text: response.data ?? '', url: finalUrl);
   }
 
@@ -2547,11 +2496,12 @@ class DownloadService {
   /// One cached probe for a row, shared with the picker and other rows.
   Future<ProbeResult> _probeEntry(DownloadEntry entry) {
     final label = [entry.quality, entry.title]
-        .where((s) => s != null && s.trim().isNotEmpty)
+        .where((s) => s.trim().isNotEmpty)
         .join(' ');
-    final probeUrl = (entry.variantUri != null && entry.variantUri!.trim().isNotEmpty)
-        ? entry.variantUri!
-        : entry.url;
+    final probeUrl =
+        (entry.variantUri != null && entry.variantUri!.trim().isNotEmpty)
+            ? entry.variantUri!
+            : entry.url;
     return SourceInfoService.instance.info(SourceProbeRequest(
       url: probeUrl,
       headers: entry.headers,
@@ -2617,7 +2567,7 @@ class DownloadService {
   Future<DownloadEntry?> _refreshEntry(DownloadEntry entry) async {
     if (_sourceResolver == null) return null;
     try {
-      final source = await _sourceResolver!(entry);
+      final source = await _sourceResolver(entry);
       if (source == null || source.url.isEmpty || source.url == entry.url) {
         return null;
       }

@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import 'core/app_state.dart';
 import 'core/deep_link.dart';
 import 'core/db/app_database.dart';
-import 'core/models.dart';
 import 'ui/detail_screen.dart';
 import 'ui/shell.dart';
 
@@ -62,7 +61,7 @@ class VesperApp extends StatelessWidget {
       // Module-only links just open the shell; nothing more to do.
       return null;
     }
-    final resolvedModule = module!;
+    final resolvedModule = module;
     final item = link.toItem();
     return MaterialPageRoute<void>(
       settings: settings,

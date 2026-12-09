@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 /// Best-effort local crash/error log. No data leaves the device.
@@ -44,6 +43,8 @@ class CrashLog {
     try {
       final f = await file();
       if (await f.exists()) await f.delete();
-    } on Object {}
+    } on Object {
+      // Best effort: a missing or locked log is not an app error.
+    }
   }
 }

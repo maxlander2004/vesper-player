@@ -235,8 +235,8 @@ class _DownloadsV2State extends State<_DownloadsV2> {
       _throttle?.cancel();
       _throttle = null;
       if (mounted) setState(() {});
-    } else if (_throttle == null) {
-      _throttle = Timer(
+    } else {
+      _throttle ??= Timer(
         Duration(milliseconds: _frame.inMilliseconds - elapsed),
         () {
           _throttle = null;

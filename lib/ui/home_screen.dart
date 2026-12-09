@@ -116,7 +116,7 @@ class _HomeScreenState extends State<HomeScreen>
     if (!mounted) return;
     setState(() {
       if (cached != null) {
-        _sections = List<HomeSection>.from(cached!);
+        _sections = List<HomeSection>.from(cached);
         _loading = false;
       } else {
         _loading = true;
@@ -459,8 +459,7 @@ class _HomeScreenState extends State<HomeScreen>
       );
       // Refresh row on return.
       if (mounted) {
-        state.continueWatchingList = await state.db.continueWatching();
-        state.notifyListeners();
+        await state.reloadContinueWatching();
       }
     } on Object catch (error) {
       closeDialog();

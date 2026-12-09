@@ -159,7 +159,8 @@ class _DetailScreenState extends State<DetailScreen> {
         }
       } on Exception catch (error) { debugPrint('detail_screen: search backup module: $error'); }
     }
-    if (bestModule == null || bestItem == null || !mounted) {
+    if (!mounted) return;
+    if (bestModule == null || bestItem == null) {
       showSnack(context, 'No other source found for this title.');
       return;
     }
@@ -523,14 +524,6 @@ class _DetailScreenState extends State<DetailScreen> {
     return sources.first;
   }
 
-  String _megabytes(int bytes) {
-    if (bytes <= 0) return '0 MB';
-    final mb = bytes / (1024 * 1024);
-    return mb >= 1024
-        ? '${(mb / 1024).toStringAsFixed(2)} GB'
-        : '${mb.toStringAsFixed(0)} MB';
-  }
-
   Future<List<StreamSource>> _expandSources(List<StreamSource> sources) async {
     final expanded = <StreamSource>[];
     for (final source in sources) {
@@ -850,8 +843,7 @@ class _DetailScreenState extends State<DetailScreen> {
       await state.queueDownload(
         moduleId: chosenPluginId ?? widget.module.moduleId,
         itemId: '${queueItem.id}:${episode.id}',
-        title: '${_detail?.title ?? widget.item.title} - ${episode.title}' +
-            (choice.source.isDub ? ' · Dub' : ''),
+        title: '${_detail?.title ?? widget.item.title} - ${episode.title}${choice.source.isDub ? ' · Dub' : ''}',
         source: choice.source,
         poster: _detail?.backdrop ?? widget.item.poster,
         payload: jsonEncode(queueItem.toJson()),
@@ -877,35 +869,6 @@ class _DetailScreenState extends State<DetailScreen> {
       setState(() => _busy = false);
       showSnack(context, error.toString());
     }
-  }
-
-  Future<StreamSource?> _bestDownloadSource(List<StreamSource> sources) async {
-    if (sources.isEmpty) return null;
-    final probed = await Future.wait(
-      sources.map((source) async {
-        final probe = await _probeSource(source);
-        return (source: source, total: probe.total);
-      }),
-    );
-    final pool = probed;
-    final target = context.read<AppState>().defaultQuality.toLowerCase();
-    for (final entry in pool) {
-      if (entry.source.quality.toLowerCase() == target) return entry.source;
-    }
-    for (final q in const ['480', '720', '360']) {
-      for (final entry in pool) {
-        if (entry.source.quality.toLowerCase().contains(q)) return entry.source;
-      }
-    }
-    StreamSource? best;
-    int bestSize = -1;
-    for (final entry in pool) {
-      if (entry.total > 0 && (bestSize < 0 || entry.total < bestSize)) {
-        bestSize = entry.total;
-        best = entry.source;
-      }
-    }
-    return best ?? pool.first.source;
   }
 
   Future<void> _downloadAll() => _downloadBulk(_detail?.episodes ?? const []);
@@ -1379,7 +1342,7 @@ class _DetailScreenState extends State<DetailScreen> {
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: BoxDecoration(
                     color: Theme.of(context).colorScheme.surface,
-                    border: Border(top: BorderSide(color: Colors.white12)),
+                    border: const Border(top: BorderSide(color: Colors.white12)),
                   ),
                   child: Row(
                     children: [
@@ -2272,7 +2235,7 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
         final text = response.data ?? '';
         if (text.contains('#EXT-X-STREAM-INF')) {
           final variants = parseHlsVariants(text);
-          final base = (response.realUri ?? Uri.parse(source.url)).toString();
+          final base = response.realUri.toString();
           row.masterText = text;
           row.masterBase = base;
           if (variants.isNotEmpty) {
@@ -2419,17 +2382,6 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
         });
       }
     }
-  }
-
-  void _retry(_PickerRow row) {
-    setState(() {
-      row.loading = true;
-      row.resultsByQuality.clear();
-      row.probesByQuality.clear();
-      _settled = false;
-      _recommendedId = null;
-    });
-    unawaited(_prepareRow(row));
   }
 
   String _qualitySizeText(_PickerRow row, String quality) {
@@ -2658,17 +2610,12 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
         ),
       );
 
-  String _audioBadge(StreamSource source) {
-    if (!kDownloadAudioV2) return '';
-    if (source.audio == 'dub') return ' · Dub';
-    if (source.audio == 'sub') return ' · Sub';
-    return '';
-  }
-
   int _distinctQualityCount() {
     final seen = <String>{};
     for (final row in _rows) {
-      for (final q in row.qualities) seen.add(q);
+      for (final q in row.qualities) {
+        seen.add(q);
+      }
     }
     return seen.length;
   }
@@ -2704,8 +2651,8 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
       if (probe?.ok == true) {
         recommended ??= row;
         if (row.id == _recommendedId) return row;
-      } else if (recommended == null) {
-        recommended = row;
+      } else {
+        recommended ??= row;
       }
     }
     if (recommended != null) return recommended;
@@ -3226,12 +3173,12 @@ class _ModuleErrorCard extends StatelessWidget {
             ),
             if (reason.toLowerCase().contains('dns') ||
                 reason.toLowerCase().contains('cannot find'))
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
+              const Padding(
+                padding: EdgeInsets.only(top: 6),
                 child: Text(
                   'This site may have changed its address or be blocked on '
                   'your network. Check for a module update.',
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: Colors.white38,
                     fontSize: 11.5,
                     height: 1.4,

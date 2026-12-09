@@ -790,8 +790,9 @@ class _PlayerScreenState extends State<PlayerScreen>
             name != '$base · Original') {
           continue;
         }
-        if (!videoExts.contains(p.extension(entity.path).toLowerCase()))
+        if (!videoExts.contains(p.extension(entity.path).toLowerCase())) {
           continue;
+        }
         final isDub = name.endsWith(' · Dub');
         out.add((
           label: isDub ? 'English dub' : 'Original (Japanese)',
@@ -1325,8 +1326,9 @@ class _PlayerScreenState extends State<PlayerScreen>
   /// instead of being a thin band in the middle of a black screen.
   Widget _videoBox(Widget child) {
     if (!kPlayerOrientationV2) return child;
-    if (MediaQuery.of(context).orientation != Orientation.portrait)
+    if (MediaQuery.of(context).orientation != Orientation.portrait) {
       return child;
+    }
     return Align(
       alignment: Alignment.topCenter,
       child: AspectRatio(

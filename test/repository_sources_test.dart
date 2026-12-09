@@ -34,7 +34,7 @@ void main() {
   });
 
   test('merges sources and retains duplicate module ids', () {
-    final primaryModule = CatalogueModule(
+    const primaryModule = CatalogueModule(
       release: ModuleRelease(
         moduleId: 'same-plugin',
         familyId: 'same-plugin',
@@ -50,7 +50,7 @@ void main() {
       sourceName: 'Primary',
       sourceIsPrimary: true,
     );
-    final secondaryModule = CatalogueModule(
+    const secondaryModule = CatalogueModule(
       release: ModuleRelease(
         moduleId: 'same-plugin',
         familyId: 'same-plugin',
@@ -67,9 +67,9 @@ void main() {
       sourceIsPrimary: false,
     );
 
-    final primary = CatalogueSnapshot(
+    const primary = CatalogueSnapshot(
       repositoryUrl: 'https://github.com/owner/primary',
-      repository: const RepositoryIndex(
+      repository: RepositoryIndex(
         schemaVersion: 1,
         repositoryId: 'primary',
         name: 'Primary',
@@ -78,9 +78,9 @@ void main() {
       ),
       modules: <CatalogueModule>[primaryModule],
     );
-    final secondary = CatalogueSnapshot(
+    const secondary = CatalogueSnapshot(
       repositoryUrl: 'https://github.com/owner/secondary',
-      repository: const RepositoryIndex(
+      repository: RepositoryIndex(
         schemaVersion: 1,
         repositoryId: 'secondary',
         name: 'Secondary',

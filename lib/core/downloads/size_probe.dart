@@ -571,7 +571,7 @@ Future<HlsSizeResult> estimateHlsSize({
       ),
     );
     var text = response.data ?? '';
-    var playlistUrl = response.realUri?.toString() ?? url;
+    var playlistUrl = response.realUri.toString();
 
     String? variantText;
     if (text.contains('#EXT-X-STREAM-INF')) {
@@ -586,7 +586,7 @@ Future<HlsSizeResult> estimateHlsSize({
             validateStatus: (s) => s != null && (s == 200 || s == 206),
           ),
         );
-        playlistUrl = variantResponse.realUri?.toString() ?? variantUrl;
+        playlistUrl = variantResponse.realUri.toString();
         variantText = variantResponse.data ?? '';
       }
     } else {
@@ -1083,7 +1083,7 @@ class SourceInfoService {
           source: 'HEAD',
           total: length,
           profileIndex: profileIndex,
-          finalUrl: response.realUri?.toString(),
+          finalUrl: response.realUri.toString(),
           statusCode: response.statusCode ?? 0,
           notes: ['HEAD ${response.statusCode}: Content-Length $length'],
         );
@@ -1140,7 +1140,7 @@ class SourceInfoService {
           source: 'Range',
           total: total,
           profileIndex: profileIndex,
-          finalUrl: response.realUri?.toString(),
+          finalUrl: response.realUri.toString(),
           statusCode: status,
           notes: ['Range $status: Content-Range total $total'],
         );
@@ -1153,7 +1153,7 @@ class SourceInfoService {
           source: 'Range',
           total: length,
           profileIndex: profileIndex,
-          finalUrl: response.realUri?.toString(),
+          finalUrl: response.realUri.toString(),
           statusCode: status,
           notes: ['Range ignored; 200 Content-Length $length'],
         );
@@ -1164,7 +1164,7 @@ class SourceInfoService {
         source: 'Range',
         total: 0,
         profileIndex: profileIndex,
-        finalUrl: response.realUri?.toString(),
+        finalUrl: response.realUri.toString(),
         statusCode: status,
         notes: ['Range $status without a total'],
       );
@@ -1215,7 +1215,7 @@ class SourceInfoService {
         total: length != null && length > 0 ? length : 0,
         isEstimate: false,
         profileIndex: profileIndex,
-        finalUrl: response.realUri?.toString(),
+        finalUrl: response.realUri.toString(),
         statusCode: status,
         notes: [
           'GET $status: Content-Length ${length ?? 'chunked'}, '
@@ -1243,7 +1243,7 @@ class SourceInfoService {
           status, profileIndex, response.headers.value('retry-after'));
       if (failure != null) return failure;
       var text = response.data ?? '';
-      var effectiveUrl = response.realUri?.toString() ?? request.url;
+      var effectiveUrl = response.realUri.toString();
       // Some plugins return their player page; the playlist is named inside.
       // Follow it here so the picker measures what the downloader will fetch.
       if (!text.contains('#EXTM3U') &&
@@ -1264,7 +1264,7 @@ class SourceInfoService {
             if ((followed.statusCode ?? 0) < 400 &&
                 followedText.contains('#EXTM3U')) {
               text = followedText;
-              effectiveUrl = followed.realUri?.toString() ?? followUrl;
+              effectiveUrl = followed.realUri.toString();
             }
           } on Object {
             // Fall through to the HTML answer below.
@@ -1327,7 +1327,7 @@ class SourceInfoService {
                   statusCode: variantStatus,
                 );
           }
-          playlistUrl = variantResponse.realUri?.toString() ?? resolvedUri;
+          playlistUrl = variantResponse.realUri.toString();
           variantText = variantResponse.data ?? '';
         }
       }

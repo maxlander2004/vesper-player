@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -6,9 +5,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'app_state.dart';
 import 'crash_log.dart';
-import 'downloads/download_service.dart';
 import 'downloads/source_diagnostics.dart';
-import 'models.dart';
 
 /// Builds one pasteable/shareable bundle covering everything useful for a bug
 /// report: app/module state, cached health, source diagnostics, crash log and

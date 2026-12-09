@@ -5,7 +5,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
-import '../core/plugin/plugin.dart';
 import '../core/plugin/plugin_manager.dart';
 
 class FloatingPluginSwitcher extends StatefulWidget {
@@ -24,7 +23,6 @@ class FloatingPluginSwitcher extends StatefulWidget {
 
 class _FloatingPluginSwitcherState extends State<FloatingPluginSwitcher> {
   bool _expanded = true;
-  bool _menuOpen = false;
   Timer? _idleTimer;
 
   @override
@@ -64,7 +62,6 @@ class _FloatingPluginSwitcherState extends State<FloatingPluginSwitcher> {
   Future<void> _openMenu() async {
     final manager = context.read<PluginManager>();
     HapticFeedback.selectionClick();
-    setState(() => _menuOpen = true);
     await showModalBottomSheet<void>(
       context: context,
       backgroundColor: const Color(0xFF1A1A1A),
@@ -76,7 +73,6 @@ class _FloatingPluginSwitcherState extends State<FloatingPluginSwitcher> {
         onOpenSettings: widget.onOpenSettings,
       ),
     );
-    if (mounted) setState(() => _menuOpen = false);
   }
 
   @override

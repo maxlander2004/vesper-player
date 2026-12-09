@@ -296,7 +296,7 @@ class CatalogueModule {
   String get installationModuleId {
     if (sourceIsPrimary || sourceUrl.trim().isEmpty) return moduleId;
     final hash = sourceUrl.hashCode.abs().toRadixString(16);
-    return '${moduleId}@$hash';
+    return '$moduleId@$hash';
   }
 
   /// True when the two published checksums disagree, which means the
@@ -512,8 +512,9 @@ class StreamSource {
   bool get isHls {
     final explicit = (streamType ?? type).toLowerCase();
     if (explicit == 'hls' || explicit.contains('m3u')) return true;
-    if (explicit == 'mp4' || explicit == 'file' || explicit == 'direct')
+    if (explicit == 'mp4' || explicit == 'file' || explicit == 'direct') {
       return false;
+    }
     final ct = (contentType ?? '').toLowerCase();
     if (ct.contains('mpegurl') || ct.contains('x-mpegurl')) return true;
     final uri = Uri.tryParse(url);

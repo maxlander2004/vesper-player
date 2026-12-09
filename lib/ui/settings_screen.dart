@@ -147,7 +147,7 @@ class UpdateSheetState extends State<UpdateSheet> {
             ] else if (c.state == UpdateState.upToDate) ...[
               const Icon(Icons.check_circle, size: 48, color: Colors.green),
               const SizedBox(height: 8),
-              Text('You\'re on the latest version',
+              const Text('You\'re on the latest version',
                   textAlign: TextAlign.center),
             ] else if (c.state == UpdateState.failed) ...[
               Text(
@@ -164,7 +164,7 @@ class UpdateSheetState extends State<UpdateSheet> {
               Text('Update available',
                   style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 4),
-              Text('${c.version ?? ''}'),
+              Text(c.version ?? ''),
               const SizedBox(height: 8),
               if (c.totalBytes > 0)
                 Text('${(c.totalBytes / (1024 * 1024)).toStringAsFixed(0)} MB'),
@@ -560,8 +560,9 @@ class SettingsScreen extends StatelessWidget {
               );
               if (ok != true || !context.mounted) return;
               await context.read<AppState>().clearSearchHistory();
-              if (context.mounted)
+              if (context.mounted) {
                 showSnack(context, 'Search history cleared.');
+              }
             },
           ),
           SwitchListTile(
@@ -920,8 +921,9 @@ class SettingsScreen extends StatelessWidget {
             onTap: () async {
               try {
                 final path = await context.read<AppState>().exportBackup();
-                if (context.mounted)
+                if (context.mounted) {
                   showSnack(context, 'Backup saved to $path');
+                }
               } on Object catch (e) {
                 if (context.mounted) showSnack(context, e.toString());
               }
@@ -998,8 +1000,9 @@ class SettingsScreen extends StatelessWidget {
               );
               if (link == null || link.isEmpty) return;
               if (DeepLink.parse(link) == null) {
-                if (context.mounted)
+                if (context.mounted) {
                   showSnack(context, 'Not a valid vesper:// link.');
+                }
                 return;
               }
               if (!context.mounted) return;

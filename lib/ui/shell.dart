@@ -104,9 +104,9 @@ class _ShellState extends State<Shell> {
                 embedded: true,
                 isActive: _index == 1,
               ),
-              LibraryScreen(),
+              const LibraryScreen(),
               DownloadsScreen(onBrowse: () => setState(() => _index = 1)),
-              SettingsScreen(embedded: true),
+              const SettingsScreen(embedded: true),
             ],
           ),
           // Keep the active module's WebView attached and painted: an Offstage
@@ -114,12 +114,12 @@ class _ShellState extends State<Shell> {
           // Android, so its JavaScript never ran and every module call sat
           // until its timeout. One pixel in the corner is enough to run it and
           // invisible even if a device falls back to hybrid composition.
-          Positioned(
+          const Positioned(
             left: 0,
             top: 0,
             width: 1,
             height: 1,
-            child: const _WebViewHost(),
+            child: _WebViewHost(),
           ),
         ],
       ),
@@ -151,17 +151,17 @@ class _ShellState extends State<Shell> {
           ),
           NavigationDestination(
             icon: update.state == UpdateState.downloading
-                ? Badge(
-                    label: const SizedBox(
+                ? const Badge(
+                    label: SizedBox(
                       width: 8,
                       height: 8,
                       child: CircularProgressIndicator(strokeWidth: 1.5),
                     ),
-                    child: const Icon(Icons.settings_outlined),
+                    child: Icon(Icons.settings_outlined),
                   )
                 : (update.state == UpdateState.available ||
                         update.state == UpdateState.ready)
-                    ? Badge(child: const Icon(Icons.settings_outlined))
+                    ? const Badge(child: Icon(Icons.settings_outlined))
                     : const Icon(Icons.settings_outlined),
             selectedIcon: const Icon(Icons.settings),
             label: 'Settings',

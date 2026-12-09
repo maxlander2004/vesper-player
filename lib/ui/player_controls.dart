@@ -134,7 +134,6 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
   Timer? _indicatorTimer;
   int _axis = 0; // 0 none, 1 horizontal, 2 vertical
   bool _axisLocked = false;
-  Offset _dragStart = Offset.zero;
   double _totalDx = 0;
   double _totalDy = 0;
   bool _dragSideLeft = true; // true=brightness(left), false=volume(right)
@@ -313,7 +312,6 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
     _axisLocked = false;
     _totalDx = 0;
     _totalDy = 0;
-    _dragStart = d.localPosition;
     _dragSideLeft = d.localPosition.dx < size.width / 2;
     _dragBasePosition = widget.player.state.position;
     _dragBaseValue = _dragSideLeft ? _brightness : _volume;

@@ -327,7 +327,6 @@ class WebviewJsEngine {
           }
         }
 
-        Object? lastError;
         String lastReason = 'Network error';
         bool succeeded = false;
         // Attempts: 0 = first try, 1 = retry after 1 s, then mirrors.
@@ -381,7 +380,6 @@ class WebviewJsEngine {
             succeeded = true;
             break;
           } catch (error) {
-            lastError = error;
             lastReason = classifyNetworkError(error);
             if (host.isNotEmpty) HostHealth.record(host, lastReason);
             NetworkRequestLog.add(moduleName ?? 'module', host, lastReason);
@@ -390,7 +388,7 @@ class WebviewJsEngine {
               break;
             }
             // If this was the original URL, ensure a retry attempt exists.
-            if (i == 0 && !attemptUrls.contains(url + '#retry')) {
+            if (i == 0 && !attemptUrls.contains('$url#retry')) {
               // insert a retry of the original url right after
               attemptUrls.insert(i + 1, url);
             }

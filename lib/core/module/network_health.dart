@@ -257,7 +257,7 @@ Future<ConnectionDiagnosis> diagnoseHost(String host, {Dio? dio}) async {
     );
     socket.destroy();
     steps.add(DiagnosisStep('TCP/TLS connect to $host:443', true, 'connected'));
-  } on Object catch (e) {
+  } on Object catch (_) {
     // Fall back to plain TCP on 80 for hosts without TLS.
     try {
       final socket = await Socket.connect(host, 80,
