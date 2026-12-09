@@ -433,7 +433,8 @@ class _DetailScreenState extends State<DetailScreen> {
         });
       StreamSource? chosen;
       if (state.askSourceBeforePlay) {
-        chosen = (await _pickSource(sources))?.source;
+        chosen =
+            (await _pickSource(sources, episodeLabel: episode?.label))?.source;
       } else {
         // Parallel probe: pick first passing candidate, up to 4 at a time.
         chosen = await _resolveWinner(sources);
@@ -591,6 +592,7 @@ class _DetailScreenState extends State<DetailScreen> {
   Future<_SourceChoice?> _pickSource(
     List<StreamSource> sources, {
     int maxBytes = 0,
+    String? episodeLabel,
   }) async {
     if (sources.isEmpty) return null;
     if (!kDownloadStartV2) {
@@ -607,6 +609,7 @@ class _DetailScreenState extends State<DetailScreen> {
         pluginId: widget.module.moduleId,
         defaultQuality: state.defaultQuality,
         pageUrl: widget.item.id,
+        episodeLabel: episodeLabel,
       ),
     );
   }
@@ -813,7 +816,7 @@ class _DetailScreenState extends State<DetailScreen> {
           variant: null,
         );
       } else {
-        choice = await _pickSource(sources);
+        choice = await _pickSource(sources, episodeLabel: episode.label);
       }
       if (choice == null || !mounted) return;
       final reason = choice.variant?.reason ?? '';
@@ -2132,6 +2135,7 @@ class SourcePickerSheet extends StatefulWidget {
     required this.pluginId,
     required this.defaultQuality,
     this.pageUrl,
+    this.episodeLabel,
     this.directQualityPicker = kDirectQualityPicker,
     this.autoPopSingleQuality = true,
   });
@@ -2140,6 +2144,8 @@ class SourcePickerSheet extends StatefulWidget {
   final String pluginId;
   final String defaultQuality;
   final String? pageUrl;
+  /// Episode label shown in the title, for example "Episode 1".
+  final String? episodeLabel;
   /// Test/feature override for the direct quality picker. Defaults to the
   /// global flag so production behaviour is unchanged.
   final bool directQualityPicker;
@@ -2449,6 +2455,13 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.directQualityPicker) return _buildLegacySheet(context);
+    return _buildQualitySheet(context);
+  }
+
+  /// The sheet before the quality redesign. Kept unchanged for
+  /// `kDirectQualityPicker == false`.
+  Widget _buildLegacySheet(BuildContext context) {
     final height = MediaQuery.sizeOf(context).height;
     final grouped = kDownloadAudioV2 && _hasBothAudioVersions;
     final subRows = _rows.where((r) => r.source.audio == 'sub').toList();
@@ -2506,6 +2519,86 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
               ),
             ),
             Expanded(child: ListView(children: children)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String get _sheetTitle {
+    final label = widget.episodeLabel?.trim() ?? '';
+    return label.isEmpty ? 'Download' : 'Download $label';
+  }
+
+  /// The tier of a probe: exact, sampled, estimated or unknown. Sampled and
+  /// estimated both mean the size is not final.
+  String _sizeTier(ProbeResult? probe) {
+    if (probe == null || !probe.ok || !probe.hasSize) return 'unknown';
+    if (!probe.isEstimate) return 'exact';
+    final text = '${probe.source} ${probe.debugLog}'.toLowerCase();
+    return text.contains('sampled') ? 'sampled' : 'estimated';
+  }
+
+  String _sizesSubtitle() {
+    final tiers = <String>[];
+    for (final quality in _directQualities()) {
+      final row = _bestRowFor(quality);
+      tiers.add(_sizeTier(row?.resultFor(quality)));
+    }
+    if (tiers.any((t) => t == 'unknown')) return 'Some sizes are unknown.';
+    if (tiers.any((t) => t == 'sampled' || t == 'estimated')) {
+      return 'Sizes are estimates until the download starts.';
+    }
+    return 'Sizes are final.';
+  }
+
+  Widget _buildQualitySheet(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.6;
+    final qualities = _directQualities();
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(_sheetTitle, style: theme.textTheme.titleMedium),
+                  const SizedBox(height: 2),
+                  Text(
+                    _sizesSubtitle(),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final quality in qualities)
+                    _buildDirectQualityTile(quality),
+                  if (kSubtitleObjectsV2 && !_anySubtitles)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+                      child: Text(
+                        'No subtitles from this server.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ],
         ),
       ),
