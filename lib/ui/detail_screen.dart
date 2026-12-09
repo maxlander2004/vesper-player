@@ -974,7 +974,7 @@ class _DetailScreenState extends State<DetailScreen> {
               child: Text(
                 'One choice for all $count episodes. Episodes without that '
                 'quality use the next quality up.',
-                style: const TextStyle(color: Colors.white54, fontSize: 12.5),
+                style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6), fontSize: 12.5),
               ),
             ),
             const SizedBox(height: 4),
@@ -983,7 +983,7 @@ class _DetailScreenState extends State<DetailScreen> {
                 title: Text(q == 'auto' ? 'Best available' : '${q}p'),
                 subtitle: q == preset ? const Text('Default') : null,
                 trailing: q == preset
-                    ? const Icon(Icons.check, color: Color(0xFF4C8DFF))
+                    ? Icon(Icons.check, color: Theme.of(context).colorScheme.primary)
                     : null,
                 onTap: () => Navigator.of(context).pop(q),
               ),
@@ -1412,7 +1412,7 @@ class _DetailScreenState extends State<DetailScreen> {
                       const SizedBox(height: 12),
                       Text(
                         _busyLabel ?? 'Loading…',
-                        style: const TextStyle(color: Colors.white70),
+                        style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7)),
                       ),
                     ],
                   ),
@@ -1427,7 +1427,7 @@ class _DetailScreenState extends State<DetailScreen> {
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: BoxDecoration(
                     color: Theme.of(context).colorScheme.surface,
-                    border: const Border(top: BorderSide(color: Colors.white12)),
+                    border: Border(top: BorderSide(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.12))),
                   ),
                   child: Row(
                     children: [
@@ -1576,7 +1576,7 @@ class _DetailScreenState extends State<DetailScreen> {
                         ? 'film'
                         : _episodeCountText(detail.episodes.length),
                   ].join('  ·  '),
-                  style: const TextStyle(color: Colors.white54, fontSize: 12.5),
+                  style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6), fontSize: 12.5),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1588,8 +1588,8 @@ class _DetailScreenState extends State<DetailScreen> {
                     overflow: _overviewExpanded
                         ? TextOverflow.visible
                         : TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white70,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7),
                       height: 1.45,
                       fontSize: 13.5,
                     ),
@@ -1601,8 +1601,8 @@ class _DetailScreenState extends State<DetailScreen> {
                       padding: const EdgeInsets.only(top: 4),
                       child: Text(
                         _overviewExpanded ? 'Less' : 'More',
-                        style: const TextStyle(
-                            color: Color(0xFF4C8DFF), fontSize: 12.5),
+                        style: TextStyle(
+                            color: Theme.of(context).colorScheme.primary, fontSize: 12.5),
                       ),
                     ),
                   ),
@@ -1750,7 +1750,7 @@ class _DetailScreenState extends State<DetailScreen> {
                             alignment: Alignment.center,
                             child: Text(
                               numLabel,
-                              style: const TextStyle(color: Colors.white38),
+                              style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.38)),
                             ),
                           ),
                         ),
@@ -1771,10 +1771,10 @@ class _DetailScreenState extends State<DetailScreen> {
                       style: TextStyle(
                         fontSize: 11,
                         color: entry?.status == 'done'
-                            ? const Color(0xFF39D2A4)
+                            ? Theme.of(context).colorScheme.tertiary
                             : entry?.status == 'failed'
                                 ? Colors.redAccent
-                                : Colors.white54,
+                                : Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
                       ),
                     ),
                     if (episode.overview != null &&
@@ -1783,8 +1783,8 @@ class _DetailScreenState extends State<DetailScreen> {
                         episode.overview!,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            fontSize: 11, color: Colors.white38),
+                        style: TextStyle(
+                            fontSize: 11, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.38)),
                       ),
                   ],
                 ),
@@ -1923,16 +1923,16 @@ class _DetailScreenState extends State<DetailScreen> {
                               ? 'film'
                               : _episodeCountText(detail.episodes.length),
                       ].join('  ·  '),
-                      style: const TextStyle(
-                          color: Colors.white54, fontSize: 12.5),
+                      style: TextStyle(
+                          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6), fontSize: 12.5),
                     ),
                     if (detail?.overview != null &&
                         detail!.overview!.isNotEmpty) ...[
                       const SizedBox(height: 12),
                       Text(
                         detail.overview!,
-                        style: const TextStyle(
-                          color: Colors.white70,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7),
                           height: 1.45,
                           fontSize: 13.5,
                         ),
@@ -2048,7 +2048,7 @@ class _DetailScreenState extends State<DetailScreen> {
                     const SizedBox(height: 12),
                     Text(
                       _busyLabel ?? 'Loading…',
-                      style: const TextStyle(color: Colors.white70),
+                      style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7)),
                     ),
                   ],
                 ),
@@ -2093,7 +2093,7 @@ class _DetailScreenState extends State<DetailScreen> {
                     width: 34,
                     child: Text(
                       episode.label,
-                      style: const TextStyle(color: Colors.white38),
+                      style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.38)),
                     ),
                   ),
             title: Text(episode.title),
@@ -2105,14 +2105,14 @@ class _DetailScreenState extends State<DetailScreen> {
                   _episodeStatus(_entryFor(episode)),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11, color: Colors.white54),
+                  style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6)),
                 ),
                 if (episode.overview != null && episode.overview!.isNotEmpty)
                   Text(
                     episode.overview!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11, color: Colors.white38),
+                    style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.38)),
                   ),
               ],
             ),
@@ -2562,11 +2562,11 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
       ] else
         ..._rows.map(_buildRow),
       if (kSubtitleObjectsV2 && !_anySubtitles)
-        const Padding(
+        Padding(
           padding: EdgeInsets.fromLTRB(20, 10, 20, 16),
           child: Text(
             'No subtitles from this server.',
-            style: TextStyle(color: Colors.white54, fontSize: 12),
+            style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6), fontSize: 12),
           ),
         ),
     ];
@@ -2591,7 +2591,7 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
                     '${(widget.directQualityPicker ? directQualities.length : _distinctQualityCount()) > 1
                         ? 'Tap a quality to start.'
                         : 'Tap to start.'}',
-                    style: const TextStyle(color: Colors.white54, fontSize: 12),
+                    style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6), fontSize: 12),
                   ),
                 ],
               ),
@@ -2695,8 +2695,8 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
         child: Text(
           text,
-          style: const TextStyle(
-            color: Colors.white70,
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7),
             fontSize: 12,
             fontWeight: FontWeight.w700,
             letterSpacing: 0.2,
@@ -2783,10 +2783,10 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
       ),
       subtitle: Text(
         (isDefault ? 'Default · ' : '') + size,
-        style: const TextStyle(color: Colors.white54, fontSize: 12),
+        style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6), fontSize: 12),
       ),
       trailing: isDefault
-          ? const Icon(Icons.check, color: Color(0xFF4C8DFF))
+          ? Icon(Icons.check, color: Theme.of(context).colorScheme.primary)
           : null,
       onTap: loading ? null : () => _startQuality(row, quality),
     );
@@ -3246,12 +3246,12 @@ class _ModuleErrorCard extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.cloud_off, size: 18, color: Colors.white54),
+                Icon(Icons.cloud_off, size: 18, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6)),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     "Can't reach $titleHost",
-                    style: const TextStyle(fontWeight: FontWeight.w600),
+                    style: TextStyle(fontWeight: FontWeight.w600),
                   ),
                 ),
               ],
@@ -3259,21 +3259,21 @@ class _ModuleErrorCard extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               reason,
-              style: const TextStyle(
-                color: Colors.white60,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
                 fontSize: 12.5,
                 height: 1.4,
               ),
             ),
             if (reason.toLowerCase().contains('dns') ||
                 reason.toLowerCase().contains('cannot find'))
-              const Padding(
+              Padding(
                 padding: EdgeInsets.only(top: 6),
                 child: Text(
                   'This site may have changed its address or be blocked on '
                   'your network. Check for a module update.',
                   style: TextStyle(
-                    color: Colors.white38,
+                    color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.38),
                     fontSize: 11.5,
                     height: 1.4,
                   ),
@@ -3358,7 +3358,7 @@ class _ConnectionDiagnosisSheetState extends State<_ConnectionDiagnosisSheet> {
             const SizedBox(height: 4),
             Text(
               widget.host,
-              style: const TextStyle(color: Colors.white54, fontSize: 12),
+              style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6), fontSize: 12),
             ),
             const SizedBox(height: 12),
             if (_running)
@@ -3374,7 +3374,7 @@ class _ConnectionDiagnosisSheetState extends State<_ConnectionDiagnosisSheet> {
                         step.ok ? Icons.check_circle : Icons.cancel,
                         size: 16,
                         color: step.ok
-                            ? const Color(0xFF39D2A4)
+                            ? Theme.of(context).colorScheme.tertiary
                             : Colors.redAccent,
                       ),
                       const SizedBox(width: 8),
@@ -3384,16 +3384,16 @@ class _ConnectionDiagnosisSheetState extends State<_ConnectionDiagnosisSheet> {
                           children: [
                             Text(
                               step.name,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                             Text(
                               step.detail,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 11,
-                                color: Colors.white54,
+                                color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
                               ),
                             ),
                           ],
@@ -3405,7 +3405,7 @@ class _ConnectionDiagnosisSheetState extends State<_ConnectionDiagnosisSheet> {
               const SizedBox(height: 8),
               Text(
                 result.conclusion,
-                style: const TextStyle(fontSize: 12.5, height: 1.4),
+                style: TextStyle(fontSize: 12.5, height: 1.4),
               ),
             ],
             const SizedBox(height: 12),
