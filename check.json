@@ -1,12 +1,12 @@
 {
-  "version": "0.2.06",
-  "build": 10304,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.06/app-release.apk",
-  "sha256": "1769de1bfe8fba475493c4b7655a44e235db5b66ca775fe49cafe2cc8e382c7b",
-  "sizeBytes": 170122192,
+  "version": "0.2.07",
+  "build": 10305,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.07/app-release.apk",
+  "sha256": "feaf50dd6a3935f6e7fb175d5e2113a0b212513f639a5b9519cdf125ec5b685b",
+  "sizeBytes": 170138576,
   "changelog": [
     "Merge remote main",
-    "Re-check latest update before and during early download",
-    "Refresh check.json for v0.2.05 [skip ci]"
+    "Make download sizes identity-keyed and stable per row",
+    "Refresh check.json for v0.2.06 [skip ci]"
   ]
 }
