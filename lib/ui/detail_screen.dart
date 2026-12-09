@@ -2187,6 +2187,7 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
   int? _recommendedId;
   bool _autoPopped = false;
   String _audioMode = 'original';
+  bool _showServers = false;
 
   @override
   void initState() {
@@ -2595,24 +2596,43 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
             ),
             if (kDownloadAudioV2 && _hasBothAudioVersions) _audioControl(),
             Flexible(
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  for (final entry in entries)
-                    _buildQualityTile(entry, entries),
-                  if (kSubtitleObjectsV2 && !_anySubtitles)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
-                      child: Text(
-                        'No subtitles from this server.',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
+              child: _showServers
+                  ? ListView(
+                      shrinkWrap: true,
+                      children: [for (final row in _rows) _buildRow(row)],
+                    )
+                  : ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final entry in entries)
+                          _buildQualityTile(entry, entries),
+                        if (kSubtitleObjectsV2 && !_anySubtitles)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+                            child: Text(
+                              'No subtitles from this server.',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
-                ],
-              ),
             ),
+            if (_hasMultipleServers)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: () =>
+                        setState(() => _showServers = !_showServers),
+                    child: Text(
+                      _showServers ? 'Back to qualities' : 'Other servers',
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -2723,6 +2743,19 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
           : null,
       onTap: loading ? null : () => _startQuality(row, quality),
     );
+  }
+
+  bool get _hasMultipleServers {
+    final qualities = <String>{};
+    for (final row in _rows) {
+      qualities.addAll(row.qualities);
+    }
+    for (final quality in qualities) {
+      if (_rows.where((r) => r.qualities.contains(quality)).length > 1) {
+        return true;
+      }
+    }
+    return false;
   }
 
   Widget _audioControl() {
@@ -2995,6 +3028,8 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
   }
 
   Widget _buildRow(_PickerRow row) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final host = Uri.tryParse(row.source.url)?.host ?? '';
     final number = row.id + 1;
     final recommended = _settled && _recommendedId == row.id;
@@ -3010,7 +3045,7 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
       qualitySpans.add(TextSpan(
         text: '$q $size',
         style: TextStyle(
-          color: isDefault ? const Color(0xFF9CC0FF) : Colors.white70,
+          color: isDefault ? scheme.primary : scheme.onSurfaceVariant,
           fontWeight: isDefault ? FontWeight.w700 : FontWeight.normal,
           fontSize: 12,
         ),
@@ -3018,15 +3053,12 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
           ..onTap = () => _startQuality(row, q),
       ));
       if (i < row.qualities.length - 1) {
-        qualitySpans.add(const TextSpan(
+        qualitySpans.add(TextSpan(
           text: ' · ',
-          style: TextStyle(color: Colors.white38, fontSize: 12),
+          style: TextStyle(color: scheme.outline, fontSize: 12),
         ));
       }
     }
-    final qualityLine = row.qualities
-        .map((q) => '$q ${_qualitySizeText(row, q)}')
-        .join(' · ');
     return ListTile(
       key: ValueKey<int>(row.id),
       leading: pending
@@ -3060,16 +3092,12 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
                   .where((r) => r.isNotEmpty)
                   .toSet()
                   .join(' · '),
-              style: const TextStyle(color: Colors.amber, fontSize: 11),
+              style: TextStyle(color: scheme.tertiary, fontSize: 11),
             ),
-          Text(
-            qualityLine,
-            style: const TextStyle(color: Colors.transparent, fontSize: 1),
-          ),
           if (host.isNotEmpty)
             Text(
               host + _subtitleBadge(row.source),
-              style: const TextStyle(color: Colors.white54, fontSize: 11),
+              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 11),
             ),
         ],
       ),
@@ -3082,14 +3110,13 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF4C8DFF).withValues(alpha: 0.18),
+                    color: scheme.primary.withValues(alpha: 0.18),
                     borderRadius: BorderRadius.circular(20),
                   ),
-                  child: const Text(
+                  child: Text(
                     'Recommended',
-                    style: TextStyle(
-                      color: Color(0xFF9CC0FF),
-                      fontSize: 11,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: scheme.primary,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
