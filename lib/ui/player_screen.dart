@@ -936,15 +936,29 @@ class _PlayerScreenState extends State<PlayerScreen>
           .toList(growable: false));
       // Apply readable subtitle defaults.
       _applySubtitleDefaults();
-      // Auto-select preferred subtitle for local files.
+      // Auto-select preferred subtitle for local files: prefer the sidecar
+      // whose language matches the user's subtitle language setting.
       if (_subtitleTracks.isNotEmpty) {
         int idx = 0;
-        // prefer English
-        for (var i = 0; i < _subtitleTracks.length; i++) {
-          final t = (_subtitleTracks[i].title ?? '').toLowerCase();
-          if (t.contains('english') || t == 'en') {
-            idx = i;
-            break;
+        final pref = _state
+            .subtitleLangFor(widget.module.moduleId, _itemId)
+            .toLowerCase();
+        if (pref.isNotEmpty) {
+          for (var i = 0; i < _subtitleTracks.length; i++) {
+            final t = _subtitleTracks[i];
+            final lang = (t.language ?? t.title ?? '').toLowerCase();
+            if (lang.contains(pref)) {
+              idx = i;
+              break;
+            }
+          }
+        } else {
+          for (var i = 0; i < _subtitleTracks.length; i++) {
+            final t = (_subtitleTracks[i].title ?? '').toLowerCase();
+            if (t.contains('english') || t == 'en') {
+              idx = i;
+              break;
+            }
           }
         }
         _selectedSubtitle = idx;
