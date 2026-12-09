@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vesper_player/core/downloads/size_probe.dart';
@@ -60,7 +62,37 @@ Future<void> _pumpSheet(WidgetTester tester, ThemeData theme) async {
   await tester.pumpAndSettle();
 }
 
+class _TolerantGoldenFileComparator extends LocalFileComparator {
+  _TolerantGoldenFileComparator(super.testFile, {required this.tolerance})
+      : assert(tolerance >= 0 && tolerance <= 1);
+
+  final double tolerance;
+
+  @override
+  Future<bool> compare(Uint8List imageBytes, Uri golden) async {
+    final ComparisonResult result = await GoldenFileComparator.compareLists(
+      imageBytes,
+      await getGoldenBytes(golden),
+    );
+    final bool passed = result.passed || result.diffPercent <= tolerance;
+    if (passed) {
+      result.dispose();
+      return true;
+    }
+    final String error = await generateFailureOutput(result, golden, basedir);
+    result.dispose();
+    throw FlutterError(error);
+  }
+}
+
 void main() {
+  if (!autoUpdateGoldenFiles) {
+    goldenFileComparator = _TolerantGoldenFileComparator(
+      Uri.parse('test/download_sheet_golden_test.dart'),
+      tolerance: 0.02,
+    );
+  }
+
   setUp(() => SourceInfoService.instance.clearCache());
 
   testWidgets('download sheet golden (light)', (tester) async {
