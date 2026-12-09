@@ -1,15 +1,14 @@
 {
-  "version": "0.2.01",
-  "build": 10299,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.01/app-release.apk",
-  "sha256": "8f57b2341fefe57798bb5832b70b5263c77d917ad9d95805e3f4cb75236a8df2",
-  "sizeBytes": 170056656,
+  "version": "0.2.02",
+  "build": 10300,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.02/app-release.apk",
+  "sha256": "187ee40e4c7154ea901991ebf1721d63a5651c2d6d66211b487a2c15f8e5ed45",
+  "sizeBytes": 170122192,
   "changelog": [
-    "Merge branch 'main' of https://github.com/maxlander2004/vesper-player into feature/download-quality-sheet",
-    "Keep the pubspec version string when computing the release version",
-    "Refresh check.json for v0.2.1 [skip ci]",
-    "Merge branch 'main' of https://github.com/maxlander2004/vesper-player into feature/download-quality-sheet",
-    "Make bulk downloads honour the picked quality and step up when it is missing",
-    "Refresh check.json for v0.2.00 [skip ci]"
+    "Add tolerance to the download sheet golden tests",
+    "Finish the theme-colour change in the download screen",
+    "Fix the default-quality match in the download picker",
+    "Stop labelling bulk downloads with a quality the file may not have",
+    "Refresh check.json for v0.2.01 [skip ci]"
   ]
 }
