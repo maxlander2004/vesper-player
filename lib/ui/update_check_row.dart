@@ -94,7 +94,7 @@ class UpdateCheckRow extends StatelessWidget {
             : '';
         subtitle = Text(mb);
         trailing = FilledButton(
-          onPressed: c.download,
+          onPressed: () => c.checkAndDownload(),
           child: const Text('Download'),
         );
         progress = null;

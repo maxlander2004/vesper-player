@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:pub_semver/pub_semver.dart';
 
 import 'update_checker.dart';
 
@@ -74,6 +75,9 @@ class UpdateController extends ChangeNotifier {
 
   CancelToken? _cancelToken;
   DateTime? _lastCheck;
+  bool _earlyRechecked = false;
+  bool _restartPending = false;
+  UpdateInfo? _restartInfo;
   final List<int> _speedSamples = <int>[];
   DateTime? _speedStart;
 
@@ -177,8 +181,16 @@ class UpdateController extends ChangeNotifier {
     return updateDir;
   }
 
-  Future<void> download() async {
+  Future<void> download({bool refresh = true}) async {
     if (info == null) return;
+    if (refresh) {
+      await check();
+      if (info == null) return;
+      if (state == UpdateState.upToDate) return;
+    }
+    _earlyRechecked = false;
+    _restartPending = false;
+    _restartInfo = null;
     _activeUpdateController = this;
     // notification permission
     try {
@@ -286,6 +298,13 @@ class UpdateController extends ChangeNotifier {
               eta = Duration(seconds: (remaining / speed).round());
             }
             _throttledNotify();
+            if (!_earlyRechecked &&
+                totalBytes > 0 &&
+                bytesReceived > 0 &&
+                bytesReceived / totalBytes < 0.1) {
+              _earlyRechecked = true;
+              unawaited(_earlyRecheck());
+            }
             // notification update (best effort, throttled by _throttledNotify cadence)
             try {
               final pct = totalBytes > 0
@@ -306,8 +325,25 @@ class UpdateController extends ChangeNotifier {
           },
         );
         break;
-      } on DioException catch (e) {
+      }       on DioException catch (e) {
         if (_cancelToken?.isCancelled == true) {
+          if (_restartPending && _restartInfo != null) {
+            final newInfo = _restartInfo!;
+            _restartPending = false;
+            _restartInfo = null;
+            try {
+              if (await part.exists()) await part.delete();
+            } catch (_) {}
+            info = newInfo;
+            version = newInfo.version;
+            changelog = newInfo.changelog;
+            totalBytes = newInfo.sizeBytes ?? totalBytes;
+            bytesReceived = 0;
+            state = UpdateState.available;
+            notifyListeners();
+            unawaited(download(refresh: false));
+            return;
+          }
           state = UpdateState.cancelled;
           try {
             if (await part.exists()) await part.delete();
@@ -403,6 +439,35 @@ class UpdateController extends ChangeNotifier {
     if (_lastNotify == null || now.difference(_lastNotify!).inMilliseconds >= 250) {
       _lastNotify = now;
       notifyListeners();
+    }
+  }
+
+  Future<void> _earlyRecheck() async {
+    try {
+      final result = await UpdateChecker(checkUrl: checkUrl, dio: _dio).check();
+      if (result is UpdateAvailable && info != null) {
+        bool newer = false;
+        try {
+          final r = Version.parse(result.info.version.split('+').first);
+          final c = Version.parse(info!.version.split('+').first);
+          newer = r > c;
+        } catch (_) {
+          newer = result.info.version != info!.version;
+        }
+        if (newer) {
+          _restartInfo = result.info;
+          _restartPending = true;
+          _cancelToken?.cancel();
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> checkAndDownload() async {
+    await check();
+    if (info == null) return;
+    if (state == UpdateState.available || state == UpdateState.cancelled) {
+      await download(refresh: false);
     }
   }
 
