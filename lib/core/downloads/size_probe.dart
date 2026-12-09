@@ -641,6 +641,9 @@ Future<ProbeResult> probeSize({
   String pluginId = '',
   String? pageUrl,
   String pluginBaseUrl = '',
+  String? itemId,
+  String? episodeId,
+  String audio = '',
 }) =>
     SourceInfoService.instance.info(SourceProbeRequest(
       url: url,
@@ -651,6 +654,9 @@ Future<ProbeResult> probeSize({
       pluginId: pluginId,
       pageUrl: pageUrl,
       pluginBaseUrl: pluginBaseUrl,
+      itemId: itemId,
+      episodeId: episodeId,
+      audio: audio,
     ));
 
 /// One source to probe. The picker, the queue and the download runner all build
@@ -665,6 +671,9 @@ class SourceProbeRequest {
     this.pluginId = '',
     this.pageUrl,
     this.pluginBaseUrl = '',
+    this.itemId,
+    this.episodeId,
+    this.audio = '',
   });
 
   final String url;
@@ -675,6 +684,9 @@ class SourceProbeRequest {
   final String pluginId;
   final String? pageUrl;
   final String pluginBaseUrl;
+  final String? itemId;
+  final String? episodeId;
+  final String audio;
 }
 
 class _CachedProbe {
@@ -790,13 +802,28 @@ class SourceInfoService {
       return Future<ProbeResult>.value(cached.result);
     }
     // A size measured by a finished download is exact and costs no request.
-    final remembered = SizeMemory.lookup(request.url, request.quality);
+    // Key by identity, not URL, so an episode can never borrow another
+    // episode's remembered size. When no identity is available (old queued
+    // rows) fall back to the URL and mark the result as older below.
+    final hasIdentity = (request.itemId ?? request.pageUrl)?.trim().isNotEmpty ?? false;
+    final remembered = hasIdentity
+        ? SizeMemory.lookup(
+            request.pluginId,
+            request.itemId ?? request.pageUrl,
+            request.episodeId,
+            request.quality,
+            request.audio.isEmpty ? 'original' : request.audio,
+          )
+        : SizeMemory.lookup(request.url, request.quality);
     if (remembered != null && remembered > 0) {
+      final older = !hasIdentity;
       final result = ProbeResult(
         total: remembered,
         isEstimate: false,
-        source: 'remembered',
-        debugLog: 'Remembered size from a finished download: $remembered bytes',
+        source: older ? 'remembered (older)' : 'remembered',
+        debugLog: older
+            ? 'Remembered (older) size from a finished download: $remembered bytes'
+            : 'Remembered size from a finished download: $remembered bytes',
         status: 'ok',
         reason: '',
         host: _hostOf(request.url),

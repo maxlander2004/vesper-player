@@ -854,32 +854,19 @@ class DownloadService {
         }
         lastProgress = now;
         lastProgressBytes = done;
-        var newTotal = bytesTotal;
-        var newEstimate = isEstimate;
-        if (newTotal <= 0) {
-          // keep existing known total instead of copying done
-          newTotal = current.bytesTotal;
-          newEstimate = current.totalIsEstimate;
+        // One size per row: the total queued with the row is the total it keeps
+        // while it downloads. Progress only moves bytesDone; it never rewrites
+        // the stored total or its estimate flag.
+        var newTotal = current.bytesTotal;
+        var newEstimate = current.totalIsEstimate;
+        if (newTotal <= 0 && bytesTotal > 0) {
+          newTotal = bytesTotal;
+          newEstimate = isEstimate;
         }
-        // Never display a total derived from bytes downloaded so far.
         if (newTotal > 0 && newTotal < done) {
-          newTotal = done > 0 ? done : newTotal;
-          // If the only total we have is the bytes done, drop it (unknown).
-          if (newTotal == done && bytesTotal <= 0 && current.bytesTotal <= 0) {
-            newTotal = 0;
-            newEstimate = true;
-          }
-        }
-        // Ensure total is never less than bytes done when a real estimate exists.
-        if (newTotal > 0 && newTotal < done) newTotal = done;
-        // Displayed total updates only when it changes by more than 5% (flicker guard).
-        if (newTotal > 0 && current.bytesTotal > 0) {
-          final diff =
-              (newTotal - current.bytesTotal).abs() / current.bytesTotal;
-          if (diff < 0.05) {
-            newTotal = current.bytesTotal;
-            newEstimate = current.totalIsEstimate;
-          }
+          // Never show a total smaller than the bytes already written.
+          newTotal = done;
+          newEstimate = current.totalIsEstimate;
         }
         var debug = current.debugLog;
         // Bytes are moving again: drop a "Retrying…" note so the row reads
@@ -1258,12 +1245,32 @@ class DownloadService {
         totalIsEstimate: false,
         speedBps: 0,
       );
-      // Remember the exact size for this host/path/quality, so the picker and
-      // the next download show a real number with no probe.
-      SizeMemory.remember(entry.url, current.quality, doneLen);
-      try {
-        await _db.setSetting(SizeMemory.settingKey, SizeMemory.encode());
-      } catch (_) {}
+      // Remember the exact size for this identity/quality, so the picker and
+      // the next download show a real number with no probe. Only a complete
+      // file is remembered: a partial or stopped download never becomes an
+      // exact size. The row's queued total is left untouched until here.
+      final audio = entry.key.endsWith(':dub') ? 'dub' : 'original';
+      final parts = entry.key.split(':');
+      final itemId = parts.length >= 2 ? parts[1] : entry.key;
+      final episodeId = parts.length >= 3 ? parts.sublist(2).join(':') : '';
+      final canRemember = doneLen > 0 &&
+          (entry.kind == 'hls' ||
+              entry.bytesTotal <= 0 ||
+              !entry.totalIsEstimate ||
+              doneLen == entry.bytesTotal);
+      if (canRemember) {
+        SizeMemory.remember(
+          entry.moduleId,
+          itemId,
+          episodeId,
+          current.quality,
+          audio,
+          doneLen,
+        );
+        try {
+          await _db.setSetting(SizeMemory.settingKey, SizeMemory.encode());
+        } catch (_) {}
+      }
       await _db.updateDownload(current);
     } on _PauseSignal {
       current = current.copyWith(status: 'paused');
@@ -2515,6 +2522,10 @@ class DownloadService {
         (entry.variantUri != null && entry.variantUri!.trim().isNotEmpty)
             ? entry.variantUri!
             : entry.url;
+    final audio = entry.key.endsWith(':dub') ? 'dub' : 'original';
+    final parts = entry.key.split(':');
+    final itemId = parts.length >= 2 ? parts[1] : entry.key;
+    final episodeId = parts.length >= 3 ? parts.sublist(2).join(':') : '';
     return SourceInfoService.instance.info(SourceProbeRequest(
       url: probeUrl,
       headers: entry.headers,
@@ -2522,6 +2533,9 @@ class DownloadService {
       label: label,
       quality: entry.quality,
       pluginId: entry.moduleId,
+      itemId: itemId,
+      episodeId: episodeId,
+      audio: audio,
     ));
   }
 

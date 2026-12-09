@@ -20,6 +20,27 @@ void main() {
     );
   });
 
+  test('keeps separate sizes for different episodes in one URL', () {
+    SizeMemory.remember(
+      'https://cdn.example/video.mp4?ep=1',
+      '720',
+      100,
+    );
+    SizeMemory.remember(
+      'https://cdn.example/video.mp4?ep=2',
+      '720',
+      200,
+    );
+    expect(SizeMemory.lookup('https://cdn.example/video.mp4?ep=1', '720'), 100);
+    expect(SizeMemory.lookup('https://cdn.example/video.mp4?ep=2', '720'), 200);
+  });
+
+  test('ignores old-format memory after the version bump', () {
+    SizeMemory.clearForTest();
+    SizeMemory.hydrate('{"https://cdn.example/a.m3u8|auto": 500}');
+    expect(SizeMemory.lookup('https://cdn.example/a.m3u8', 'auto'), isNull);
+  });
+
   test('is bounded to the most recent entries', () {
     for (var i = 0; i < SizeMemory.maxEntries + 20; i++) {
       SizeMemory.remember('https://cdn.example/$i.mp4', 'auto', i + 1);

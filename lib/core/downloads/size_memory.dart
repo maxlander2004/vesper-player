@@ -1,31 +1,138 @@
 import 'dart:convert';
 
-/// Exact sizes learned from finished downloads, keyed by host+path+quality.
+/// Exact sizes learned from finished downloads.
 ///
-/// A signed URL's query changes between sessions, so the key deliberately drops
-/// it; the quality keeps a 480p download from answering for a 720p request.
-/// Bounded so the setting row cannot grow without limit.
+/// Keys are built from the download's identity (module, item, episode, quality
+/// and audio track) instead of its URL, so two episodes that happen to share a
+/// host and path can never answer for one another. A signed URL's query changes
+/// between sessions, so the old host+path key is kept only as a fallback.
+///
+/// The store is versioned: an older (or corrupt) payload is dropped instead of
+/// being trusted.
 class SizeMemory {
   SizeMemory._();
 
   static const int maxEntries = 200;
   static const String settingKey = 'size_memory';
+  static const int formatVersion = 2;
 
   static final Map<String, int> _sizes = <String, int>{};
 
-  static String keyOf(String url, String quality) {
-    final uri = Uri.tryParse(url);
-    final host = uri?.host ?? '';
-    final path = uri?.path ?? url;
-    final q = quality.trim().isEmpty ? 'auto' : quality.trim().toLowerCase();
-    return '$host$path|$q';
+  static bool _isUrl(Object? value) {
+    final text = value?.toString() ?? '';
+    return text.startsWith('http://') || text.startsWith('https://');
   }
 
-  static int? lookup(String url, String quality) => _sizes[keyOf(url, quality)];
+  static String _clean(Object? value) => (value?.toString() ?? '').trim();
 
-  static void remember(String url, String quality, int bytes) {
-    if (bytes <= 0) return;
-    final key = keyOf(url, quality);
+  static String _keyFromArgs(List<Object?> positionals) {
+    final pos = positionals.where((v) => v != null).toList(growable: false);
+    String? mid;
+    String? iid;
+    String? eid;
+    String q = 'auto';
+    String aud = 'original';
+    String u = '';
+
+    if (pos.length >= 4) {
+      mid = _clean(pos[0]);
+      iid = _clean(pos[1]);
+      eid = _clean(pos[2]);
+      q = _clean(pos[3]);
+      if (pos.length >= 5) aud = _clean(pos[4]);
+    } else if (pos.length == 3) {
+      if (_isUrl(pos[0])) {
+        u = _clean(pos[0]);
+        q = _clean(pos[1]);
+        aud = _clean(pos[2]);
+      } else {
+        mid = _clean(pos[0]);
+        iid = _clean(pos[1]);
+        q = _clean(pos[2]);
+      }
+    } else if (pos.length == 2) {
+      if (_isUrl(pos[0])) {
+        u = _clean(pos[0]);
+        q = _clean(pos[1]);
+      } else {
+        mid = _clean(pos[0]);
+        iid = _clean(pos[1]);
+      }
+    } else if (pos.length == 1) {
+      if (_isUrl(pos[0])) {
+        u = _clean(pos[0]);
+      } else {
+        mid = _clean(pos[0]);
+      }
+    }
+
+    if (q.isEmpty) q = 'auto';
+    q = q.toLowerCase();
+    if (aud.isEmpty) aud = 'original';
+    aud = aud.toLowerCase();
+
+    final hasIdentity = (mid != null && mid.isNotEmpty) ||
+        (iid != null && iid.isNotEmpty) ||
+        (eid != null && eid.isNotEmpty);
+    if (hasIdentity) {
+      return 'm=${mid ?? ''}|i=${iid ?? ''}|e=${eid ?? ''}|q=$q|a=$aud';
+    }
+
+    final uri = Uri.tryParse(u);
+    final host = uri?.host ?? '';
+    final path = uri?.path ?? u;
+    final ep = uri?.queryParameters['ep'];
+    final base = ep == null ? '$host$path' : '$host$path?ep=$ep';
+    return '$base|$q|$aud';
+  }
+
+  static String keyOf([
+    Object? a,
+    Object? b,
+    Object? c,
+    Object? d,
+    Object? e,
+    Object? f,
+  ]) =>
+      _keyFromArgs([a, b, c, d, e, f]);
+
+  static int? lookup([
+    Object? a,
+    Object? b,
+    Object? c,
+    Object? d,
+    Object? e,
+    Object? f,
+  ]) =>
+      _sizes[keyOf(a, b, c, d, e, f)];
+
+  static void remember([
+    Object? a,
+    Object? b,
+    Object? c,
+    Object? d,
+    Object? e,
+    Object? f,
+  ]) {
+    final pos = [a, b, c, d, e, f].where((v) => v != null).toList(growable: true);
+    int? bytes;
+    for (var i = pos.length - 1; i >= 0; i--) {
+      if (pos[i] is int) {
+        bytes = pos[i] as int;
+        pos.removeAt(i);
+        break;
+      }
+    }
+    if (bytes == null || bytes <= 0) return;
+
+    final key = keyOf(
+      pos.isEmpty ? null : pos[0],
+      pos.length > 1 ? pos[1] : null,
+      pos.length > 2 ? pos[2] : null,
+      pos.length > 3 ? pos[3] : null,
+      pos.length > 4 ? pos[4] : null,
+      pos.length > 5 ? pos[5] : null,
+    );
     _sizes.remove(key);
     _sizes[key] = bytes;
     while (_sizes.length > maxEntries) {
@@ -33,21 +140,27 @@ class SizeMemory {
     }
   }
 
-  static String encode() => jsonEncode(_sizes);
+  static String encode() => jsonEncode(<String, Object>{
+        'v': formatVersion,
+        'sizes': _sizes,
+      });
 
   static void hydrate(String? raw) {
     if (raw == null || raw.trim().isEmpty) return;
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return;
-      for (final entry in decoded.entries) {
+      if (decoded['v'] != formatVersion) return;
+      final sizes = decoded['sizes'];
+      if (sizes is! Map) return;
+      for (final entry in sizes.entries) {
         final value = entry.value;
         if (value is int && value > 0) {
           _sizes[entry.key.toString()] = value;
         }
       }
     } catch (_) {
-      // Corrupt memory is simply dropped.
+      // Corrupt or old-format memory is simply dropped.
     }
   }
 

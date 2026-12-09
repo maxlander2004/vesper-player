@@ -478,7 +478,7 @@ class _DetailScreenState extends State<DetailScreen> {
     }
   }
 
-  Future<ProbeResult> _probeSource(StreamSource source) {
+  Future<ProbeResult> _probeSource(StreamSource source, {String? episodeId}) {
     final label = [source.quality, source.serverName]
         .where((s) => s != null && s.toString().trim().isNotEmpty)
         .join(' ');
@@ -490,6 +490,8 @@ class _DetailScreenState extends State<DetailScreen> {
       quality: source.quality,
       pluginId: widget.module.moduleId,
       pageUrl: widget.item.id,
+      episodeId: episodeId,
+      audio: source.audio,
     ));
   }
 
@@ -589,6 +591,7 @@ class _DetailScreenState extends State<DetailScreen> {
     List<StreamSource> sources, {
     int maxBytes = 0,
     String? episodeLabel,
+    String? episodeId,
   }) async {
     if (sources.isEmpty) return null;
     if (!kDownloadStartV2) {
@@ -605,6 +608,7 @@ class _DetailScreenState extends State<DetailScreen> {
         pluginId: widget.module.moduleId,
         defaultQuality: state.defaultQuality,
         pageUrl: widget.item.id,
+        episodeId: episodeId,
         episodeLabel: episodeLabel,
       ),
     );
@@ -803,7 +807,7 @@ class _DetailScreenState extends State<DetailScreen> {
           sources.length == 1 &&
           !sources.first.isHls) {
         final source = sources.first;
-        final probe = await _probeSource(source);
+        final probe = await _probeSource(source, episodeId: episode.id);
         if (!mounted) return;
         choice = _SourceChoice(
           source: source,
@@ -815,6 +819,7 @@ class _DetailScreenState extends State<DetailScreen> {
         choice = await _pickSource(
           sources,
           episodeLabel: episode.title,
+          episodeId: episode.id,
         );
       }
       if (choice == null || !mounted) return;
@@ -2213,6 +2218,7 @@ class SourcePickerSheet extends StatefulWidget {
     required this.pluginId,
     required this.defaultQuality,
     this.pageUrl,
+    this.episodeId,
     this.episodeLabel,
     this.directQualityPicker = kDirectQualityPicker,
     this.autoPopSingleQuality = true,
@@ -2222,6 +2228,7 @@ class SourcePickerSheet extends StatefulWidget {
   final String pluginId;
   final String defaultQuality;
   final String? pageUrl;
+  final String? episodeId;
   /// Episode label shown in the title, for example "Episode 1".
   final String? episodeLabel;
   /// Test/feature override for the direct quality picker. Defaults to the
@@ -2352,6 +2359,8 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
                   quality: quality,
                   pluginId: widget.pluginId,
                   pageUrl: widget.pageUrl,
+                  episodeId: widget.episodeId,
+                  audio: source.audio,
                 ),
               );
               qualities.add(quality);
@@ -2407,6 +2416,8 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
         quality: source.quality,
         pluginId: widget.pluginId,
         pageUrl: widget.pageUrl,
+        episodeId: widget.episodeId,
+        audio: source.audio,
       ),
     );
   }
