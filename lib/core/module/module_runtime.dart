@@ -26,6 +26,10 @@ abstract class ModuleRuntime {
     ];
   }
 
+  /// Live TV channels from the module, if it has any. Defaults to empty so
+  /// runtimes without live support keep working.
+  Future<List<MediaItem>> liveChannels() async => const <MediaItem>[];
+
   Future<List<MediaItem>> search(String query, {int page = 1});
   Future<MediaDetail> detail(MediaItem item);
   Future<List<StreamSource>> sources(MediaItem item, {Episode? episode});

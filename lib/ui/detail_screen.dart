@@ -264,6 +264,9 @@ class _DetailScreenState extends State<DetailScreen> {
         e.status == 'paused';
   }
 
+  String _episodeCountText(int count) =>
+      count == 1 ? '1 episode' : '$count episodes';
+
   String _episodeNumberLabel(Episode episode, int fallback) {
     if (episode.number > 0) return '${episode.number}';
     return '$fallback';
@@ -370,6 +373,7 @@ class _DetailScreenState extends State<DetailScreen> {
       var playItem = widget.item;
       String? routedLabel;
       String? routedReason;
+      RoutedSources? routed;
       var rawSources = await _sourcesWithRetry(widget.item, episode).timeout(
         const Duration(seconds: 45),
         onTimeout: () => const <StreamSource>[],
@@ -380,7 +384,7 @@ class _DetailScreenState extends State<DetailScreen> {
           rawSources.isEmpty &&
           state.backupPlugins &&
           mounted) {
-        final routed = await state.router.routeSources(
+        routed = await state.router.routeSources(
           _detail?.title ?? widget.item.title,
           episodeNumber: episode?.number,
           scope: state.downloadPluginScope,
@@ -398,10 +402,16 @@ class _DetailScreenState extends State<DetailScreen> {
       if (!mounted) return;
       setState(() => _busy = false);
       if (rawSources.isEmpty) {
+        final reasons = (routed?.attempts ?? const <PluginAttempt>[])
+            .where((a) => !a.ok)
+            .map((a) => '${a.label}: ${a.reason}')
+            .toList(growable: false);
         showSnack(
           context,
-          'No plugin returned a playable stream within 45 seconds. '
-          'Check the plugin or try another source.',
+          reasons.isEmpty
+              ? 'No plugin returned a playable stream. '
+                  'Check the plugin or try another source.'
+              : 'No plugin returned a source:\n${reasons.join('\n')}',
         );
         return;
       }
@@ -1507,7 +1517,7 @@ class _DetailScreenState extends State<DetailScreen> {
                     widget.module.name,
                     detail.episodes.isEmpty
                         ? 'film'
-                        : '${detail.episodes.length} episodes',
+                        : _episodeCountText(detail.episodes.length),
                   ].join('  ·  '),
                   style: const TextStyle(color: Colors.white54, fontSize: 12.5),
                   maxLines: 1,
@@ -1854,7 +1864,7 @@ class _DetailScreenState extends State<DetailScreen> {
                         if (detail != null)
                           detail.episodes.isEmpty
                               ? 'film'
-                              : '${detail.episodes.length} episodes',
+                              : _episodeCountText(detail.episodes.length),
                       ].join('  ·  '),
                       style: const TextStyle(
                           color: Colors.white54, fontSize: 12.5),

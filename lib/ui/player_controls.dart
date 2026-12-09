@@ -444,27 +444,77 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
     _sheetOpen = true;
     await showModalBottomSheet<void>(
       context: context,
+      backgroundColor: const Color(0xFF1A1B22),
       builder: (ctx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Audio tracks',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, color: Colors.white),
+                    onPressed: () => Navigator.of(ctx).pop(),
+                  ),
+                ],
+              ),
+            ),
             for (var i = 0; i < widget.audioTracks.length; i++)
               ListTile(
-                title: Text(widget.audioTracks[i].title ?? 'Track ${i + 1}'),
-                trailing: widget.selectedAudio == i ? const Icon(Icons.check) : null,
+                title: Text(
+                  _audioLabel(i),
+                  style: const TextStyle(color: Colors.white),
+                ),
+                trailing: widget.selectedAudio == i
+                    ? const Icon(Icons.check, color: Color(0xFF4C8DFF))
+                    : null,
                 onTap: () {
                   Navigator.pop(ctx);
                   widget.onAudioSelect(i);
                 },
               ),
             if (widget.audioTracks.isEmpty)
-              const ListTile(title: Text('No audio tracks')),
+              const ListTile(
+                title: Text(
+                  'No audio tracks',
+                  style: TextStyle(color: Colors.white70),
+                ),
+              ),
+            const SizedBox(height: 8),
           ],
         ),
       ),
     );
     _sheetOpen = false;
     _startHideTimer();
+  }
+
+  /// Show the track language first, then its title. Embedded tracks often have
+  /// no title, and "Track 1" tells the user nothing.
+  String _audioLabel(int index) {
+    final t = widget.audioTracks[index];
+    final language = t.language?.trim() ?? '';
+    final title = t.title?.trim() ?? '';
+    if (language.isNotEmpty &&
+        title.isNotEmpty &&
+        language.toLowerCase() != title.toLowerCase()) {
+      return '${_isoLanguageName(language)} - $title';
+    }
+    if (language.isNotEmpty) return _isoLanguageName(language);
+    if (title.isNotEmpty) return title;
+    return 'Audio ${index + 1}';
   }
 
   Future<void> _openTrackSheet() async {
@@ -477,12 +527,7 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
     }
     final audioLabels = <String>[];
     for (var i = 0; i < widget.audioTracks.length; i++) {
-      final t = widget.audioTracks[i];
-      audioLabels.add(t.title?.trim().isNotEmpty == true
-          ? t.title!.trim()
-          : (t.language?.trim().isNotEmpty == true
-              ? t.language!.trim()
-              : 'Audio ${i + 1}'));
+      audioLabels.add(_audioLabel(i));
     }
     _applySubtitleProps();
     final isLandscape =
@@ -501,11 +546,13 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
           ).animate(anim),
           child: child,
         ),
-        pageBuilder: (ctx, anim, sec) => Align(
-          alignment: Alignment.centerRight,
-          child: FractionallySizedBox(
-            widthFactor: 0.45,
-            child: _TrackSheet(
+        pageBuilder: (ctx, anim, sec) => Material(
+          type: MaterialType.transparency,
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: FractionallySizedBox(
+              widthFactor: 0.45,
+              child: _TrackSheet(
               subtitleLabels: labels,
               failedSubtitleUrls: widget.failedSubtitleUrls,
               failedSubtitleIndices: failedIndices,
@@ -540,8 +587,9 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
                 _applySubtitleProps();
                 setState(() {});
               },
-              onAddSubtitleFile: _addSubtitleFile,
-              onClose: () => Navigator.of(context).pop(),
+                onAddSubtitleFile: _addSubtitleFile,
+                onClose: () => Navigator.of(context).pop(),
+              ),
             ),
           ),
         ),
@@ -552,9 +600,11 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
         isScrollControlled: true,
         useSafeArea: true,
         backgroundColor: Colors.transparent,
-        builder: (ctx) => FractionallySizedBox(
-          heightFactor: 0.8,
-          child: _TrackSheet(
+        builder: (ctx) => Material(
+          type: MaterialType.transparency,
+          child: FractionallySizedBox(
+            heightFactor: 0.8,
+            child: _TrackSheet(
             subtitleLabels: labels,
             audioLabels: audioLabels,
             selectedSubtitle: widget.selectedSubtitle,
@@ -587,8 +637,9 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
               _applySubtitleProps();
               setState(() {});
             },
-            onAddSubtitleFile: _addSubtitleFile,
-            onClose: () => Navigator.of(ctx).pop(),
+              onAddSubtitleFile: _addSubtitleFile,
+              onClose: () => Navigator.of(ctx).pop(),
+            ),
           ),
         ),
       );
@@ -949,10 +1000,11 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
                     ? () => widget.onEpisodeChange(widget.episodeIndex + 1)
                     : null,
               ),
-            if (widget.episodes.isNotEmpty && kPlayerQueueSheet)
+            if ((widget.episodes.isNotEmpty || widget.isLive) &&
+                kPlayerQueueSheet)
               IconButton(
                 icon: const Icon(Icons.queue_music, color: Colors.white, size: 30),
-                tooltip: 'Queue',
+                tooltip: widget.isLive ? 'Channels' : 'Queue',
                 onPressed: widget.onQueueTap ?? widget.onShowQueue,
               ),
           ],
@@ -1069,6 +1121,7 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
                       onPressed: () {
                         if (!widget.playerTrackSheet) {
                           _sheetOpen = true;
+                          final labels = _subtitleLabels();
                           showModalBottomSheet<void>(
                             context: context,
                             builder: (ctx) => SafeArea(
@@ -1085,7 +1138,7 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
                                   ),
                                   for (var i = 0; i < widget.subtitleTracks.length; i++)
                                     ListTile(
-                                      title: Text('Track ${i + 1}'),
+                                      title: Text(labels[i]),
                                       trailing: widget.selectedSubtitle == i ? const Icon(Icons.check) : null,
                                       onTap: () {
                                         Navigator.pop(ctx);
@@ -1299,7 +1352,7 @@ class _TrackSheetState extends State<_TrackSheet> {
   Widget build(BuildContext context) {
     return Container(
       decoration: const BoxDecoration(
-        color: Color(0xDD1A1B22),
+        color: Color(0xFF1A1B22),
         borderRadius: BorderRadius.only(
           topLeft: Radius.circular(16),
           bottomLeft: Radius.circular(16),

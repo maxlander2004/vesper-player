@@ -181,12 +181,14 @@ class ModuleWebViewRuntime implements ModuleRuntime {
     _manifest = const {};
   }
 
+  // liveHome is deliberately not in this list: its items are channels, not
+  // titles, and they get their own row below so a module that exports both
+  // home() and liveHome() shows both.
   static List<String> get _homeFunctions => <String>[
     'discoveryHome',
     'extractHome',
     'home',
     'getHome',
-    if (kLiveTvV1) 'liveHome',
   ];
 
   Future<String?> _firstHomeFunction() async {
@@ -282,6 +284,20 @@ class ModuleWebViewRuntime implements ModuleRuntime {
           lastError = e;
           // Try the next feed id.
         }
+      }
+    }
+
+    if (kLiveTvV1 && await _has('liveHome')) {
+      try {
+        final channels = await liveChannels();
+        if (channels.isNotEmpty) {
+          result.add(HomeSection(
+            title: 'Live TV',
+            items: channels.map(contentFromMedia).toList(growable: false),
+          ));
+        }
+      } on Object catch (e) {
+        lastError ??= e;
       }
     }
 
@@ -456,6 +472,27 @@ class ModuleWebViewRuntime implements ModuleRuntime {
             RegExp(r'([a-z])([A-Z])'), (m) => '${m.group(1)} ${m.group(2)}');
     final words = spaced.split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
     return words.map((w) => w[0].toUpperCase() + w.substring(1)).join(' ');
+  }
+
+  @override
+  Future<List<MediaItem>> liveChannels() async {
+    if (!kLiveTvV1 || !await _has('liveHome')) return const <MediaItem>[];
+    final collected = <MediaItem>[];
+    try {
+      _collect(await _invoke('liveHome', const []), collected);
+    } on Object {
+      return const <MediaItem>[];
+    }
+    return _unique(collected)
+        .map((m) => MediaItem(
+              id: m.id,
+              title: m.title,
+              subtitle: m.subtitle,
+              poster: m.poster,
+              payload: m.payload,
+              isLive: true,
+            ))
+        .toList(growable: false);
   }
 
   @override
@@ -882,6 +919,7 @@ class ModuleWebViewRuntime implements ModuleRuntime {
               map['backdrop'])
           ?.toString(),
       payload: map,
+      isLive: map['isLive'] == true || map['live'] == true,
     );
   }
 

@@ -659,10 +659,18 @@ class _PlayerScreenState extends State<PlayerScreen>
       play: true,
     );
     _startVideoWatchdog();
+    _failedSubtitleUrls.clear();
+    _subtitleTracks
+      ..clear()
+      ..addAll(_subtitleTracksFor(_source));
+    if (_selectedSubtitle >= _subtitleTracks.length) _selectedSubtitle = -1;
   }
 
   /// Track id -> external audio file path for the sibling dub/original file.
   final Map<String, String> _externalAudio = {};
+
+  /// Track id -> index in [_sources] for a sub/dub source offered as audio.
+  final Map<String, int> _sourceAudio = {};
 
   String _subtitleTitle(SubtitleRef sub) {
     final label = sub.label.trim();
@@ -682,18 +690,35 @@ class _PlayerScreenState extends State<PlayerScreen>
     return true;
   }
 
+  /// Turns a relative subtitle path into a full URL, using the stream URL as
+  /// the base. Modules often send `/subs/1.vtt` instead of a full URL.
+  String _absoluteSubtitleUrl(String url, StreamSource source) {
+    final t = url.trim();
+    if (t.startsWith('http://') || t.startsWith('https://')) return t;
+    if (t.startsWith('//')) return 'https:$t';
+    final base = Uri.tryParse(source.url);
+    if (base == null || !base.hasScheme) return t;
+    if (t.startsWith('/')) return '${base.scheme}://${base.authority}$t';
+    return base.resolve(t).toString();
+  }
+
   List<SubtitleTrack> _subtitleTracksFor(StreamSource source) {
     final out = <SubtitleTrack>[];
     final seen = <String>{};
-    for (final sub in source.subtitles) {
-      final url = sub.url.trim();
-      if (!_isValidSubtitleUrl(url)) {
-        // ignore: avoid_print
-        debugPrint('[player] skipping invalid subtitle url: ${sub.url}');
-        continue;
+    // A dub source often carries no subtitles of its own. Take them from every
+    // source of this episode so switching audio does not remove subtitles.
+    final all = _sources.isEmpty ? <StreamSource>[source] : _sources;
+    for (final s in all) {
+      for (final sub in s.subtitles) {
+        final url = _absoluteSubtitleUrl(sub.url, s);
+        if (!_isValidSubtitleUrl(url)) {
+          // ignore: avoid_print
+          debugPrint('[player] skipping invalid subtitle url: ${sub.url}');
+          continue;
+        }
+        if (!seen.add(url)) continue;
+        out.add(SubtitleTrack.uri(url, title: _subtitleTitle(sub)));
       }
-      if (!seen.add(url)) continue;
-      out.add(SubtitleTrack.uri(url, title: _subtitleTitle(sub)));
     }
     if (kPlayerSidecarV2) {
       for (final sub in _sidecarSubtitles(source.url)) {
@@ -779,6 +804,21 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  /// A plugin can offer the same episode in more than one audio language as
+  /// separate sources (sub and dub). Name those choices by language.
+  String _sourceAudioLabel(StreamSource s) {
+    final kind = s.audio.toLowerCase();
+    final lang = (s.language ?? '').trim();
+    if (kind == 'dub') return 'English dub';
+    if (kind == 'sub') {
+      return lang.isEmpty
+          ? 'Original audio'
+          : 'Original audio (${subtitleLanguageName(lang)})';
+    }
+    final name = (s.serverName ?? '').trim();
+    return name.isEmpty ? 'Audio' : name;
+  }
+
   void _refreshAudioTracks(List<AudioTrack> embedded) {
     final selectedId = (_selectedAudio >= 0 &&
             _selectedAudio < _audioTracks.length)
@@ -788,10 +828,24 @@ class _PlayerScreenState extends State<PlayerScreen>
       ..clear()
       ..addAll(embedded);
     _externalAudio.clear();
+    _sourceAudio.clear();
     for (final sibling in _siblingAudio(_source.url)) {
       final track = AudioTrack.uri(sibling.path, title: sibling.label);
       _audioTracks.add(track);
       _externalAudio[track.id] = sibling.path;
+    }
+    // Sub/dub versions arrive as separate sources, not as embedded tracks.
+    final hasAudioVariants = _sources.length > 1 &&
+        _sources.any((s) => s.audio.isNotEmpty);
+    if (hasAudioVariants) {
+      final seen = _audioTracks.map((t) => t.id).toSet();
+      for (var i = 0; i < _sources.length; i++) {
+        final s = _sources[i];
+        if (!seen.add(s.url)) continue;
+        final track = AudioTrack.uri(s.url, title: _sourceAudioLabel(s));
+        _audioTracks.add(track);
+        _sourceAudio[track.id] = i;
+      }
     }
     if (selectedId != null) {
       final newIndex =
@@ -805,6 +859,12 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (index < 0 || index >= _audioTracks.length) return;
     final track = _audioTracks[index];
     setState(() => _selectedAudio = index);
+    final sourceIndex = _sourceAudio[track.id];
+    if (sourceIndex != null) {
+      // A different audio language is a different stream URL.
+      await _switchToSource(sourceIndex);
+      return;
+    }
     final external = _externalAudio.containsKey(track.id);
     if (!external) {
       try {
@@ -870,10 +930,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       _subtitleTracks
         ..clear()
         ..addAll(_subtitleTracksFor(_source));
-      _audioTracks
-        ..clear()
-        ..addAll(_player.state.tracks.audio
-            .where((t) => t.id != 'auto' && t.id != 'no'));
+      _refreshAudioTracks(_player.state.tracks.audio
+          .where((t) => t.id != 'auto' && t.id != 'no')
+          .toList(growable: false));
       // Apply readable subtitle defaults.
       _applySubtitleDefaults();
       // Auto-select preferred subtitle for local files.
@@ -887,6 +946,7 @@ class _PlayerScreenState extends State<PlayerScreen>
             break;
           }
         }
+        _selectedSubtitle = idx;
         try {
           _player.setSubtitleTrack(_subtitleTracks[idx]);
         } catch (_) {}
@@ -936,6 +996,32 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   Future<void> _showQueue() async {
     if (!kPlayerQueueSheet || !mounted) return;
+    // A live channel opened without a channel list still gets the full list,
+    // so the Q menu is never empty for live TV.
+    if (_isLive && _episodes.isEmpty) {
+      try {
+        final runtime = await _state.runtimeFor(widget.module);
+        final channels = await runtime.liveChannels();
+        if (!mounted) return;
+        if (channels.isNotEmpty) {
+          setState(() {
+            _episodes = <Episode>[
+              for (final c in channels)
+                Episode(
+                  id: c.id,
+                  title: c.title,
+                  thumbnail: c.poster,
+                  isLive: true,
+                ),
+            ];
+            final index = _episodes.indexWhere((e) => e.id == _currentItem.id);
+            _currentEpisodeIndex = index < 0 ? 0 : index;
+          });
+        }
+      } on Object catch (error) {
+        debugPrint('player_screen: load live channels: $error');
+      }
+    }
     final favs = _isLive ? await LiveFavorites.load() : <String>{};
     if (!mounted) return;
     await showModalBottomSheet<void>(

@@ -18,6 +18,7 @@ class ContentItem {
     this.rating,
     this.year,
     this.subtitle,
+    this.isLive = false,
   });
 
   final String id;
@@ -31,6 +32,10 @@ class ContentItem {
   final double? rating;
   final int? year;
   final String? subtitle;
+
+  /// True for a live TV channel. Tapping it starts playback directly instead
+  /// of opening a detail page.
+  final bool isLive;
 
   bool get isSeries => type == 'series' || type == 'anime';
 }
@@ -62,6 +67,9 @@ ContentItem contentFromMedia(MediaItem item) {
     rating: rating?.toDouble(),
     year: year,
     subtitle: item.subtitle,
+    isLive: item.isLive ||
+        payload['isLive'] == true ||
+        payload['live'] == true,
   );
 }
 

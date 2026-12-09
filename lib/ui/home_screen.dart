@@ -148,6 +148,10 @@ class _HomeScreenState extends State<HomeScreen>
       );
 
   void _openDetail(ContentItem item) {
+    if (item.isLive) {
+      unawaited(_openLive(item));
+      return;
+    }
     final state = context.read<AppState>();
     final manager = context.read<PluginManager>();
     final activeId = manager.active?.id;
@@ -165,6 +169,100 @@ class _HomeScreenState extends State<HomeScreen>
         builder: (_) => DetailScreen(module: target, item: _mediaFrom(item)),
       ),
     );
+  }
+
+  /// Live channels have no detail page: resolve the stream and start the
+  /// player with every channel in the queue, so the Q menu lists them all.
+  Future<void> _openLive(ContentItem channel) async {
+    final state = context.read<AppState>();
+    final manager = context.read<PluginManager>();
+    final activeId = manager.active?.id;
+    InstalledModule? module;
+    for (final m in state.installed) {
+      if (m.moduleId == activeId) {
+        module = m;
+        break;
+      }
+    }
+    if (module == null) return;
+    final target = module;
+    final channels = <ContentItem>[
+      for (final section in _sections)
+        for (final item in section.items)
+          if (item.isLive) item,
+    ];
+    final item = MediaItem(
+      id: channel.id,
+      title: channel.title,
+      subtitle: channel.subtitle,
+      poster: channel.poster,
+      isLive: true,
+      payload: <String, dynamic>{
+        'href': channel.id,
+        'title': channel.title,
+        'isLive': true,
+      },
+    );
+    final episodes = <Episode>[
+      for (final c in channels)
+        Episode(
+          id: c.id,
+          title: c.title,
+          thumbnail: c.poster,
+          isLive: true,
+        ),
+    ];
+    var index = channels.indexWhere((c) => c.id == channel.id);
+    if (index < 0) index = 0;
+    var dialogOpen = false;
+    if (mounted) {
+      dialogOpen = true;
+      unawaited(showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const _OpeningStreamDialog(),
+      ));
+    }
+    void closeDialog() {
+      if (!dialogOpen) return;
+      dialogOpen = false;
+      if (mounted) Navigator.of(context, rootNavigator: true).pop();
+    }
+
+    try {
+      final sources = await state
+          .resolveStreams(target, item, null)
+          .timeout(
+            const Duration(seconds: 45),
+            onTimeout: () => const <StreamSource>[],
+          );
+      closeDialog();
+      if (!mounted) return;
+      if (sources.isEmpty) {
+        showSnack(
+          context,
+          'No plugin returned a playable stream for ${channel.title}.',
+        );
+        return;
+      }
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => PlayerScreen(
+            module: target,
+            item: item,
+            source: sources.first,
+            episodes: episodes.isEmpty ? null : episodes,
+            episodeIndex: episodes.isEmpty ? null : index,
+          ),
+        ),
+      );
+    } on Object catch (error) {
+      closeDialog();
+      if (!mounted) return;
+      showSnack(context, error.toString());
+    } finally {
+      closeDialog();
+    }
   }
 
   Future<void> _saveItem(ContentItem item) async {

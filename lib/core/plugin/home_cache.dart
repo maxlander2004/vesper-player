@@ -80,6 +80,7 @@ class HomeCache {
                   if (item.rating != null) 'rating': item.rating,
                   if (item.year != null) 'year': item.year,
                   if (item.subtitle != null) 'subtitle': item.subtitle,
+                  if (item.isLive) 'isLive': true,
                 },
             ],
           },
@@ -117,6 +118,7 @@ class HomeCache {
             rating: rating is num ? rating.toDouble() : null,
             year: year is num ? year.toInt() : int.tryParse('$year'),
             subtitle: entry['subtitle']?.toString(),
+            isLive: entry['isLive'] == true,
           ));
         }
         if (items.isNotEmpty) {

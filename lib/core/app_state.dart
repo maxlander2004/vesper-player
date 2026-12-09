@@ -656,6 +656,15 @@ class AppState extends ChangeNotifier {
           if (sources.isNotEmpty) {
             return List<StreamSource>.from(sources);
           }
+          // Some film modules model the title as one episode but resolve the
+          // stream from the title page. If the episode href gives nothing,
+          // retry with the item href before declaring the plugin empty.
+          if (episode != null) {
+            final titleSources = await runtime.sources(item);
+            if (titleSources.isNotEmpty) {
+              return List<StreamSource>.from(titleSources);
+            }
+          }
         } catch (_) {}
         if (attempt < 2) {
           await Future<void>.delayed(const Duration(seconds: 1));

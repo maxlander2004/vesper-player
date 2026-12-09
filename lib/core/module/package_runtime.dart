@@ -113,6 +113,9 @@ class ModulePackageRuntime implements ModuleRuntime {
       _notRunnable('search');
 
   @override
+  Future<List<MediaItem>> liveChannels() async => const <MediaItem>[];
+
+  @override
   Future<MediaDetail> detail(MediaItem item) async => _notRunnable('detail');
 
   @override

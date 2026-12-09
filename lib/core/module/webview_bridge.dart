@@ -499,14 +499,23 @@ class WebviewJsEngine {
       done({ ok: false, status: 0, body: '', json: null, contentType: '', headers: {}, error: String(parsed.__error) });
       return;
     }
-    done({
+    var response = {
       ok: !!parsed.ok,
       status: Number(parsed.status) || 0,
+      statusText: '',
+      url: '',
       body: parsed.body == null ? '' : String(parsed.body),
       json: parsed.json === undefined ? null : parsed.json,
       contentType: parsed.contentType || '',
       headers: parsed.headers || {}
-    });
+    };
+    // Some modules use the browser Response shape. Keep the existing body
+    // fields and add the methods they call, so res.text() does not fail with
+    // "is not a function".
+    response.text = function () { return Promise.resolve(response.body); };
+    response.jsonText = function () { return Promise.resolve(response.json); };
+    response.clone = function () { return response; };
+    done(response);
   };
 
   window.fetchv2 = function (url, headers, method, body) {
