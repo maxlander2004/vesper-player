@@ -2128,6 +2128,30 @@ class _PickerRow {
   ProbeResult? resultFor(String quality) => resultsByQuality[quality];
 }
 
+/// One row of the redesigned download sheet: a quality, its size and the
+/// server row that would start it.
+class _QualityEntry {
+  const _QualityEntry({
+    required this.quality,
+    required this.row,
+    required this.probe,
+    required this.total,
+    required this.isEstimate,
+    required this.loading,
+    required this.available,
+    this.audioTag,
+  });
+
+  final String quality;
+  final _PickerRow row;
+  final ProbeResult? probe;
+  final int total;
+  final bool isEstimate;
+  final bool loading;
+  final bool available;
+  final String? audioTag;
+}
+
 class SourcePickerSheet extends StatefulWidget {
   const SourcePickerSheet({
     super.key,
@@ -2162,6 +2186,7 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
   bool _settled = false;
   int? _recommendedId;
   bool _autoPopped = false;
+  String _audioMode = 'original';
 
   @override
   void initState() {
@@ -2530,23 +2555,11 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
     return label.isEmpty ? 'Download' : 'Download $label';
   }
 
-  /// The tier of a probe: exact, sampled, estimated or unknown. Sampled and
-  /// estimated both mean the size is not final.
-  String _sizeTier(ProbeResult? probe) {
-    if (probe == null || !probe.ok || !probe.hasSize) return 'unknown';
-    if (!probe.isEstimate) return 'exact';
-    final text = '${probe.source} ${probe.debugLog}'.toLowerCase();
-    return text.contains('sampled') ? 'sampled' : 'estimated';
-  }
-
-  String _sizesSubtitle() {
-    final tiers = <String>[];
-    for (final quality in _directQualities()) {
-      final row = _bestRowFor(quality);
-      tiers.add(_sizeTier(row?.resultFor(quality)));
+  String _sizesSubtitle(List<_QualityEntry> entries) {
+    if (entries.any((e) => e.available && e.total <= 0)) {
+      return 'Some sizes are unknown.';
     }
-    if (tiers.any((t) => t == 'unknown')) return 'Some sizes are unknown.';
-    if (tiers.any((t) => t == 'sampled' || t == 'estimated')) {
+    if (entries.any((e) => e.available && e.isEstimate)) {
       return 'Sizes are estimates until the download starts.';
     }
     return 'Sizes are final.';
@@ -2556,7 +2569,7 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final maxHeight = MediaQuery.sizeOf(context).height * 0.6;
-    final qualities = _directQualities();
+    final entries = _qualityEntries();
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: maxHeight),
@@ -2572,7 +2585,7 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
                   Text(_sheetTitle, style: theme.textTheme.titleMedium),
                   const SizedBox(height: 2),
                   Text(
-                    _sizesSubtitle(),
+                    _sizesSubtitle(entries),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: scheme.onSurfaceVariant,
                     ),
@@ -2584,8 +2597,8 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
               child: ListView(
                 shrinkWrap: true,
                 children: [
-                  for (final quality in qualities)
-                    _buildDirectQualityTile(quality),
+                  for (final entry in entries)
+                    _buildQualityTile(entry, entries),
                   if (kSubtitleObjectsV2 && !_anySubtitles)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
@@ -2675,6 +2688,7 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
     return _rows.isEmpty ? null : _rows.first;
   }
 
+  /// Only the legacy sheet (kDirectQualityPicker off) calls this.
   Widget _buildDirectQualityTile(String quality) {
     final row = _bestRowFor(quality);
     if (row == null) return const SizedBox.shrink();
@@ -2707,6 +2721,252 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
           ? const Icon(Icons.check, color: Color(0xFF4C8DFF))
           : null,
       onTap: loading ? null : () => _startQuality(row, quality),
+    );
+  }
+
+  List<_PickerRow> get _visibleRows {
+    if (!(kDownloadAudioV2 && _hasBothAudioVersions)) return _rows;
+    switch (_audioMode) {
+      case 'dub':
+        return _rows
+            .where((r) => r.source.audio == 'dub')
+            .toList(growable: false);
+      case 'both':
+        return _rows;
+      default:
+        return _rows
+            .where((r) => r.source.audio != 'dub')
+            .toList(growable: false);
+    }
+  }
+
+  List<_QualityEntry> _qualityEntries() {
+    final rows = _visibleRows;
+    final qualities = <String>[];
+    for (final row in rows) {
+      for (final q in row.qualities) {
+        if (!qualities.contains(q)) qualities.add(q);
+      }
+    }
+    qualities.sort(_compareQuality);
+    final out = <_QualityEntry>[];
+    for (final q in qualities) {
+      final matches = rows.where((r) => r.qualities.contains(q)).toList();
+      if (matches.isEmpty) continue;
+      final row = _bestRowIn(matches, q);
+      final probe = row.resultFor(q);
+      var loading = row.loading && probe == null;
+      var available = probe?.ok == true;
+      var total = probe?.hasSize == true ? probe!.total : 0;
+      var estimate = probe?.isEstimate ?? false;
+      String? audioTag;
+      if (kDownloadAudioV2 && _hasBothAudioVersions) {
+        if (_audioMode == 'both') {
+          final sub = _rowForAudio(rows, q, 'sub');
+          final dub = _rowForAudio(rows, q, 'dub');
+          final subProbe = sub?.resultFor(q);
+          final dubProbe = dub?.resultFor(q);
+          available = subProbe?.ok == true || dubProbe?.ok == true;
+          loading = (sub?.loading ?? false) || (dub?.loading ?? false);
+          total = (subProbe?.hasSize == true ? subProbe!.total : 0) +
+              (dubProbe?.hasSize == true ? dubProbe!.total : 0);
+          estimate = (subProbe?.isEstimate ?? false) ||
+              (dubProbe?.isEstimate ?? false);
+          audioTag = 'Sub + Dub';
+        } else {
+          final audio = row.source.audio;
+          if (audio == 'sub') audioTag = 'Sub';
+          if (audio == 'dub') audioTag = 'Dub';
+        }
+      }
+      out.add(_QualityEntry(
+        quality: q,
+        row: row,
+        probe: probe,
+        total: total,
+        isEstimate: estimate,
+        loading: loading,
+        available: available,
+        audioTag: audioTag,
+      ));
+    }
+    return out;
+  }
+
+  _PickerRow _bestRowIn(List<_PickerRow> rows, String quality) {
+    _PickerRow? fallback;
+    for (final row in rows) {
+      if (!row.qualities.contains(quality)) continue;
+      if (row.resultFor(quality)?.ok == true) {
+        if (row.id == _recommendedId) return row;
+        fallback ??= row;
+      } else {
+        fallback ??= row;
+      }
+    }
+    return fallback ?? rows.first;
+  }
+
+  _PickerRow? _rowForAudio(
+    List<_PickerRow> rows,
+    String quality,
+    String audio,
+  ) {
+    for (final row in rows) {
+      if (row.source.audio == audio && row.qualities.contains(quality)) {
+        return row;
+      }
+    }
+    return null;
+  }
+
+  int _qualityRank(String quality) {
+    final lower = quality.toLowerCase();
+    if (lower == 'auto' || lower == 'best') return -1;
+    return int.tryParse(lower.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+  }
+
+  int _compareQuality(String a, String b) {
+    final ra = _qualityRank(a);
+    final rb = _qualityRank(b);
+    if (ra < 0 && rb >= 0) return 1;
+    if (rb < 0 && ra >= 0) return -1;
+    return ra.compareTo(rb);
+  }
+
+  String _qualityLabel(String quality) {
+    final lower = quality.toLowerCase();
+    if (lower == 'auto' || lower == 'best') return 'Best available';
+    return lower.endsWith('p') ? lower : '${lower}p';
+  }
+
+  String _entrySizeText(_QualityEntry entry) {
+    if (!entry.available) return 'Unavailable';
+    if (entry.total <= 0) return 'Size unknown';
+    return '${entry.isEstimate ? '~' : ''}${formatBytes(entry.total)}';
+  }
+
+  String? _tagFor(_QualityEntry entry, List<_QualityEntry> all) {
+    if (_isDefaultQuality(entry.quality)) return 'Default';
+    final sized = all.where((e) => e.available && e.total > 0).toList();
+    if (sized.length > 1) {
+      final smallest = sized.reduce((a, b) => a.total <= b.total ? a : b);
+      if (smallest.quality == entry.quality) return 'Smallest';
+    }
+    final ranked = all.where((e) => e.available).toList();
+    if (ranked.length > 1) {
+      final best = ranked.reduce(
+          (a, b) => _qualityRank(a.quality) >= _qualityRank(b.quality) ? a : b);
+      if (best.quality == entry.quality) return 'Best quality';
+    }
+    return null;
+  }
+
+  Widget _sizeChip(_QualityEntry entry) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    if (entry.loading) {
+      return Container(
+        width: 64,
+        height: 14,
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(4),
+        ),
+      );
+    }
+    final muted = !entry.available || entry.total <= 0;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color:
+            muted ? scheme.surfaceContainerHighest : scheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        _entrySizeText(entry),
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: muted ? scheme.onSurfaceVariant : scheme.onSecondaryContainer,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+
+  Widget _tagChip(String text) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDefault = text == 'Default';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: isDefault
+            ? scheme.primary.withValues(alpha: 0.14)
+            : scheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        text,
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: isDefault ? scheme.primary : scheme.onSurfaceVariant,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildQualityTile(_QualityEntry entry, List<_QualityEntry> all) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final tag = _tagFor(entry, all);
+    final tags = <String>[
+      if (tag != null) tag,
+      if (entry.audioTag != null) entry.audioTag!,
+    ];
+    final semantics = [
+      _qualityLabel(entry.quality),
+      _entrySizeText(entry),
+      ...tags,
+    ].join(', ');
+    return Semantics(
+      label: semantics,
+      button: true,
+      enabled: entry.available,
+      excludeSemantics: true,
+      child: ListTile(
+        selected: _isDefaultQuality(entry.quality),
+        selectedTileColor: scheme.primary.withValues(alpha: 0.12),
+        enabled: entry.available,
+        minVerticalPadding: 10,
+        title: Row(
+          children: [
+            Expanded(
+              child: Text(
+                _qualityLabel(entry.quality),
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: entry.available ? null : scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            _sizeChip(entry),
+          ],
+        ),
+        subtitle: tags.isEmpty
+            ? null
+            : Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [for (final t in tags) _tagChip(t)],
+                ),
+              ),
+        onTap: entry.available
+            ? () => _startQuality(entry.row, entry.quality)
+            : null,
+      ),
     );
   }
 
