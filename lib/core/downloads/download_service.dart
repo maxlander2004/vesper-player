@@ -1320,12 +1320,9 @@ class DownloadService {
               : 'srt';
       final nth = (perLang[lang] ?? 0) + 1;
       perLang[lang] = nth;
-      // A readable qualifier for the second and later file of one language,
-      // never a bare number.
-      final suffix = nth == 1 ? '' : ' (source $nth)';
       final name = videoStem != null
-          ? '$videoStem.$lang$suffix.$ext'
-          : '$jobHash.$lang$suffix.$ext';
+          ? DownloadService.subtitleFileName(videoStem, lang, nth, ext)
+          : DownloadService.subtitleFileName(jobHash, lang, nth, ext);
       final outFile = File(p.join(jobDir.path, name));
       if (await outFile.exists()) {
         count++;
@@ -2428,6 +2425,21 @@ class DownloadService {
     }
     if (extension.isEmpty) extension = 'mp4';
     return '$stem.$extension';
+  }
+
+  /// Readable sidecar subtitle file name: `<stem>.<lang>.<ext>`, with a
+  /// readable qualifier (never a bare number) for the second and later file of
+  /// one language. Used by both the initial download and [retrySubtitles].
+  static String subtitleFileName(
+    String stem,
+    String language,
+    int index, [
+    String ext = 'srt',
+  ]) {
+    final lang = language.trim().isEmpty ? 'und' : language.trim().toLowerCase();
+    final qualifier = index <= 1 ? '' : ' (source $index)';
+    final extension = ext.trim().isEmpty ? 'srt' : ext.trim().toLowerCase();
+    return '$stem.$lang$qualifier.$extension';
   }
 
   static String safeFolderName(String title) {
