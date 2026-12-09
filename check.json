@@ -1,20 +1,12 @@
 {
-  "version": "0.2.00",
-  "build": 10297,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.00/app-release.apk",
-  "sha256": "b355fa3306b969cd02de61988b01fe6455abb67508e3b8148dea100edde0a6ba",
-  "sizeBytes": 170023888,
+  "version": "0.2.1",
+  "build": 10298,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.1/app-release.apk",
+  "sha256": "2faca30cdb2bf52b1c9298e0b976be7dd36a1b16b73143f9066feeee9f63db34",
+  "sizeBytes": 170056656,
   "changelog": [
-    "Bump the app version to 0.2.00",
-    "Fix analyzer warnings and context use after async gaps",
-    "Test the download sheet layout, tiles, audio and server link",
-    "Move the server list behind an Other servers link and use theme colours",
-    "Add Original, Dub and Both audio choices to the download sheet",
-    "Show one download tile per quality with a size chip and one tag",
-    "Rename the download sheet and size its content to fit",
-    "Merge https://github.com/maxlander2004/vesper-player",
-    "Add Live TV home row and fix player subtitles and audio languages",
-    "Refresh check.json for v0.1.99 [skip ci]",
-    "Refresh check.json for v0.1.98 [skip ci]"
+    "Merge branch 'main' of https://github.com/maxlander2004/vesper-player into feature/download-quality-sheet",
+    "Make bulk downloads honour the picked quality and step up when it is missing",
+    "Refresh check.json for v0.2.00 [skip ci]"
   ]
 }
