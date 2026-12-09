@@ -242,13 +242,10 @@ List<DownloadGroup> groupDownloads(List<DownloadEntry> entries) {
   final order = <String>[];
   for (final entry in entries) {
     final split = splitShowTitle(entry.title);
-    // Stable series key: plugin + series id (from the download key), not the
-    // (possibly changing) title text or list index.
-    final keyParts = entry.key.split(':');
-    // Stable series key when the key carries one (plugin + series id);
-    // otherwise fall back to the show title so unkeyed rows still group.
-    final seriesId = keyParts.length >= 2 ? keyParts[1] : split.show;
-    final id = '${entry.moduleId}|$seriesId';
+    // Group by the show/series title, across plugins and qualities, so every
+    // download of the same title shares one drop-down. A single download has
+    // no drop-down because isShow is false for one entry.
+    final id = 'title:${split.show.trim().toLowerCase()}';
     var group = groups[id];
     if (group == null) {
       group = DownloadGroup(
