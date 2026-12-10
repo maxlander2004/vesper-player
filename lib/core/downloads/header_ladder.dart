@@ -1,5 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../log.dart';
+
 /// Winning header profile cache keyed by 'pluginId|host'.
 class HeaderLadder {
   static final Map<String, int> _cache = <String, int>{};
@@ -15,14 +17,18 @@ class HeaderLadder {
         final idx = prefs.getInt(key);
         if (idx != null) _cache[key.substring(3)] = idx;
       }
-    } catch (_) {}
+    } catch (e, s) {
+      AppLog.caught('read the saved header profile', e, s);
+    }
   }
 
   static Future<void> _save(String key, int idx) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt('hl:$key', idx);
-    } catch (_) {}
+    } catch (e, s) {
+      AppLog.caught('save the winning header profile', e, s);
+    }
   }
 
   static String cacheKey(String pluginId, String host) => '$pluginId|$host';

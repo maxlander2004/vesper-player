@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../log.dart';
 import '../models.dart';
 
 /// Helpers for parsing/normalizing subtitle references and converting WebVTT
@@ -75,7 +76,9 @@ String guessSubtitleLanguage(String urlOrName) {
     if (uri != null && uri.pathSegments.isNotEmpty) {
       name = uri.pathSegments.last;
     }
-  } catch (_) {}
+  } catch (e, s) {
+    AppLog.caught('parse a subtitle URL', e, s);
+  }
   final lower = name.toLowerCase();
   // Try patterns like .en.srt, _en.vtt, -en, (en)
   final patterns = <RegExp>[
@@ -107,7 +110,9 @@ String _formatFromUrl(String urlOrName) {
     if (uri != null && uri.pathSegments.isNotEmpty) {
       name = uri.pathSegments.last;
     }
-  } catch (_) {}
+  } catch (e, s) {
+    AppLog.caught('parse a subtitle file name', e, s);
+  }
   final lower = name.toLowerCase();
   if (lower.endsWith('.vtt')) return 'vtt';
   if (lower.endsWith('.ass')) return 'ass';
@@ -171,7 +176,9 @@ List<Map<String, dynamic>> parseSubtitlesJson(String? json) {
           .whereType<Map<String, dynamic>>()
           .toList();
     }
-  } catch (_) {}
+  } catch (e, s) {
+    AppLog.caught('parse stored subtitle JSON', e, s);
+  }
   return const [];
 }
 

@@ -16,6 +16,7 @@ import '../core/telemetry.dart';
 import '../core/db/app_database.dart';
 import '../core/feature_flags.dart';
 import '../core/live_favorites.dart';
+import '../core/log.dart';
 import '../core/models.dart';
 import '../core/pip.dart';
 import '../core/downloads/subtitle_helpers.dart';
@@ -240,7 +241,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                 _selectedAudio = i;
                 try {
                   _player.setAudioTrack(_audioTracks[i]);
-                } catch (_) {}
+                } catch (e, s) {
+                  AppLog.caught('select an audio track', e, s);
+                }
               }
               break;
             }
@@ -260,7 +263,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                 _selectedSubtitle = i;
                 try {
                   _player.setSubtitleTrack(_subtitleTracks[i]);
-                } catch (_) {}
+                } catch (e, s) {
+                  AppLog.caught('select a subtitle track', e, s);
+                }
               }
               break;
             }
@@ -311,7 +316,9 @@ class _PlayerScreenState extends State<PlayerScreen>
         _autoplayNext = _isLive ? false : state.playerAutoplayNext;
         _skipIntroSeconds = _isLive ? 0 : state.playerSkipIntroSeconds;
       });
-    } catch (_) {}
+    } catch (e, s) {
+      AppLog.caught('load player settings', e, s);
+    }
   }
 
   Future<void> _applyOrientation() async {
@@ -399,7 +406,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       debugPrint('[player] $_lastMpvError');
       try {
         await (_player.platform as dynamic).setProperty('vid', 'auto');
-      } catch (_) {}
+      } catch (e, s) {
+        AppLog.caught('set vid=auto', e, s);
+      }
       await _reopenCurrent();
       _startVideoWatchdog();
       return;
@@ -412,10 +421,14 @@ class _PlayerScreenState extends State<PlayerScreen>
       debugPrint('[player] $_lastMpvError');
       try {
         await _state.setSetting('player.hwdec', 'software');
-      } catch (_) {}
+      } catch (e, s) {
+        AppLog.caught('save the hwdec setting', e, s);
+      }
       try {
         await (_player.platform as dynamic).setProperty('hwdec', 'no');
-      } catch (_) {}
+      } catch (e, s) {
+        AppLog.caught('set hwdec=no', e, s);
+      }
       await _reopenCurrent();
       _startVideoWatchdog();
     }
@@ -536,7 +549,9 @@ class _PlayerScreenState extends State<PlayerScreen>
   Future<void> _applySubtitleDefaults() async {
     try {
       await (_player.platform as dynamic)?.setProperty('sub-visibility', 'yes');
-    } catch (_) {}
+    } catch (e, s) {
+      AppLog.caught('show subtitles', e, s);
+    }
   }
 
   Future<void> _handlePlaybackError(String message) async {
@@ -870,7 +885,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (!external) {
       try {
         await _player.setAudioTrack(track);
-      } catch (_) {}
+      } catch (e, s) {
+        AppLog.caught('select an audio track', e, s);
+      }
       return;
     }
     // Switching to the sibling file must not restart the episode.
@@ -879,7 +896,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       await _player.setAudioTrack(track);
       await Future<void>.delayed(const Duration(milliseconds: 400));
       if (resume.inMilliseconds > 0) await _player.seek(resume);
-    } catch (_) {}
+    } catch (e, s) {
+      AppLog.caught('switch to an external audio file', e, s);
+    }
   }
 
   bool _isSubtitleError(String message) {
@@ -964,7 +983,9 @@ class _PlayerScreenState extends State<PlayerScreen>
         _selectedSubtitle = idx;
         try {
           _player.setSubtitleTrack(_subtitleTracks[idx]);
-        } catch (_) {}
+        } catch (e, s) {
+          AppLog.caught('select a subtitle track', e, s);
+        }
       }
     } on Object catch (error) {
       if (!mounted) return;
@@ -1298,7 +1319,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       await context
           .read<AppState>()
           .setSetting('player.autoplayNext', value ? '1' : '0');
-    } catch (_) {}
+    } catch (e, s) {
+      AppLog.caught('save autoplayNext', e, s);
+    }
   }
 
   Future<void> _restoreSystemUi() async {
@@ -1332,7 +1355,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     unawaited(_restoreSystemUi());
     try {
       unawaited(ScreenBrightness().resetApplicationScreenBrightness());
-    } catch (_) {}
+    } catch (e, s) {
+      AppLog.caught('reset screen brightness', e, s);
+    }
     super.dispose();
   }
 

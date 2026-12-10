@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 
 import '../format.dart';
+import '../log.dart';
 
 /// Top-level task handler required by flutter_foreground_task. It does no work
 /// itself; the main isolate drives progress via [FlutterForegroundTask.updateService].
@@ -131,14 +132,18 @@ class DownloadNotificationManager {
         notificationTitle: title,
         notificationText: '$progress$queue',
       );
-    } catch (_) {}
+    } catch (e, s) {
+      AppLog.caught('update the download notification', e, s);
+    }
   }
 
   Future<void> stop() async {
     if (!_running) return;
     try {
       await FlutterForegroundTask.stopService();
-    } catch (_) {}
+    } catch (e, s) {
+      AppLog.caught('stop the download notification', e, s);
+    }
     _running = false;
   }
 }

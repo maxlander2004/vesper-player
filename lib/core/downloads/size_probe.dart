@@ -7,6 +7,7 @@ import 'header_ladder.dart';
 import 'hls_variant_choice.dart';
 import 'size_memory.dart';
 import '../format.dart';
+import '../log.dart';
 
 /// Result of probing a downloadable URL for its total size.
 class ProbeResult {
@@ -446,7 +447,9 @@ Future<void> _cancelProbeBody(ResponseBody? body) async {
   if (body == null) return;
   try {
     await body.stream.listen(null).cancel();
-  } catch (_) {}
+  } catch (e, s) {
+    AppLog.caught('cancel a probe body', e, s);
+  }
 }
 
 /// Fallback for an HLS media playlist that has no BANDWIDTH: measure the first
@@ -1518,7 +1521,9 @@ class SourceInfoService {
     if (body == null) return;
     try {
       await body.stream.listen(null).cancel();
-    } catch (_) {}
+    } catch (e, s) {
+      AppLog.caught('cancel a probe body', e, s);
+    }
   }
 
   /// Reads at most [max] bytes from a response body and cancels it, so a probe
@@ -1551,7 +1556,9 @@ class SourceInfoService {
     }
     try {
       await sub.cancel();
-    } catch (_) {}
+    } catch (e, s) {
+      AppLog.caught('cancel a probe stream', e, s);
+    }
     if (out.length > max) return out.sublist(0, max);
     return out;
   }

@@ -18,6 +18,7 @@ import 'downloads/download_service.dart';
 import 'downloads/source_diagnostics.dart';
 import 'downloads/size_memory.dart';
 import 'downloads/size_probe.dart';
+import 'log.dart';
 import 'models.dart';
 import 'module/module_runtime.dart';
 import 'module/webview_runtime.dart';
@@ -390,7 +391,9 @@ class AppState extends ChangeNotifier {
       for (final e in map.entries) {
         await db.setSetting(e.key, e.value);
       }
-    } catch (_) {}
+    } catch (e, s) {
+      AppLog.caught('restore saved settings', e, s);
+    }
   }
 
   Future<void> refreshCatalogue() async {
@@ -668,7 +671,9 @@ class AppState extends ChangeNotifier {
               return List<StreamSource>.from(titleSources);
             }
           }
-        } catch (_) {}
+        } catch (e, s) {
+          AppLog.caught('resolve title streams', e, s);
+        }
         if (attempt < 2) {
           await Future<void>.delayed(const Duration(seconds: 1));
         }
@@ -701,7 +706,9 @@ class AppState extends ChangeNotifier {
     if (module == null) return;
     try {
       await runtimeFor(module);
-    } catch (_) {}
+    } catch (e, s) {
+      AppLog.caught('prepare a module runtime', e, s);
+    }
   }
 
   /// Runs [body] against this module's own runtime and marks it busy, so a
@@ -982,7 +989,9 @@ class AppState extends ChangeNotifier {
       final partFile = File(
           p.join(dirPath, '${DownloadService.stableJobHash(entry.key)}.part'));
       if (await partFile.exists()) await partFile.delete();
-    } catch (_) {}
+    } catch (e, s) {
+      AppLog.caught('delete the old part file', e, s);
+    }
     await db.updateDownload(entry.copyWith(
       status: 'queued',
       bytesDone: 0,
@@ -998,7 +1007,9 @@ class AppState extends ChangeNotifier {
   void markPlaybackHostFailed(String url) {
     try {
       failedPlaybackHosts.add(Uri.parse(url).host);
-    } catch (_) {}
+    } catch (e, s) {
+      AppLog.caught('read the failed playback host', e, s);
+    }
     notifyListeners();
   }
 
@@ -1353,7 +1364,9 @@ class AppState extends ChangeNotifier {
     for (var i = 10; i < backups.length; i++) {
       try {
         await backups[i].delete();
-      } catch (_) {}
+      } catch (e, s) {
+        AppLog.caught('delete old backups', e, s);
+      }
     }
     await db.setSetting('lastBackupAt', now.toIso8601String());
     settings = await db.allSettings();

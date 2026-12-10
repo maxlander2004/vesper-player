@@ -14,6 +14,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../db/app_database.dart';
 import '../feature_flags.dart';
+import '../log.dart';
 import '../models.dart';
 import 'download_notifications.dart';
 import 'hls_variant_choice.dart';
@@ -731,7 +732,9 @@ class DownloadService {
           break;
         }
       }
-    } catch (_) {}
+    } catch (e, s) {
+      AppLog.caught('read download row before start', e, s);
+    }
     initialEntry = entry;
     _runStartCounts[id] = (_runStartCounts[id] ?? 0) + 1;
     final token = CancelToken();
@@ -898,7 +901,9 @@ class DownloadService {
       // Download subtitles silently at the start of the job.
       try {
         await _downloadSubtitles(entry, jobDir, token);
-      } catch (_) {}
+      } catch (e, s) {
+        AppLog.caught('download subtitles at job start', e, s);
+      }
       // Retry with backoff so a transient failure does not kill the item.
       // Paused or canceled downloads are not retried.
       var attempt = 0;
@@ -1052,7 +1057,9 @@ class DownloadService {
                 break;
               }
             }
-          } catch (_) {}
+          } catch (e, s) {
+            AppLog.caught('read download row after a failed attempt', e, s);
+          }
           // Refresh an expired signed link once, then retry from scratch.
           if (_sourceResolver != null &&
               linkRefreshes < 1 &&
@@ -1269,7 +1276,9 @@ class DownloadService {
         );
         try {
           await _db.setSetting(SizeMemory.settingKey, SizeMemory.encode());
-        } catch (_) {}
+        } catch (e, s) {
+          AppLog.caught('save the remembered size', e, s);
+        }
       }
       await _db.updateDownload(current);
     } on _PauseSignal {
@@ -1307,7 +1316,9 @@ class DownloadService {
     try {
       final setting = await _db.setting('downloadSubtitles');
       if (setting == 'false') return 0;
-    } catch (_) {}
+    } catch (e, s) {
+      AppLog.caught('read the downloadSubtitles setting', e, s);
+    }
     final tracks = parseSubtitlesJson(entry.subtitlesJson);
     if (tracks.isEmpty) return 0;
     final jobHash =
@@ -1396,7 +1407,9 @@ class DownloadService {
           break;
         }
       }
-    } catch (_) {}
+    } catch (e, s) {
+      AppLog.caught('read the download row before saving subtitle result', e, s);
+    }
     final debug = <String>[
       if ((latest.debugLog ?? '').trim().isNotEmpty) latest.debugLog!.trim(),
       if (failures.isNotEmpty) 'Subtitle failed: ${failures.join('; ')}',
@@ -1407,7 +1420,9 @@ class DownloadService {
         debugLog: debug,
       ));
       _changes.add(null);
-    } catch (_) {}
+    } catch (e, s) {
+      AppLog.caught('save the subtitle result', e, s);
+    }
   }
 
   /// Retries only the sidecar subtitles for a finished download, writing them
@@ -1613,7 +1628,9 @@ class DownloadService {
           status: 'running',
         ));
         _changes.add(null);
-      } catch (_) {}
+      } catch (e, s) {
+        AppLog.caught('save the row before writing the body', e, s);
+      }
     }
 
     final sink = target.openWrite(
@@ -1812,7 +1829,9 @@ class DownloadService {
       if (await partFile.exists()) {
         try {
           await partFile.delete();
-        } catch (_) {}
+        } catch (e, s) {
+          AppLog.caught('delete a stale part file', e, s);
+        }
       }
       raf = await partFile.open(mode: FileMode.write);
     }
@@ -2128,7 +2147,9 @@ class DownloadService {
           if (e.path != resultPath && e.path != partFile.path) {
             try {
               await e.delete();
-            } catch (_) {}
+            } catch (e, s) {
+              AppLog.caught('delete a leftover HLS piece', e, s);
+            }
           }
         }
       }
@@ -2682,7 +2703,9 @@ class DownloadService {
             await out.delete();
             resultPath = mp4Path;
           }
-        } catch (_) {}
+        } catch (e, s) {
+          AppLog.caught('adopt the merged mp4', e, s);
+        }
         await _db.updateDownload(entry.copyWith(
           status: 'done',
           localPath: resultPath,
@@ -2698,13 +2721,17 @@ class DownloadService {
                 (n.endsWith('.ts') && e.path != resultPath)) {
               try {
                 await e.delete();
-              } catch (_) {}
+              } catch (e, s) {
+                AppLog.caught('delete a leftover HLS segment', e, s);
+              }
             }
           }
         }
         try {
           await indexFile.delete();
-        } catch (_) {}
+        } catch (e, s) {
+          AppLog.caught('delete the HLS index file', e, s);
+        }
         merged++;
       } catch (_) {
         // Leave original untouched.
@@ -2734,7 +2761,9 @@ class DownloadService {
       if (candidates.length == 1) {
         try {
           await candidates.first.rename(stableFile.path);
-        } catch (_) {}
+        } catch (e, s) {
+          AppLog.caught('give the finished file a stable name', e, s);
+        }
       }
     }
   }
