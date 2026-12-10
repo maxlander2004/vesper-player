@@ -84,6 +84,22 @@ VariantChoice? chooseVariant(String masterText, String requestedQuality) {
   final requestedLabel = requestedQuality.trim().isEmpty ? 'auto' : requestedQuality.trim();
 
   // Auto/best or an unparseable request picks the highest bandwidth.
+  // A request for the smallest rendition picks the lowest bandwidth. This
+  // must run BEFORE the auto/best branch, which would otherwise swallow
+  // these labels and return the biggest file.
+  final lowered = requestedQuality.trim().toLowerCase();
+  if (lowered == 'smallest' || lowered == 'lowest' || lowered == 'data saver') {
+    final smallest = variants.reduce(
+      (a, b) => a.bandwidth <= b.bandwidth ? a : b,
+    );
+    return VariantChoice(
+      uri: smallest.uri,
+      height: smallest.height,
+      bandwidth: smallest.bandwidth,
+      label: _labelFor(smallest.height, smallest.name, smallest.bandwidth),
+    );
+  }
+
   if (target == 0 &&
       (requestedQuality.trim().isEmpty ||
           requestedQuality.trim().toLowerCase() == 'auto' ||

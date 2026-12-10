@@ -62,6 +62,16 @@ void main() {
     expect(choice.uri, '1080.m3u8');
   });
 
+  test('smallest picks the lowest bandwidth', () {
+    final choice = chooseVariant(master, 'smallest')!;
+    expect(choice.uri, '360.m3u8');
+  });
+
+  test('data saver also picks the lowest bandwidth', () {
+    final choice = chooseVariant(master, 'data saver')!;
+    expect(choice.uri, '360.m3u8');
+  });
+
   test('a master without heights never picks the biggest file', () {
     const plain = '''#EXTM3U
 #EXT-X-STREAM-INF:BANDWIDTH=600000

@@ -958,7 +958,7 @@ class _DetailScreenState extends State<DetailScreen> {
 
   Future<String?> _chooseBulkQuality(int count) async {
     final preset = context.read<AppState>().defaultQuality;
-    const choices = <String>['320', '480', '720', '1080', 'auto'];
+    const choices = <String>['smallest', '320', '480', '720', '1080', 'auto'];
     return showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -985,7 +985,9 @@ class _DetailScreenState extends State<DetailScreen> {
             const SizedBox(height: 4),
             for (final q in choices)
               ListTile(
-                title: Text(q == 'auto' ? 'Best available' : '${q}p'),
+                title: Text(q == 'smallest'
+                    ? 'Smallest (data saver)'
+                    : (q == 'auto' ? 'Best available' : '${q}p')),
                 subtitle: q == preset ? const Text('Default') : null,
                 trailing: q == preset
                     ? Icon(Icons.check, color: Theme.of(context).colorScheme.primary)
@@ -1156,11 +1158,13 @@ class _DetailScreenState extends State<DetailScreen> {
               source: chosen,
               poster: detail.backdrop ?? widget.item.poster,
               payload: jsonEncode(widget.item.toJson()),
-              quality: chosenHeight > 0
-                  ? '${chosenHeight}p'
-                  : (chosen.quality.trim().isNotEmpty
-                      ? chosen.quality.trim()
-                      : 'unverified'),
+              quality: quality == 'smallest'
+                  ? 'smallest'
+                  : (chosenHeight > 0
+                      ? '${chosenHeight}p'
+                      : (chosen.quality.trim().isNotEmpty
+                          ? chosen.quality.trim()
+                          : 'unverified')),
               altSources: alternates,
               variantUri:
                   expansion.expanded && chosen.isHls ? chosen.url : null,
