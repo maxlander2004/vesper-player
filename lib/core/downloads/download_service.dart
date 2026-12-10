@@ -17,6 +17,7 @@ import '../feature_flags.dart';
 import '../log.dart';
 import '../models.dart';
 import 'download_notifications.dart';
+import 'free_space.dart';
 import 'hls_variant_choice.dart';
 import 'size_memory.dart';
 import 'size_probe.dart';
@@ -675,6 +676,18 @@ class DownloadService {
         if (!_activeIds.add(id)) continue;
         final claimed = next.copyWith(status: 'preparing');
         await _db.updateDownload(claimed);
+        // Never start a file that cannot fit: the row says why, instead of
+        // failing halfway with a write error.
+        final spaceError = await _spaceErrorFor(claimed);
+        if (spaceError != null) {
+          await _db.updateDownload(claimed.copyWith(
+            status: 'failed',
+            error: spaceError,
+          ));
+          _activeIds.remove(id);
+          _changes.add(null);
+          continue;
+        }
         index++;
         final slotId = id;
         final currentIndex = index;
@@ -687,6 +700,20 @@ class DownloadService {
       _changes.add(null);
       final leftover = await _db.nextQueued();
       if (leftover != null) unawaited(_pump());
+    }
+  }
+
+  /// Null when [entry] can start; otherwise the reason it must not.
+  Future<String?> _spaceErrorFor(DownloadEntry entry) async {
+    final total = entry.bytesTotal;
+    if (total <= 0) return null;
+    try {
+      final root = await downloadRoot();
+      final free = await freeBytesOn(root.path);
+      return spaceShortfall(free, total);
+    } on Object catch (e, s) {
+      AppLog.caught('check free space before download', e, s);
+      return null;
     }
   }
 
