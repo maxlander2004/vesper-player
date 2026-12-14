@@ -38,7 +38,7 @@ class _UpdateTaskHandler extends TaskHandler {
   @override
   void onRepeatEvent(DateTime timestamp) {}
   @override
-  Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {}
+  Future<void> onDestroy(DateTime timestamp) async {}
   @override
   void onReceiveData(Object data) {}
   @override

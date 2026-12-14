@@ -18,19 +18,19 @@ dependencies:
   dio: ^5.7.0
   path: ^1.9.0
   path_provider: ^2.1.4
-  archive: ^4.7.1
+  archive: ^3.6.1
   crypto: ^3.0.5
   encrypt: ^5.0.3
   pub_semver: ^2.1.4
-  connectivity_plus: ^7.3.2
-  flutter_foreground_task: ^11.0.3
+  connectivity_plus: ^6.1.0
+  flutter_foreground_task: ^8.17.0
 
   # storage
   sqflite: ^2.3.3+1
 
   # playback
   media_kit: ^1.1.10
-  media_kit_video: ^2.0.1
+  media_kit_video: ^1.2.5
   media_kit_libs_video: ^1.0.5
   wakelock_plus: ^1.2.8
 
@@ -43,7 +43,7 @@ dependencies:
   # misc
   package_info_plus: ^10.2.2
   url_launcher: ^6.3.1
-  open_file: ^4.0.0
+  open_file: ^3.5.10
   intl: ^0.20.3
   # Maintained community fork of the retired ffmpeg_kit; used only to remux
   # a concatenated .ts into a single .mp4 (stream copy, no re-encode).
@@ -57,7 +57,7 @@ dependencies:
   file_picker: ^13.4.1
   # Android only allows writing outside the app's own storage with "All files
   # access"; this asks for that one switch and explains it.
-  permission_handler: ^13.1.1
+  permission_handler: 12.0.1
   screen_brightness: ^2.1.12
   volume_controller: ^3.7.1
   pip: ^0.0.4
