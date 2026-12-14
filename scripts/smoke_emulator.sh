@@ -16,7 +16,7 @@ annotate() {
 
 on_error() {
   local rc=$?
-  echo "::error::The smoke run stopped with exit code $rc."
+  echo "::error title=Smoke::\`${BASH_COMMAND}\` failed with exit code $rc (line $LINENO)."
   exit "$rc"
 }
 trap on_error ERR
@@ -35,21 +35,33 @@ fi
 tail -20 release-build.log
 
 APK="build/app/outputs/flutter-apk/app-release.apk"
-test -f "$APK"
-adb uninstall "$PACKAGE_ID" || true
-adb install -r "$APK"
+if [ ! -f "$APK" ]; then
+  echo "::error::No release APK was produced at $APK."
+  exit 1
+fi
+adb uninstall "$PACKAGE_ID" > /dev/null 2>&1 || true
+if ! adb install -r "$APK" > install.log 2>&1; then
+  echo '::error::The release APK did not install on the emulator.'
+  tail -40 install.log
+  exit 1
+fi
+tail -5 install.log
 
-adb logcat -c
+adb logcat -c || true
 adb shell am start -W -n "$PACKAGE_ID/.MainActivity" > launch.log 2>&1 || true
 cat launch.log
 sleep 20
 
 adb shell pidof "$PACKAGE_ID" > pid.txt || true
 cat pid.txt
-test -s pid.txt
+if [ ! -s pid.txt ]; then
+  echo '::error::The release APK is not running 20 seconds after launch.'
+  adb logcat -d | grep -A 30 'FATAL EXCEPTION\|AndroidRuntime' || true
+  exit 1
+fi
 
-adb exec-out screencap -p > launch.png
-adb logcat -d > logcat.txt
+adb exec-out screencap -p > launch.png || true
+adb logcat -d > logcat.txt || true
 if grep -q "FATAL EXCEPTION" logcat.txt; then
   echo "::error::The release APK crashed on launch; see logcat.txt."
   grep -A 30 "FATAL EXCEPTION" logcat.txt || true
