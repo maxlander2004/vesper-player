@@ -135,6 +135,28 @@ jobs:
           PY
           grep -q 'Xmx3G' android/gradle.properties
 
+      - name: Turn off Android lint
+        run: |
+          set -euo pipefail
+          # Lint crashes with this JDK and Android Gradle Plugin pair:
+          #   NoSuchMethodError: JavaDocParser.parseDataItem
+          # while it checks the webview_flutter_android module, and that fails
+          # the release build. Lint is not needed here.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('android/build.gradle.kts')
+          s = p.read_text()
+          block = '''
+
+          subprojects {
+              tasks.matching { it.name.startsWith("lint") }.configureEach { enabled = false }
+          }
+          '''
+          if 'startsWith("lint")' not in s:
+              p.write_text(s.rstrip() + '\n' + block)
+          PY
+          grep -q 'startsWith("lint")' android/build.gradle.kts
+
       - name: Install the launcher icon
         run: |
           set -euo pipefail
