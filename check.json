@@ -1,13 +1,12 @@
 {
-  "version": "0.2.14",
-  "build": 10319,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.14/app-release.apk",
-  "sha256": "400c391c3e65e23bce40fef51033bb5c9b633c417463cda80adcf17d5b587826",
-  "sizeBytes": 169692793,
+  "version": "0.2.15",
+  "build": 10320,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.15/app-release.apk",
+  "sha256": "2561e862981a135d53e45f49f9d4c91059dfa9a08e1d7995f9e10932eeecfd47",
+  "sizeBytes": 169692797,
   "changelog": [
-    "Run the smoke test when the smoke script changes",
     "Merge branch 'main' of https://github.com/maxlander2004/vesper-player into freebuff/8cfcd423bbc80303d73bb283",
-    "Name the failing command in the smoke run",
-    "Refresh check.json for v0.2.13 [skip ci]"
+    "Keep the smoke test output when it fails",
+    "Refresh check.json for v0.2.14 [skip ci]"
   ]
 }
