@@ -1,17 +1,12 @@
 {
-  "version": "0.2.10",
-  "build": 10314,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.10/app-release.apk",
-  "sha256": "31eaaed4d11452983db5f56b3e2e4d501301d9e30e3766e7a938ef7102c4e6e0",
+  "version": "0.2.11",
+  "build": 10315,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.11/app-release.apk",
+  "sha256": "704576acc7ec1a1555c008cd290dcea044322f058e9c6363274c84964ee88727",
   "sizeBytes": 169692797,
   "changelog": [
-    "Point the release signing config at the keystore in android/",
-    "Turn off Android lint in the CI build",
-    "Show the Gradle failure in the check annotations",
-    "Stop the Gradle daemon from dying on the build runner",
-    "Return the Android plugins to the versions that last built",
-    "Ship the launcher icon files that .gitignore was hiding",
-    "Fix download sizes, add the icon, and make emulator builds usable",
-    "Refresh check.json for v0.2.09 [skip ci]"
+    "Merge branch 'main' of https://github.com/maxlander2004/vesper-player into freebuff/8cfcd423bbc80303d73bb283",
+    "Show why the smoke build fails",
+    "Refresh check.json for v0.2.10 [skip ci]"
   ]
 }
