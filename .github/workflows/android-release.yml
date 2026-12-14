@@ -112,6 +112,29 @@ jobs:
           PY
           grep -q 'android.permission.INTERNET' android/app/src/main/AndroidManifest.xml
 
+      - name: Cap Gradle memory for the runner
+        run: |
+          set -euo pipefail
+          # Flutter 3.50's template asks for an 8 GiB heap plus 4 GiB of
+          # metaspace. A CI runner does not have that, so the Gradle daemon is
+          # killed in the middle of the build. Three gigabytes is plenty here.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('android/gradle.properties')
+          out = []
+          for line in p.read_text().splitlines():
+              if line.startswith('org.gradle.jvmargs='):
+                  out.append('org.gradle.jvmargs=-Xmx3G -XX:MaxMetaspaceSize=1G -XX:ReservedCodeCacheSize=512m -XX:+HeapDumpOnOutOfMemoryError')
+              elif line.startswith('kotlin.daemon.jvmargs='):
+                  continue
+              else:
+                  out.append(line)
+          out.append('kotlin.daemon.jvmargs=-Xmx1G')
+          out.append('org.gradle.workers.max=2')
+          p.write_text('\n'.join(out) + '\n')
+          PY
+          grep -q 'Xmx3G' android/gradle.properties
+
       - name: Install the launcher icon
         run: |
           set -euo pipefail
@@ -354,7 +377,18 @@ jobs:
             TARGET_PLATFORM="--target-platform android-arm64"
           fi
           echo "Building with build-name=${VERSION} build-number=${BUILD_NUMBER}"
-          flutter build apk --release ${TARGET_PLATFORM} --build-number="${BUILD_NUMBER}" --build-name="${VERSION}" > build.log 2>&1 || { echo 'BUILD FAILED'; tail -60 build.log; exit 1; }
+          flutter build apk --release ${TARGET_PLATFORM} --build-number="${BUILD_NUMBER}" --build-name="${VERSION}" > build.log 2>&1 || {
+            echo 'BUILD FAILED'
+            echo '--- runner memory'; free -m
+            echo '--- gradle memory'; grep jvmargs android/gradle.properties
+            echo '--- last 200 lines of the build log'; tail -200 build.log
+            DAEMON="$(ls -t "$HOME"/.gradle/daemon/*/*.out.log 2>/dev/null | head -1)"
+            if [ -n "$DAEMON" ]; then
+              echo "--- gradle daemon log: $DAEMON"
+              tail -100 "$DAEMON"
+            fi
+            exit 1
+          }
 
       - name: Verify APKs and build checksums
         run: |

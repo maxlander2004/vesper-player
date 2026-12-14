@@ -99,6 +99,23 @@ jobs:
           mkdir -p android/app/src/main/res/xml
           printf '%s\n' '<?xml version="1.0" encoding="utf-8"?>' '<network-security-config>' '    <base-config cleartextTrafficPermitted="true">' '        <trust-anchors>' '            <certificates src="system" />' '        </trust-anchors>' '    </base-config>' '</network-security-config>' > android/app/src/main/res/xml/network_security_config.xml
 
+      - name: Cap Gradle memory for the runner
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('android/gradle.properties')
+          out = [
+              'org.gradle.jvmargs=-Xmx3G -XX:MaxMetaspaceSize=1G -XX:ReservedCodeCacheSize=512m -XX:+HeapDumpOnOutOfMemoryError'
+              if line.startswith('org.gradle.jvmargs=') else line
+              for line in p.read_text().splitlines()
+          ]
+          out.append('kotlin.daemon.jvmargs=-Xmx1G')
+          out.append('org.gradle.workers.max=2')
+          p.write_text('\n'.join(out) + '\n')
+          PY
+          grep -q 'Xmx3G' android/gradle.properties
+
       - name: Install the launcher icon
         run: |
           set -euo pipefail
