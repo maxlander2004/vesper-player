@@ -167,8 +167,11 @@ jobs:
           emulator-options: >-
             -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
             -camera-back none -camera-front none
+          # The action runs this with /bin/sh, which is dash on the runner, so
+          # keep it to plain POSIX shell: no pipefail, and no bash-only syntax.
           script: |
-            set -euo pipefail
+            set -eu
+            trap 'rc=$?; if [ $rc -ne 0 ]; then echo "::error::The smoke script stopped with exit code $rc."; fi' EXIT
 
             # The release APK is checked first so a failing behavioural test
             # cannot hide whether the artifact users install even launches.
@@ -177,7 +180,7 @@ jobs:
               echo '::error::The release APK failed to build.'
               tail -80 release-build.log
               grep -E 'error|Error|FAILURE|failed|Caused by|What went wrong|Exception' release-build.log | tail -6 | while IFS= read -r line; do
-                echo "::error title=Gradle::${line:0:900}"
+                echo "::error title=Gradle::$(printf '%.900s' "$line")"
               done
               exit 1
             fi
@@ -188,10 +191,12 @@ jobs:
             adb install -r "$APK"
 
             adb logcat -c
-            adb shell am start -W -n "$PACKAGE_ID/.MainActivity" | tee launch.log
+            adb shell am start -W -n "$PACKAGE_ID/.MainActivity" > launch.log 2>&1
+            cat launch.log
             sleep 20
 
-            adb shell pidof "$PACKAGE_ID" | tee pid.txt
+            adb shell pidof "$PACKAGE_ID" > pid.txt
+            cat pid.txt
             test -s pid.txt
 
             adb exec-out screencap -p > launch.png
@@ -207,7 +212,18 @@ jobs:
             # different signer than the release APK above.
             adb uninstall "$PACKAGE_ID" || true
             echo "=== integration test on $(adb devices | sed -n 2p) ==="
-            flutter test integration_test/smoke_test.dart -d emulator-5554 --no-pub 2>&1 | tee smoke.log
+            set +e
+            flutter test integration_test/smoke_test.dart -d emulator-5554 --no-pub > smoke.log 2>&1
+            TEST_RC=$?
+            set -e
+            tail -60 smoke.log
+            if [ "$TEST_RC" -ne 0 ]; then
+              echo '::error::The integration smoke test failed.'
+              grep -E 'EXCEPTION|Exception|failed|Error' smoke.log | tail -6 | while IFS= read -r line; do
+                echo "::error title=Smoke test::$(printf '%.900s' "$line")"
+              done
+              exit "$TEST_RC"
+            fi
 
       - name: Upload smoke-test evidence
         if: always()
