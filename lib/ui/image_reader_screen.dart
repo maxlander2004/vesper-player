@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Simple image/manga reader. Pages are image URLs; swipe horizontally to move
 /// between pages and pinch to zoom the current page.

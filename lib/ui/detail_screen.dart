@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
@@ -2578,7 +2578,7 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
         ..._rows.map(_buildRow),
       if (kSubtitleObjectsV2 && !_anySubtitles)
         Padding(
-          padding: EdgeInsets.fromLTRB(20, 10, 20, 16),
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
           child: Text(
             'No subtitles from this server.',
             style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6), fontSize: 12),
@@ -3266,7 +3266,7 @@ class _ModuleErrorCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     "Can't reach $titleHost",
-                    style: TextStyle(fontWeight: FontWeight.w600),
+                    style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                 ),
               ],
@@ -3283,7 +3283,7 @@ class _ModuleErrorCard extends StatelessWidget {
             if (reason.toLowerCase().contains('dns') ||
                 reason.toLowerCase().contains('cannot find'))
               Padding(
-                padding: EdgeInsets.only(top: 6),
+                padding: const EdgeInsets.only(top: 6),
                 child: Text(
                   'This site may have changed its address or be blocked on '
                   'your network. Check for a module update.',
@@ -3399,7 +3399,7 @@ class _ConnectionDiagnosisSheetState extends State<_ConnectionDiagnosisSheet> {
                           children: [
                             Text(
                               step.name,
-                              style: TextStyle(
+                              style: const TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -3420,7 +3420,7 @@ class _ConnectionDiagnosisSheetState extends State<_ConnectionDiagnosisSheet> {
               const SizedBox(height: 8),
               Text(
                 result.conclusion,
-                style: TextStyle(fontSize: 12.5, height: 1.4),
+                style: const TextStyle(fontSize: 12.5, height: 1.4),
               ),
             ],
             const SizedBox(height: 12),

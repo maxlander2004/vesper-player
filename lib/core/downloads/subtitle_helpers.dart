@@ -193,7 +193,7 @@ List<SubtitleRef> parseSubtitleRefs(String? json) {
 
 /// A short reason for a failed subtitle fetch: `404`, `403`, or the message
 /// with any "Exception: " prefix removed. Used by the row text
-/// "Subtitle failed: <reason>".
+/// "Subtitle failed: reason".
 String shortSubtitleFailure(Object error) {
   var text =
       error.toString().replaceFirst(RegExp(r'^[A-Za-z]*Exception: '), '');

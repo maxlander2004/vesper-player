@@ -6,6 +6,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:pub_semver/pub_semver.dart';
+import '../log.dart';
 
 /// Result of an update check.
 sealed class UpdateCheckResult {
@@ -71,8 +72,7 @@ class UpdateInfo {
 /// asks the user, because an app that can silently replace itself is a
 /// supply-chain hole.
 class UpdateChecker {
-  UpdateChecker({required this.checkUrl, Dio? dio})
-      : _dio = dio ?? Dio();
+  UpdateChecker({required this.checkUrl, Dio? dio}) : _dio = dio ?? Dio();
 
   final String checkUrl;
   final Dio _dio;
@@ -187,8 +187,7 @@ class UpdateChecker {
           continue;
         }
         if (!_isNewerVersion(version, localVersion)) continue;
-        final apkUrl =
-            '$repositoryUrl/releases/download/$tag/app-release.apk';
+        final apkUrl = '$repositoryUrl/releases/download/$tag/app-release.apk';
         return UpdateAvailable(UpdateInfo(
           version: version,
           build: localBuild + 1,
@@ -214,7 +213,9 @@ class UpdateChecker {
           return parts.first;
         }
       }
-    } catch (_) {}
+    } catch (e, s) {
+      AppLog.caught('read the published checksum', e, s);
+    }
     return null;
   }
 
@@ -251,7 +252,8 @@ class UpdateChecker {
     if (apkUrl == null || apkUrl.isEmpty) {
       // Fall back to first apk.
       for (final a in assets) {
-        if (a is Map && (a['name']?.toString() ?? '').toLowerCase().endsWith('.apk')) {
+        if (a is Map &&
+            (a['name']?.toString() ?? '').toLowerCase().endsWith('.apk')) {
           apkUrl = a['browser_download_url']?.toString();
           apkName = a['name']?.toString();
           apkSize = (a['size'] as num?)?.toInt();
@@ -264,7 +266,8 @@ class UpdateChecker {
     // Try to fetch a SHA256SUMS asset for verification.
     String? sha;
     for (final a in assets) {
-      if (a is Map && (a['name']?.toString() ?? '').toUpperCase() == 'SHA256SUMS') {
+      if (a is Map &&
+          (a['name']?.toString() ?? '').toUpperCase() == 'SHA256SUMS') {
         try {
           final r = await _dio.get<String>(
             a['browser_download_url']?.toString() ?? '',
@@ -279,7 +282,9 @@ class UpdateChecker {
               sha = parts.first;
             }
           }
-        } catch (_) {}
+        } catch (e, s) {
+          AppLog.caught('read the release checksums', e, s);
+        }
         break;
       }
     }
@@ -323,7 +328,8 @@ class UpdateChecker {
     // cannot read files in the app-private cache directory on Android 11+.
     Directory dir;
     try {
-      dir = await getExternalStorageDirectory() ?? await getTemporaryDirectory();
+      dir =
+          await getExternalStorageDirectory() ?? await getTemporaryDirectory();
     } on Object {
       dir = await getTemporaryDirectory();
     }
@@ -342,7 +348,9 @@ class UpdateChecker {
           await f.delete();
         }
       }
-    } catch (_) {}
+    } catch (e, s) {
+      AppLog.caught('delete the mismatched update file', e, s);
+    }
 
     await _dio.download(
       info.apkUrl,

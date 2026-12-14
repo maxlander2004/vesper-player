@@ -107,7 +107,7 @@ void main() {
       expect(result.bytes, pieceBytes * 10);
     });
 
-    test('a master with no BANDWIDTH still ends with a ~ estimate', () async {
+    test('a master with no BANDWIDTH is measured exactly', () async {
       const pieceBytes = 512 * 1024;
       final fixture = await _serve((request) async {
         if (request.uri.path == '/master.m3u8') {
@@ -148,7 +148,8 @@ void main() {
       );
 
       expect(result.bytes, pieceBytes * 10);
-      expect(result.isEstimate, isTrue);
+      expect(result.isEstimate, isFalse);
+      expect(result.reason, contains('Measured every piece'));
     });
 
     test('sampling failure names the reason instead of a bare unknown', () async {

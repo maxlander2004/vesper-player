@@ -1331,9 +1331,9 @@ class DownloadService {
   }
 
   /// Downloads the sidecars for [entry] into [jobDir] under temporary names
-  /// (`<jobHash>.<lang>.<ext>`) that the finishing step renames next to the
+  /// (`jobHash.lang.ext`) that the finishing step renames next to the
   /// video. Never throws: a failed subtitle is recorded on the row as
-  /// "Subtitle failed: <reason>" and the video keeps downloading.
+  /// "Subtitle failed: reason" and the video keeps downloading.
   Future<int> _downloadSubtitles(
     DownloadEntry entry,
     Directory jobDir,
@@ -2057,15 +2057,18 @@ class DownloadService {
             estimatedTotal = doneBytes;
           }
         }
-        // Never fall back to bytes downloaded as the total.
-        // (leave estimatedTotal as-is, possibly 0)
-        // Persist progress + piece-level resume state.
+        // The size the user approved before the download is the size the row
+        // keeps. Only a row that never had a size may adopt one now, so the
+        // number cannot creep up while the download runs.
+        final hasApprovedSize = row.bytesTotal > 0;
+        final keptTotal = hasApprovedSize ? row.bytesTotal : estimatedTotal;
+        final keptEstimate = hasApprovedSize ? row.totalIsEstimate : true;
         doneIndexes.add(i);
         row = row.copyWith(
           status: 'running',
           bytesDone: doneBytes,
-          bytesTotal: estimatedTotal > 0 ? estimatedTotal : row.bytesTotal,
-          totalIsEstimate: true,
+          bytesTotal: keptTotal,
+          totalIsEstimate: keptEstimate,
           resumeSegment: i + 1,
           resumeOffset: doneBytes,
           hlsDoneJson: jsonEncode(doneIndexes),
@@ -2078,8 +2081,8 @@ class DownloadService {
         _changes.add(null);
         await progress(
           doneBytes,
-          estimatedTotal > 0 ? estimatedTotal : 0,
-          isEstimate: true,
+          keptTotal > 0 ? keptTotal : 0,
+          isEstimate: keptEstimate,
         );
       }
     } catch (e) {

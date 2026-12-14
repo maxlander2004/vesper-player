@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:media_kit/media_kit.dart';
@@ -1389,14 +1389,12 @@ class _TrackSheetState extends State<_TrackSheet> {
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   children: [
                     _section('Subtitles'),
-                    RadioListTile<int>(
-                      value: -1,
-                      groupValue: _selectedSubtitle,
+                    ListTile(
                       title: const Text('Off', style: TextStyle(color: Colors.white)),
-                      secondary: _selectedSubtitle == -1
+                      trailing: _selectedSubtitle == -1
                           ? const Icon(Icons.check, color: Color(0xFF4C8DFF))
                           : null,
-                      onChanged: (v) {
+                      onTap: () {
                         setState(() => _selectedSubtitle = -1);
                         widget.onSubtitleSelect(-1);
                       },
@@ -1425,9 +1423,7 @@ class _TrackSheetState extends State<_TrackSheet> {
                       )
                     else
                       for (var i = 0; i < widget.subtitleLabels.length; i++)
-                        RadioListTile<int>(
-                          value: i,
-                          groupValue: _selectedSubtitle,
+                        ListTile(
                           title: Text(
                             widget.subtitleLabels[i],
                             style: const TextStyle(color: Colors.white),
@@ -1441,10 +1437,10 @@ class _TrackSheetState extends State<_TrackSheet> {
                                   ),
                                 )
                               : null,
-                          secondary: _selectedSubtitle == i
+                          trailing: _selectedSubtitle == i
                               ? const Icon(Icons.check, color: Color(0xFF4C8DFF))
                               : null,
-                          onChanged: (v) {
+                          onTap: () {
                             setState(() => _selectedSubtitle = i);
                             widget.onSubtitleSelect(i);
                           },
@@ -1470,17 +1466,15 @@ class _TrackSheetState extends State<_TrackSheet> {
                       )
                     else
                       for (var i = 0; i < widget.audioLabels.length; i++)
-                        RadioListTile<int>(
-                          value: i,
-                          groupValue: _selectedAudio,
+                        ListTile(
                           title: Text(
                             widget.audioLabels[i],
                             style: const TextStyle(color: Colors.white),
                           ),
-                          secondary: _selectedAudio == i
+                          trailing: _selectedAudio == i
                               ? const Icon(Icons.check, color: Color(0xFF4C8DFF))
                               : null,
-                          onChanged: (v) {
+                          onTap: () {
                             setState(() => _selectedAudio = i);
                             widget.onAudioSelect(i);
                           },

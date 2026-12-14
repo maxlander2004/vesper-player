@@ -6,6 +6,8 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 import 'module_runtime.dart';
 import 'network_health.dart';
+import 'webview_support.dart';
+import '../log.dart';
 
 /// Runs a Contract V4 module script inside the Android WebView.
 ///
@@ -31,9 +33,20 @@ class WebviewJsEngine {
                 headers: const {'User-Agent': 'VesperPlayer/0.2'},
               ),
             ) {
-    _controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted);
+    // A device without a usable WebView (some emulators and Windows
+    // Subsystem for Android builds) used to fail with a bare "module error".
+    // Catch it here and keep the reason, so the screen can say what to fix.
+    try {
+      _controller = WebViewController()
+        ..setJavaScriptMode(JavaScriptMode.unrestricted);
+    } on Object catch (error, stack) {
+      AppLog.caught('create the Android WebView', error, stack);
+      _controllerError = ModuleRuntimeException(WebViewSupport.problemMessage);
+    }
   }
+
+  /// Set when the platform refused to create a WebView at all.
+  ModuleRuntimeException? _controllerError;
 
   static const String channelName = 'SynthetiqHost';
   static const Duration _pageTimeout = Duration(seconds: 20);
@@ -76,6 +89,13 @@ class WebviewJsEngine {
       return;
     }
     _started = true;
+    // A WebView that the platform cannot build never throws inside Dart, so
+    // ask first; this is the only place that can report it honestly.
+    if (!await WebViewSupport.probe()) {
+      throw ModuleRuntimeException(WebViewSupport.problemMessage);
+    }
+    final failure = _controllerError;
+    if (failure != null) throw failure;
     final controller = _controller;
     if (controller == null) {
       throw ModuleRuntimeException('The WebView is not running.');
@@ -187,6 +207,8 @@ class WebviewJsEngine {
   /// Injects the module's index.js. A syntax error inside it would otherwise
   /// disappear, so the wrapper reports it through the log channel.
   Future<void> loadScript(String source) async {
+    final failure = _controllerError;
+    if (failure != null) throw failure;
     final controller = _controller;
     if (controller == null) {
       throw ModuleRuntimeException('The WebView is not running.');
@@ -199,6 +221,7 @@ class WebviewJsEngine {
   }
 
   Future<bool> hasFunction(String name) async {
+    if (_controllerError != null) return false;
     final controller = _controller;
     if (controller == null) return false;
     final result = await controller.runJavaScriptReturningResult(
@@ -210,6 +233,8 @@ class WebviewJsEngine {
   /// Calls one of the module's exported functions and returns its JSON text.
   Future<String> call(String function, [List<Object?> args = const []]) async {
     await start();
+    final failure = _controllerError;
+    if (failure != null) throw failure;
     final controller = _controller;
     if (controller == null) {
       throw ModuleRuntimeException('The WebView is not running.');

@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:open_file/open_file.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -1177,9 +1177,8 @@ void _showPluginPriority(BuildContext context, AppState state) {
                       )
                     : ReorderableListView.builder(
                         itemCount: ids.length,
-                        onReorder: (oldIndex, newIndex) {
+                        onReorderItem: (oldIndex, newIndex) {
                           setLocal(() {
-                            if (newIndex > oldIndex) newIndex -= 1;
                             final moved = ids.removeAt(oldIndex);
                             ids.insert(newIndex, moved);
                           });

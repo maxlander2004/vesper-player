@@ -31,6 +31,16 @@ jobs:
     runs-on: ubuntu-latest
     env:
       BUILD_ARM64_ONLY: ${{ github.event.inputs.arm64_small || 'false' }}
+      # A private release key, when the repository has one. Without it the
+      # workflow falls back to the key the app already uses, so an existing
+      # install can still take the update (Android refuses a new signer).
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      # The signer the verification step must see. Defaults to the fingerprint
+      # in docs/SIGNING_FINGERPRINT.txt.
+      ANDROID_SIGNING_FINGERPRINT: ${{ secrets.ANDROID_SIGNING_FINGERPRINT }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -44,7 +54,7 @@ jobs:
 
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.47.9'
+          flutter-version: '3.50.3'
           channel: stable
           cache: false
 
@@ -102,6 +112,16 @@ jobs:
           PY
           grep -q 'android.permission.INTERNET' android/app/src/main/AndroidManifest.xml
 
+      - name: Install the launcher icon
+        run: |
+          set -euo pipefail
+          # The icons are committed under assets/icon/android so no desktop
+          # tooling is needed to rebuild them in CI.
+          cp -r assets/icon/android/. android/app/src/main/res/
+          rm -f android/app/src/main/res/drawable*/ic_launcher_*.png
+          test -f android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          test -f android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+
       - name: Patch MainActivity (Picture-in-Picture channel)
         run: |
           mkdir -p android/app/src/main/kotlin/com/synthetiq/vesper_player
@@ -118,6 +138,7 @@ jobs:
           class MainActivity : FlutterActivity() {
               private val pipChannel = "vesper/pip"
               private val castChannel = "vesper/cast"
+              private val webViewChannel = "vesper/webview"
               private var pipPlaying = false
 
               override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -157,7 +178,27 @@ jobs:
                               else -> result.notImplemented()
                           }
                       }
+                  // Can this device start a WebView at all? Asking here is the
+                  // only honest test: the failure happens on the platform
+                  // thread, where Dart cannot catch it.
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, webViewChannel)
+                      .setMethodCallHandler { call, result ->
+                          when (call.method) {
+                              "usable" -> result.success(webViewUsable())
+                              else -> result.notImplemented()
+                          }
+                      }
               }
+
+              private fun webViewUsable(): Boolean =
+                  try {
+                      val probe = android.webkit.WebView(this)
+                      probe.destroy()
+                      true
+                  } catch (error: Throwable) {
+                      android.util.Log.w("VesperWebView", "No usable WebView", error)
+                      false
+                  }
 
               private fun pipParams(): PictureInPictureParams =
                   PictureInPictureParams.Builder()
@@ -193,7 +234,17 @@ jobs:
           if 'applicationId = "com.synthetiq.vesper_player"' not in s:
               s = s.replace('defaultConfig {', 'defaultConfig {\n        applicationId = "com.synthetiq.vesper_player"', 1)
           if 'create("release")' not in s and "create('release')" not in s:
-              s = s.replace('buildTypes {', 'signingConfigs {\n        create("release") {\n            storeFile = file("${rootProject.projectDir}/android_debug.keystore")\n            storePassword = "android"\n            keyAlias = "androiddebugkey"\n            keyPassword = "android"\n        }\n    }\n\n    buildTypes {', 1)
+              kotlin = (
+                  'signingConfigs {\n'
+                  '        create("release") {\n'
+                  '            storeFile = file((project.findProperty("vesper.keystore") ?: "android_debug.keystore") as String)\n'
+                  '            storePassword = (project.findProperty("vesper.storePassword") ?: "android") as String\n'
+                  '            keyAlias = (project.findProperty("vesper.keyAlias") ?: "androiddebugkey") as String\n'
+                  '            keyPassword = (project.findProperty("vesper.keyPassword") ?: "android") as String\n'
+                  '        }\n'
+                  '    }\n\n    buildTypes {'
+              )
+              s = s.replace('buildTypes {', kotlin, 1)
           if 'signingConfig = signingConfigs.getByName("release")' not in s:
               s = s.replace('signingConfig = signingConfigs.getByName("debug")',
                             'signingConfig = signingConfigs.getByName("release")', 1)
@@ -204,12 +255,26 @@ jobs:
           print('patched OK')
           PY
 
-      - name: Install stable signing keystore
+      - name: Install the signing keystore
         run: |
+          set -euo pipefail
           mkdir -p "$HOME/.android"
-          cp android_debug.keystore "$HOME/.android/debug.keystore"
-          chmod 600 "$HOME/.android/debug.keystore"
-          cp android_debug.keystore android/android_debug.keystore
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "Using the private release keystore from repository secrets."
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/release.keystore
+            chmod 600 android/release.keystore
+            {
+              echo "vesper.keystore=release.keystore"
+              echo "vesper.storePassword=$ANDROID_KEYSTORE_PASSWORD"
+              echo "vesper.keyAlias=$ANDROID_KEY_ALIAS"
+              echo "vesper.keyPassword=$ANDROID_KEY_PASSWORD"
+            } >> android/gradle.properties
+          else
+            echo "::warning::No release keystore secret found. Signing with the key the app already uses, so existing installs keep updating. Add ANDROID_KEYSTORE_BASE64 and its friends to move to a private key for a new app id."
+            cp android_debug.keystore "$HOME/.android/debug.keystore"
+            chmod 600 "$HOME/.android/debug.keystore"
+            cp android_debug.keystore android/android_debug.keystore
+          fi
 
       - name: Optional arm64-only + minify
         if: env.BUILD_ARM64_ONLY == 'true'
@@ -299,6 +364,8 @@ jobs:
           echo "Using build-tools: $BT"
           PINNED_PKG="$(cat docs/PACKAGE_ID.txt | tr -d '[:space:]')"
           PINNED_FP="$(cat docs/SIGNING_FINGERPRINT.txt | tr -d '[:space:]')"
+          EXPECTED_FP="${ANDROID_SIGNING_FINGERPRINT:-$PINNED_FP}"
+          EXPECTED_FP="$(echo "$EXPECTED_FP" | tr -d '[:space:]' | tr 'A-F' 'a-f')"
           VERSION="${{ steps.version.outputs.version }}"
           mkdir -p dist
           APK="build/app/outputs/flutter-apk/app-release.apk"
@@ -325,8 +392,8 @@ jobs:
           CERTS="$("$BT/apksigner" verify --print-certs "$APK" 2>/dev/null)"
           echo "$CERTS" | grep -i "SHA-256"
           FP="$(echo "$CERTS" | grep -i "SHA-256" | head -1 | sed -E 's/.*SHA-256[^:]*:[[:space:]]*//' | tr -d '[:space:]' | tr 'A-F' 'a-f')"
-          if [ "$FP" != "$PINNED_FP" ]; then
-            echo "SIGNER MISMATCH: $FP != $PINNED_FP" >&2
+          if [ "$FP" != "$EXPECTED_FP" ]; then
+            echo "SIGNER MISMATCH: $FP != $EXPECTED_FP" >&2
             exit 1
           fi
           "$BT/apksigner" verify "$APK"
@@ -350,6 +417,37 @@ jobs:
           cat SHA256SUMS
           sha256sum -c SHA256SUMS
 
+      - name: Build the emulator APK (Impeller off)
+        run: |
+          set -euo pipefail
+          # Emulators, the Windows Subsystem for Android included, draw with the
+          # CPU, and Impeller glitches there. This second APK keeps the stable
+          # Skia renderer; the main APK keeps Impeller on for real phones.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('android/app/src/main/AndroidManifest.xml')
+          s = p.read_text()
+          if 'EnableImpeller' not in s:
+              s = s.replace(
+                  '</application>',
+                  '    <meta-data android:name="io.flutter.embedding.android.EnableImpeller" android:value="false" />\n    </application>',
+                  1,
+              )
+          p.write_text(s)
+          PY
+          VERSION="${{ steps.version.outputs.version }}"
+          BUILD_NUMBER="${{ steps.version.outputs.build_number }}"
+          flutter build apk --release --build-number="${BUILD_NUMBER}" --build-name="${VERSION}" > build-emulator.log 2>&1 || { echo 'EMULATOR BUILD FAILED'; tail -60 build-emulator.log; exit 1; }
+          cp build/app/outputs/flutter-apk/app-release.apk dist/app-release-emulator.apk
+
+      - name: Checksums for both APKs
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum ./*.apk > SHA256SUMS
+          cat SHA256SUMS
+          sha256sum -c SHA256SUMS
+
       - name: Upload logs on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -358,6 +456,7 @@ jobs:
           path: |
             build.log
             verify.log
+            build-emulator.log
           if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
@@ -388,7 +487,9 @@ jobs:
           BUILD_NUMBER="${{ steps.version.outputs.build_number }}"
           PREV_TAG="${{ steps.version.outputs.previous_tag }}"
           APK_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/v${VERSION}/app-release.apk"
-          SHA256="$(awk '{print $1}' dist/SHA256SUMS | head -1)"
+          # The in-app updater installs app-release.apk, never the emulator
+          # build, so hash that file by name instead of the first line.
+          SHA256="$(sha256sum dist/app-release.apk | awk '{print $1}')"
           SIZE_BYTES="$(stat -c%s dist/app-release.apk)"
           if [ -n "$PREV_TAG" ]; then
             CHANGELOG_JSON="$(git log "${PREV_TAG}..HEAD" --format='%s' | python3 -c 'import sys,json; print(json.dumps([l.rstrip() for l in sys.stdin if l.strip()]))')"

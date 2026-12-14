@@ -452,6 +452,228 @@ Future<void> _cancelProbeBody(ResponseBody? body) async {
   }
 }
 
+/// One piece listed in an HLS media playlist, with what the playlist says
+/// about its size.
+class _MediaPiece {
+  const _MediaPiece({
+    required this.url,
+    required this.duration,
+    this.byteRangeLength,
+    this.bitrateKbps = 0,
+  });
+
+  final String url;
+  final double duration;
+
+  /// Exact length when the playlist carries `#EXT-X-BYTERANGE`.
+  final int? byteRangeLength;
+
+  /// Per-piece bitrate when the playlist carries `#EXT-X-BITRATE`.
+  final int bitrateKbps;
+}
+
+List<_MediaPiece> _parseMediaPieces(String text, String baseUrl) {
+  final pieces = <_MediaPiece>[];
+  var duration = 0.0;
+  var byteRangeLength = 0;
+  var bitrate = 0;
+  for (final raw in text.split('\n')) {
+    final line = raw.trim();
+    if (line.isEmpty) continue;
+    if (line.startsWith('#EXTINF')) {
+      final m = RegExp(r'#EXTINF:([0-9.]+)').firstMatch(line);
+      duration = double.tryParse(m?.group(1) ?? '') ?? 0;
+      continue;
+    }
+    if (line.startsWith('#EXT-X-BYTERANGE')) {
+      final value = line.substring('#EXT-X-BYTERANGE:'.length).trim();
+      byteRangeLength = int.tryParse(value.split('@').first.trim()) ?? 0;
+      continue;
+    }
+    if (line.startsWith('#EXT-X-BITRATE')) {
+      final value = line.substring('#EXT-X-BITRATE:'.length).trim();
+      bitrate = int.tryParse(value) ?? 0;
+      continue;
+    }
+    if (line.startsWith('#')) continue;
+    pieces.add(_MediaPiece(
+      url: _resolve(baseUrl, line),
+      duration: duration,
+      byteRangeLength: byteRangeLength > 0 ? byteRangeLength : null,
+      bitrateKbps: bitrate,
+    ));
+    duration = 0;
+    byteRangeLength = 0;
+    bitrate = 0;
+  }
+  return pieces;
+}
+
+/// Reads one piece's total size without downloading it: a one-byte Range
+/// request first (it states the full length in Content-Range), then HEAD.
+/// Returns 0 when the host hides the size.
+Future<int> _measurePiece(
+  Dio dio,
+  String url,
+  Map<String, String> headers,
+) async {
+  final merged = mergedDownloadHeaders(headers, url);
+  try {
+    final response = await dio.get<ResponseBody>(
+      url,
+      options: Options(
+        responseType: ResponseType.stream,
+        headers: {...merged, 'Range': 'bytes=0-0'},
+        validateStatus: (s) => s != null,
+      ),
+    );
+    final status = response.statusCode ?? 0;
+    final total = parseContentRangeTotal(response.headers.value('content-range'));
+    final length = int.tryParse(
+      response.headers.value(Headers.contentLengthHeader) ?? '',
+    );
+    await _cancelProbeBody(response.data);
+    if (total != null && total > 0) return total;
+    if (status == 200 && length != null && length > 0) return length;
+  } on Object catch (e, s) {
+    AppLog.caught('Range a piece for its size', e, s);
+  }
+  try {
+    final head = await dio.head<void>(
+      url,
+      options: Options(headers: merged, validateStatus: (s) => s != null),
+    );
+    final length = int.tryParse(
+      head.headers.value(Headers.contentLengthHeader) ?? '',
+    );
+    if ((head.statusCode ?? 0) < 400 && length != null && length > 0) {
+      return length;
+    }
+  } on Object catch (e, s) {
+    AppLog.caught('HEAD a piece for its size', e, s);
+  }
+  return 0;
+}
+
+/// Measures the real size of an HLS media playlist before anything downloads.
+///
+/// Every piece is asked for its length (HEAD, then a one-byte Range) with
+/// small concurrency and a deadline. When every piece answers, the total is
+/// exact and is reported as such, so the picker can say "final" instead of
+/// "~" and the number the user approves is the number the download writes.
+/// When the deadline stops the walk early, the measured part is scaled to the
+/// playlist's full duration and the result stays an estimate.
+Future<HlsSizeResult> measureHlsMediaSize({
+  required String mediaText,
+  required String mediaUrl,
+  required Map<String, String> headers,
+  Dio? dio,
+  Duration budget = const Duration(seconds: 4),
+  int maxProbes = 120,
+  int concurrency = 4,
+}) async {
+  final pieces = _parseMediaPieces(mediaText, mediaUrl);
+  if (pieces.isEmpty) {
+    return const HlsSizeResult(
+      bytes: 0,
+      isEstimate: true,
+      reason: 'Size unavailable - no media segments to measure',
+    );
+  }
+  final totalDuration =
+      pieces.fold<double>(0, (sum, p) => sum + p.duration);
+  final sizes = <int, int>{};
+  final toProbe = <int>[];
+  for (var i = 0; i < pieces.length; i++) {
+    final declared = pieces[i].byteRangeLength;
+    if (declared != null && declared > 0) {
+      sizes[i] = declared;
+    } else {
+      toProbe.add(i);
+    }
+  }
+
+  // Long playlists: walk an even spread over the whole file, not just the
+  // opening pieces, so an intro card or a recap cannot skew the answer.
+  var targets = toProbe;
+  if (toProbe.length > maxProbes) {
+    final step = toProbe.length / maxProbes;
+    targets = <int>[
+      for (var k = 0; k < maxProbes; k++) toProbe[(k * step).floor()],
+    ];
+  }
+
+  if (targets.isNotEmpty) {
+    final d = dio ??
+        Dio(BaseOptions(
+          connectTimeout: const Duration(seconds: 5),
+          receiveTimeout: const Duration(seconds: 5),
+          followRedirects: true,
+        ));
+    final deadline = DateTime.now().add(budget);
+    var cursor = 0;
+    Future<void> worker() async {
+      while (true) {
+        if (DateTime.now().isAfter(deadline)) return;
+        if (cursor >= targets.length) return;
+        final index = targets[cursor++];
+        final bytes = await _measurePiece(d, pieces[index].url, headers);
+        if (bytes > 0) sizes[index] = bytes;
+      }
+    }
+
+    final workers = <Future<void>>[];
+    final count = targets.length < concurrency ? targets.length : concurrency;
+    for (var w = 0; w < count; w++) {
+      workers.add(worker());
+    }
+    await Future.wait(workers);
+  }
+
+  final measuredBytes = sizes.entries.fold<int>(0, (sum, e) => sum + e.value);
+  if (sizes.length == pieces.length) {
+    return HlsSizeResult(
+      bytes: measuredBytes,
+      isEstimate: false,
+      reason: 'Measured every piece (${pieces.length})',
+    );
+  }
+  if (sizes.isNotEmpty) {
+    final measuredDuration = sizes.keys.fold<double>(
+      0,
+      (sum, index) => sum + pieces[index].duration,
+    );
+    int bytes;
+    if (measuredDuration > 0 && totalDuration > 0) {
+      bytes = (measuredBytes / measuredDuration * totalDuration).round();
+    } else {
+      bytes = (measuredBytes / sizes.length * pieces.length).round();
+    }
+    return HlsSizeResult(
+      bytes: bytes,
+      isEstimate: true,
+      reason: 'Measured ${sizes.length} of ${pieces.length} pieces',
+    );
+  }
+  // No host gave a length: fall back to the bitrates the playlist declares.
+  final bitrateBytes = pieces.fold<double>(
+    0,
+    (sum, p) => sum + (p.bitrateKbps > 0 ? p.bitrateKbps * 1000 / 8 * p.duration : 0),
+  );
+  if (bitrateBytes > 0) {
+    return HlsSizeResult(
+      bytes: bitrateBytes.round(),
+      isEstimate: true,
+      reason: 'Estimated from the declared bitrates',
+    );
+  }
+  return const HlsSizeResult(
+    bytes: 0,
+    isEstimate: true,
+    reason: 'Size unavailable - the host did not report piece sizes',
+  );
+}
+
 /// Fallback for an HLS media playlist that has no BANDWIDTH: measure the first
 /// few segments and extrapolate across the whole playlist. Only used when the
 /// playlist did not declare a bandwidth, so the existing estimate branch is
@@ -596,31 +818,32 @@ Future<HlsSizeResult> estimateHlsSize({
       variantText = null;
     }
 
-    final masterForParse = text;
-    final variantForParse = variantText;
-    final bytes = estimateHlsSizeFromText(
-      masterText: masterForParse,
-      variantText: variantForParse,
-      quality: quality,
-    );
-    if (bytes != null && bytes > 0) {
-      return HlsSizeResult(bytes: bytes, isEstimate: true, reason: 'HLS estimate');
-    }
-    // No BANDWIDTH declared: measure the first few media segments instead.
-    final mediaText = variantForParse ?? masterForParse;
-    final measured = await estimateHlsSizeFromSegments(
-      mediaText: mediaText,
+    // Measure the real piece sizes: the same walk the picker uses, so this
+    // helper and the picker can never disagree about what a stream weighs.
+    final measured = await measureHlsMediaSize(
+      mediaText: variantText ?? text,
       mediaUrl: playlistUrl,
       headers: headers,
       dio: d,
     );
-    return measured.bytes > 0
-        ? measured
-        : const HlsSizeResult(
-            bytes: 0,
-            isEstimate: true,
-            reason: 'Size unavailable - no BANDWIDTH',
-          );
+    if (measured.bytes > 0) return measured;
+    final guess = estimateHlsSizeFromText(
+      masterText: text,
+      variantText: variantText,
+      quality: quality,
+    );
+    if (guess != null && guess > 0) {
+      return HlsSizeResult(
+        bytes: guess,
+        isEstimate: true,
+        reason: 'HLS estimate from the declared BANDWIDTH',
+      );
+    }
+    return const HlsSizeResult(
+      bytes: 0,
+      isEstimate: true,
+      reason: 'Size unavailable - the host did not report piece sizes',
+    );
   } on Object catch (e) {
     return HlsSizeResult(
       bytes: 0,
@@ -1361,37 +1584,37 @@ class SourceInfoService {
           variantText = variantResponse.data ?? '';
         }
       }
-      var bytes = estimateHlsSizeFromText(
-        masterText: text,
-        variantText: variantText,
-        quality: request.quality,
+      // Measure the real piece sizes first. Then the number the picker shows
+      // is the number the download writes, instead of a peak-bitrate guess
+      // that grows after the user has already agreed to it.
+      final measured = await measureHlsMediaSize(
+        mediaText: variantText ?? text,
+        mediaUrl: playlistUrl,
+        headers: headers,
+        dio: _dio,
       );
-      var methodNote = 'HLS master ${bytes == null ? 'without BANDWIDTH' : 'estimated'}: '
-          '${bytes ?? 0} bytes';
-      var sizeReason = bytes != null && bytes > 0 ? '' : 'Size unknown';
-      if (bytes == null || bytes <= 0) {
-        // No BANDWIDTH anywhere: measure the first few media segments.
-        final measured = await estimateHlsSizeFromSegments(
-          mediaText: variantText ?? text,
-          mediaUrl: playlistUrl,
-          headers: headers,
-          dio: _dio,
+      var bytes = measured.bytes;
+      final exact = bytes > 0 && !measured.isEstimate;
+      var methodNote = measured.reason;
+      var sizeReason = bytes > 0 ? '' : measured.reason;
+      if (bytes <= 0) {
+        final guess = estimateHlsSizeFromText(
+          masterText: text,
+          variantText: variantText,
+          quality: request.quality,
         );
-        if (measured.bytes > 0) {
-          bytes = measured.bytes;
-          methodNote = measured.reason;
+        if (guess != null && guess > 0) {
+          bytes = guess;
+          methodNote = 'HLS estimate from the declared BANDWIDTH: $guess bytes';
           sizeReason = '';
-        } else {
-          methodNote = measured.reason;
-          sizeReason = measured.reason;
         }
       }
       return _ProbeAttempt(
         status: 'ok',
         reason: sizeReason,
-        source: 'HLS estimate',
-        total: bytes ?? 0,
-        isEstimate: true,
+        source: exact ? 'HLS measured' : 'HLS estimate',
+        total: bytes,
+        isEstimate: !exact,
         profileIndex: profileIndex,
         finalUrl: playlistUrl,
         statusCode: status,

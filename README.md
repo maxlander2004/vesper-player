@@ -51,7 +51,8 @@ JavaScript build step, and no plugin that applies the Kotlin Gradle Plugin
 itself — which is what broke `flutter_js` on Flutter 3.50 and failed
 `:flutter_js:compileReleaseKotlin` on every build.
 
-See [docs/MODULE-RUNTIME.md](docs/MODULE-RUNTIME.md) for the bridge design.
+See [docs/MODULE-RUNTIME.md](docs/MODULE-RUNTIME.md) for the bridge design, and
+[docs/WSA.md](docs/WSA.md) to run the app on Windows Subsystem for Android.
 
 ## What is not done
 
@@ -97,11 +98,17 @@ flutter build apk --release
 
 `.github/workflows/android-release.yml` does exactly that on every push to
 `main`, uploads the APKs, and attaches them to a GitHub release on a `v*` tag.
+It also copies the committed launcher icon from `assets/icon/android/` into the
+generated `res/` folder, so the app shows the Vesper mark. To redraw the icon,
+run `python3 assets/icon/make_icon.py` (needs Pillow).
 
 ## Releasing
 
 APKs are distributed **only** as GitHub Release assets built by CI. They are
-never committed to git (see `.gitignore`). See [docs/RELEASING.md](docs/RELEASING.md)
+never committed to git (see `.gitignore`). Each release carries two files:
+`app-release.apk` for phones, and `app-release-emulator.apk` for emulators and
+the Windows Subsystem for Android, which draws with the CPU and needs the older
+Skia renderer. The in-app updater always installs `app-release.apk`. See [docs/RELEASING.md](docs/RELEASING.md)
 for the full process and `scripts/release.sh` for automation.
 
 ## Layout

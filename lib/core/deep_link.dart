@@ -1,7 +1,7 @@
 import 'models.dart';
 
 /// A parsed deep link. Currently supports:
-///   vesper://module/<moduleId>/item/<itemId>?title=...
+///   `vesper://module/<moduleId>/item/<itemId>?title=...`
 class DeepLink {
   const DeepLink.module(this.moduleId) : itemId = null, title = null;
   const DeepLink.item(this.moduleId, this.itemId, {this.title});

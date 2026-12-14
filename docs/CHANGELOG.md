@@ -2,6 +2,11 @@
 
 One line per change. Newest first.
 
+- Turn off Impeller in the Android build: emulators and Windows Subsystem for Android draw with the CPU and the screen glitched there.
+- Say clearly when a device has no usable Android WebView, instead of showing an empty module screen.
+- Add the Vesper launcher icon: a slate play mark with a crescent and one star on a soft warm field, with an adaptive Android icon.
+- Measure an HLS download's real size before the picker shows it, so the number the user approves is the number the download writes.
+- Keep the approved total on the download row instead of letting it grow while the download runs.
 - Log every caught error with the step name instead of dropping it silently.
 - Refuse a download that would not fit, with the free and needed space in the row error.
 - Document the Phase 1 audit and the PR description for the download reliability work.

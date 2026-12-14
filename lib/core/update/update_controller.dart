@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:pub_semver/pub_semver.dart';
 
 import 'update_checker.dart';
+import '../log.dart';
 
 enum UpdateState {
   idle,
@@ -37,7 +38,7 @@ class _UpdateTaskHandler extends TaskHandler {
   @override
   void onRepeatEvent(DateTime timestamp) {}
   @override
-  Future<void> onDestroy(DateTime timestamp) async {}
+  Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {}
   @override
   void onReceiveData(Object data) {}
   @override
@@ -46,6 +47,7 @@ class _UpdateTaskHandler extends TaskHandler {
       _activeUpdateController?.cancel();
     }
   }
+
   @override
   void onNotificationPressed() {}
   @override
@@ -53,8 +55,7 @@ class _UpdateTaskHandler extends TaskHandler {
 }
 
 class UpdateController extends ChangeNotifier {
-  UpdateController({required this.checkUrl, Dio? dio})
-      : _dio = dio ?? Dio();
+  UpdateController({required this.checkUrl, Dio? dio}) : _dio = dio ?? Dio();
 
   final String checkUrl;
   final Dio _dio;
@@ -139,7 +140,9 @@ class UpdateController extends ChangeNotifier {
         final t = int.tryParse(cr.split('/').last.trim());
         if (t != null && t > 0) return t;
       }
-    } catch (_) {}
+    } catch (e, s) {
+      AppLog.caught('probe the APK size', e, s);
+    }
     return 0;
   }
 
@@ -168,7 +171,8 @@ class UpdateController extends ChangeNotifier {
   Future<Directory> _updateDir() async {
     Directory dir;
     try {
-      dir = await getExternalStorageDirectory() ?? await getTemporaryDirectory();
+      dir =
+          await getExternalStorageDirectory() ?? await getTemporaryDirectory();
     } catch (_) {
       dir = await getTemporaryDirectory();
     }
@@ -200,7 +204,9 @@ class UpdateController extends ChangeNotifier {
           await FlutterForegroundTask.requestNotificationPermission();
         }
       }
-    } catch (_) {}
+    } catch (e, s) {
+      AppLog.caught('ask for notification permission', e, s);
+    }
     // init service
     try {
       FlutterForegroundTask.init(
@@ -234,13 +240,17 @@ class UpdateController extends ChangeNotifier {
           callback: updateTaskCallback,
         );
       }
-    } catch (_) {}
+    } catch (e, s) {
+      AppLog.caught('start the update task', e, s);
+    }
     // free space check: need ~2x apk size
     if (totalBytes > 0) {
       try {
         await _updateDir();
         // best-effort: skip strict check
-      } catch (_) {}
+      } catch (e, s) {
+        AppLog.caught('read the update folder for space', e, s);
+      }
     }
     state = UpdateState.downloading;
     bytesReceived = 0;
@@ -260,7 +270,9 @@ class UpdateController extends ChangeNotifier {
           await f.delete();
         }
       }
-    } catch (_) {}
+    } catch (e, s) {
+      AppLog.caught('delete an older update file', e, s);
+    }
 
     int retries = 0;
     while (true) {
@@ -307,9 +319,8 @@ class UpdateController extends ChangeNotifier {
             }
             // notification update (best effort, throttled by _throttledNotify cadence)
             try {
-              final pct = totalBytes > 0
-                  ? (cumulative / totalBytes * 100).round()
-                  : 0;
+              final pct =
+                  totalBytes > 0 ? (cumulative / totalBytes * 100).round() : 0;
               unawaited(FlutterForegroundTask.updateService(
                 notificationTitle: totalBytes > 0
                     ? 'Downloading update $pct%'
@@ -321,11 +332,13 @@ class UpdateController extends ChangeNotifier {
                   NotificationButton(id: 'cancel', text: 'Cancel'),
                 ],
               ));
-            } catch (_) {}
+            } catch (e, s) {
+              AppLog.caught('update the update notification', e, s);
+            }
           },
         );
         break;
-      }       on DioException catch (e) {
+      } on DioException catch (e) {
         if (_cancelToken?.isCancelled == true) {
           if (_restartPending && _restartInfo != null) {
             final newInfo = _restartInfo!;
@@ -333,7 +346,9 @@ class UpdateController extends ChangeNotifier {
             _restartInfo = null;
             try {
               if (await part.exists()) await part.delete();
-            } catch (_) {}
+            } catch (e, s) {
+              AppLog.caught('delete the restarted part file', e, s);
+            }
             info = newInfo;
             version = newInfo.version;
             changelog = newInfo.changelog;
@@ -347,10 +362,14 @@ class UpdateController extends ChangeNotifier {
           state = UpdateState.cancelled;
           try {
             if (await part.exists()) await part.delete();
-          } catch (_) {}
+          } catch (e, s) {
+            AppLog.caught('delete the part file', e, s);
+          }
           try {
             await FlutterForegroundTask.stopService();
-          } catch (_) {}
+          } catch (e, s) {
+            AppLog.caught('stop the update task', e, s);
+          }
           _activeUpdateController = null;
           notifyListeners();
           state = UpdateState.available;
@@ -363,10 +382,14 @@ class UpdateController extends ChangeNotifier {
           error = e.message ?? 'Download failed.';
           try {
             if (await part.exists()) await part.delete();
-          } catch (_) {}
+          } catch (e, s) {
+            AppLog.caught('delete the part file', e, s);
+          }
           try {
             await FlutterForegroundTask.stopService();
-          } catch (_) {}
+          } catch (e, s) {
+            AppLog.caught('stop the update task', e, s);
+          }
           _activeUpdateController = null;
           notifyListeners();
           return;
@@ -383,10 +406,14 @@ class UpdateController extends ChangeNotifier {
         error = e.toString();
         try {
           if (await part.exists()) await part.delete();
-        } catch (_) {}
+        } catch (e, s) {
+          AppLog.caught('delete the part file', e, s);
+        }
         try {
           await FlutterForegroundTask.stopService();
-        } catch (_) {}
+        } catch (e, s) {
+          AppLog.caught('stop the update task', e, s);
+        }
         _activeUpdateController = null;
         notifyListeners();
         return;
@@ -420,14 +447,18 @@ class UpdateController extends ChangeNotifier {
         );
         await Future<void>.delayed(const Duration(seconds: 2));
         await FlutterForegroundTask.stopService();
-      } catch (_) {}
+      } catch (e, s) {
+        AppLog.caught('update the ready notification', e, s);
+      }
       _activeUpdateController = null;
     } catch (e) {
       state = UpdateState.failed;
       error = e.toString();
       try {
         await FlutterForegroundTask.stopService();
-      } catch (_) {}
+      } catch (e, s) {
+        AppLog.caught('stop the update task', e, s);
+      }
       _activeUpdateController = null;
     }
     notifyListeners();
@@ -436,7 +467,8 @@ class UpdateController extends ChangeNotifier {
   DateTime? _lastNotify;
   void _throttledNotify() {
     final now = DateTime.now();
-    if (_lastNotify == null || now.difference(_lastNotify!).inMilliseconds >= 250) {
+    if (_lastNotify == null ||
+        now.difference(_lastNotify!).inMilliseconds >= 250) {
       _lastNotify = now;
       notifyListeners();
     }
@@ -460,7 +492,9 @@ class UpdateController extends ChangeNotifier {
           _cancelToken?.cancel();
         }
       }
-    } catch (_) {}
+    } catch (e, s) {
+      AppLog.caught('re-check the release version', e, s);
+    }
   }
 
   Future<void> checkAndDownload() async {

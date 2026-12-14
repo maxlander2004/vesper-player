@@ -4,7 +4,8 @@
 build/
 .flutter-plugins
 .flutter-plugins-dependencies
-pubspec.lock
+# pubspec.lock is committed: an app must build with the same package versions
+# it was tested with.
 
 # Generated platform scaffolding (see README)
 android/
