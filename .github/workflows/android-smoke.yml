@@ -173,7 +173,15 @@ jobs:
             # The release APK is checked first so a failing behavioural test
             # cannot hide whether the artifact users install even launches.
             echo "=== release APK ==="
-            flutter build apk --release --build-number=$((10000 + GITHUB_RUN_NUMBER)) 2>&1 | tee release-build.log
+            if ! flutter build apk --release --build-number=$((10000 + GITHUB_RUN_NUMBER)) > release-build.log 2>&1; then
+              echo '::error::The release APK failed to build.'
+              tail -80 release-build.log
+              grep -E 'error|Error|FAILURE|failed|Caused by|What went wrong|Exception' release-build.log | tail -6 | while IFS= read -r line; do
+                echo "::error title=Gradle::${line:0:900}"
+              done
+              exit 1
+            fi
+            tail -20 release-build.log
             APK="build/app/outputs/flutter-apk/app-release.apk"
             test -f "$APK"
             adb uninstall "$PACKAGE_ID" || true
