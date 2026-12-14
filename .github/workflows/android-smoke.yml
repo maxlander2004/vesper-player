@@ -18,12 +18,14 @@ on:
     paths:
       - 'lib/**'
       - 'integration_test/**'
+      - 'scripts/**'
       - 'pubspec.yaml'
       - '.github/workflows/android-smoke.yml'
   pull_request:
     paths:
       - 'lib/**'
       - 'integration_test/**'
+      - 'scripts/**'
       - 'pubspec.yaml'
       - '.github/workflows/android-smoke.yml'
   workflow_dispatch:
