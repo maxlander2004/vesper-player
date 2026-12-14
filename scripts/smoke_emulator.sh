@@ -73,16 +73,15 @@ echo "Release APK launched and stayed up."
 # the release APK above.
 adb uninstall "$PACKAGE_ID" || true
 echo "=== integration test on $(adb devices | sed -n 2p) ==="
-set +e
-flutter test integration_test/smoke_test.dart -d emulator-5554 --no-pub > smoke.log 2>&1
-TEST_RC=$?
-set -e
-tail -60 smoke.log
-if [ "$TEST_RC" -ne 0 ]; then
-  echo '::error::The integration smoke test failed.'
+if flutter test integration_test/smoke_test.dart -d emulator-5554 --no-pub > smoke.log 2>&1; then
+  tail -20 smoke.log
+  echo 'Smoke test passed.'
+else
+  TEST_RC=$?
+  tail -60 smoke.log
+  echo "::error::The integration smoke test failed with exit code $TEST_RC."
   while IFS= read -r line; do
     annotate "Smoke test" "$line"
-  done < <(grep -E 'EXCEPTION|Exception|failed|Error' smoke.log | tail -6)
+  done < <(grep -E 'Expected|Actual|EXCEPTION|Exception|Error|error|failed|FAILED' smoke.log | tail -8)
   exit "$TEST_RC"
 fi
-echo "Smoke test passed."
