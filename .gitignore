@@ -7,9 +7,10 @@ build/
 # pubspec.lock is committed: an app must build with the same package versions
 # it was tested with.
 
-# Generated platform scaffolding (see README)
-android/
-ios/
+# Generated platform scaffolding (see README). Anchored to the root so the
+# committed launcher icon in assets/icon/android/ is not ignored.
+/android/
+/ios/
 
 # IDE
 .idea/

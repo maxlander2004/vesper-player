@@ -6,10 +6,10 @@ import 'module_runtime.dart';
 
 /// Asks the platform whether it can start a WebView.
 ///
-/// A missing WebView package does not fail when the controller is created: the
-/// crash happens later, on the platform thread, when the widget asks Android
-/// for a real `WebView`. That exception cannot reach Dart, so the app asks the
-/// Android side to build a throwaway WebView first and reports the answer.
+/// `WebViewController()` does create the native WebView, and a missing package
+/// comes back as a `PlatformException`, so the constructor's catch is real.
+/// This probe asks first anyway: it is cheap, it runs before any controller is
+/// built, and it answers with a plain yes or no instead of a plugin error.
 class WebViewSupport {
   WebViewSupport._();
 

@@ -89,8 +89,8 @@ class WebviewJsEngine {
       return;
     }
     _started = true;
-    // A WebView that the platform cannot build never throws inside Dart, so
-    // ask first; this is the only place that can report it honestly.
+    // Ask the platform first, so a device without a WebView gets one clear
+    // sentence instead of a plugin exception from deep inside a widget.
     if (!await WebViewSupport.probe()) {
       throw ModuleRuntimeException(WebViewSupport.problemMessage);
     }

@@ -102,6 +102,7 @@ jobs:
       - name: Install the launcher icon
         run: |
           set -euo pipefail
+          test -d assets/icon/android || { echo 'assets/icon/android is missing from the checkout' >&2; exit 1; }
           cp -r assets/icon/android/. android/app/src/main/res/
           rm -f android/app/src/main/res/drawable*/ic_launcher_*.png
           test -f android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
