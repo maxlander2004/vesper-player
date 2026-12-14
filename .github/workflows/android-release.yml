@@ -382,6 +382,11 @@ jobs:
             echo '--- runner memory'; free -m
             echo '--- gradle memory'; grep jvmargs android/gradle.properties
             echo '--- last 200 lines of the build log'; tail -200 build.log
+            # Also surface the tail as check annotations, so the failure can be
+            # read from the API without downloading the job log.
+            grep -E 'error|Error|FAILURE|failed|Caused by|What went wrong|Exception|disappeared' build.log | tail -8 | while IFS= read -r line; do
+              echo "::error title=Gradle::${line:0:900}"
+            done
             DAEMON="$(ls -t "$HOME"/.gradle/daemon/*/*.out.log 2>/dev/null | head -1)"
             if [ -n "$DAEMON" ]; then
               echo "--- gradle daemon log: $DAEMON"
