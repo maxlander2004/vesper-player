@@ -283,7 +283,7 @@ jobs:
               kotlin = (
                   'signingConfigs {\n'
                   '        create("release") {\n'
-                  '            storeFile = file((project.findProperty("vesper.keystore") ?: "android_debug.keystore") as String)\n'
+                  '            storeFile = rootProject.file((project.findProperty("vesper.keystore") ?: "android_debug.keystore") as String)\n'
                   '            storePassword = (project.findProperty("vesper.storePassword") ?: "android") as String\n'
                   '            keyAlias = (project.findProperty("vesper.keyAlias") ?: "androiddebugkey") as String\n'
                   '            keyPassword = (project.findProperty("vesper.keyPassword") ?: "android") as String\n'
