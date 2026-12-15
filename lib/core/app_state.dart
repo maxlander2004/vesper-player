@@ -217,6 +217,9 @@ class AppState extends ChangeNotifier {
       settings[_kUpdateUrl] ?? UpdateChecker.defaultCheckUrl;
   bool get wifiOnly => settings[_kWifiOnly] == '1';
   bool get allowIncompatible => settings[_kAllowIncompatible] == '1';
+  bool get moduleNetworkEnabled =>
+      settings['moduleNetworkEnabled'] != '0' &&
+      settings['moduleNetworkEnabled'] != 'false';
   String get defaultQuality => settings[_kDefaultQuality] ?? '720';
 
   /// What bulk/series downloads fetch: `original` (original audio + subtitles),

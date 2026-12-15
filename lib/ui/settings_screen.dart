@@ -523,8 +523,7 @@ class SettingsScreen extends StatelessWidget {
               'When off, installed modules cannot fetch remote data. Use this '
               'to run a module offline or to block its network access.',
             ),
-            value: state.settings['moduleNetworkEnabled'] != '0' &&
-                state.settings['moduleNetworkEnabled'] != 'false',
+            value: state.moduleNetworkEnabled,
             onChanged: (value) =>
                 state.setSetting('moduleNetworkEnabled', value ? '1' : '0'),
           ),

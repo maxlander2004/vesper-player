@@ -2416,8 +2416,9 @@ class DownloadService {
     // Never default Referer to the URL being requested (it may be a segment's
     // own URL). Default only to the origin.
     if (uri != null && uri.host.isNotEmpty) {
+      // Only Referer by default: an Origin header on a plain GET can make
+      // strict hosts answer 400, and modules already supply their own headers.
       result.putIfAbsent('Referer', () => '${uri.scheme}://${uri.host}/');
-      result.putIfAbsent('Origin', () => '${uri.scheme}://${uri.host}');
     }
     result.putIfAbsent(
       'User-Agent',
