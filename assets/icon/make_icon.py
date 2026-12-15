@@ -1,181 +1,80 @@
 """Draws the Vesper Player launcher icon.
 
-Calm and bright: a soft warm daylight field, a muted slate play mark, a thin
-crescent and one small evening star. No glow, no glass, no clutter. The mark
-reads at 48 px.
+A deep teal field with a mint-to-blue sun sitting behind four dark
+horizontal bars. Reads at 48 px.
 
 Run: python3 assets/icon/make_icon.py   (needs Pillow)
 """
 
-import math
 import os
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
 
 SIZE = 1024
 SS = 2  # supersampling
 
-# Calm day palette.
-SKY_TOP = (255, 250, 242)
-SKY_BOTTOM = (255, 226, 200)
-SUN_HINT = (255, 233, 203)
-INK = (58, 72, 102)          # muted slate for the mark
-INK_DEEP = (47, 59, 86)
-STAR = (228, 163, 100)       # soft amber
-BG_FLAT = "#fdf5ec"
+# Palette from the icon SVG.
+BG = (6, 46, 63)            # #062E3F
+SUN_TOP = (124, 247, 212)   # #7CF7D4
+SUN_BOTTOM = (43, 165, 255)  # #2BA5FF
+BG_HEX = "#062E3F"
+
+BARS = [(40, 104, 120, 6), (40, 119, 120, 8),
+        (40, 136, 120, 10), (40, 155, 120, 14)]
 
 
 def lerp(a, b, t):
     return tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(3))
 
 
-def background(w):
-    img = Image.new("RGB", (w, w))
-    px = img.load()
-    for y in range(w):
-        t = y / (w - 1)
-        colour = lerp(SKY_TOP, SKY_BOTTOM, t ** 0.9)
-        for x in range(w):
-            px[x, y] = colour
-    # A wide, very soft warm patch high on the field. It suggests daylight
-    # without becoming a visible sun.
-    glow = Image.new("RGBA", (w, w), (0, 0, 0, 0))
-    gd = ImageDraw.Draw(glow)
-    gd.ellipse(
-        [-w * 0.15, w * 0.55, w * 1.15, w * 1.35],
-        fill=SUN_HINT + (110,),
-    )
-    glow = glow.filter(ImageFilter.GaussianBlur(w * 0.12))
-    return Image.alpha_composite(img.convert("RGBA"), glow)
-
-
-def rounded_triangle(size, pts, radius):
-    """A triangle whose corners are arcs of [radius], on the same edges."""
-    n = len(pts)
-    path = []
-    for i in range(n):
-        v = pts[i]
-        a = pts[(i - 1) % n]
-        b = pts[(i + 1) % n]
-
-        def unit(p, q):
-            dx, dy = q[0] - p[0], q[1] - p[1]
-            length = math.hypot(dx, dy)
-            return dx / length, dy / length
-
-        u1 = unit(v, a)
-        u2 = unit(v, b)
-        cos = max(-1.0, min(1.0, u1[0] * u2[0] + u1[1] * u2[1]))
-        half = math.acos(cos) / 2
-        along = radius / math.tan(half)
-        t1 = (v[0] + u1[0] * along, v[1] + u1[1] * along)
-        t2 = (v[0] + u2[0] * along, v[1] + u2[1] * along)
-        bx, by = u1[0] + u2[0], u1[1] + u2[1]
-        blen = math.hypot(bx, by)
-        bx, by = bx / blen, by / blen
-        dist = radius / math.sin(half)
-        c = (v[0] + bx * dist, v[1] + by * dist)
-
-        start = math.atan2(t1[1] - c[1], t1[0] - c[0])
-        end = math.atan2(t2[1] - c[1], t2[0] - c[0])
-        delta = end - start
-        while delta > math.pi:
-            delta -= 2 * math.pi
-        while delta < -math.pi:
-            delta += 2 * math.pi
-        for step in range(15):
-            angle = start + delta * step / 14
-            path.append((c[0] + radius * math.cos(angle),
-                         c[1] + radius * math.sin(angle)))
-
-    mask = Image.new("L", (size, size), 0)
-    ImageDraw.Draw(mask).polygon(path, fill=255)
-    return mask
-
-
-def crescent(size, outer, inner):
-    """A thin crescent: one disc with a second disc taken out of it."""
-    mask = Image.new("L", (size, size), 0)
-    d = ImageDraw.Draw(mask)
-    d.ellipse(outer, fill=255)
-    d.ellipse(inner, fill=0)
-    return mask
-
-
-def star(size, cx, cy, long_r, short_r):
-    mask = Image.new("L", (size, size), 0)
-    points = []
-    for i in range(8):
-        angle = math.radians(i * 45 - 90)
-        r = long_r if i % 2 == 0 else short_r
-        points.append((cx + r * math.cos(angle), cy + r * math.sin(angle)))
-    ImageDraw.Draw(mask).polygon(points, fill=255)
-    return mask
-
-
-def mark(size, with_star=True):
-    """The mark alone on transparent: crescent, play triangle, one star."""
-    w = size
-    s = w / 1024.0
-
-    layer = Image.new("L", (w, w), 0)
-    # Crescent, behind and to the left of the triangle.
-    layer.paste(
-        crescent(
-            w,
-            (s * 196, s * 300, s * 700, s * 804),
-            (s * 300, s * 258, s * 774, s * 742),
-        ),
-        (0, 0),
-    )
-    # Play triangle, sitting clear of the crescent.
-    play = rounded_triangle(
-        w,
-        [(s * 470, s * 372), (s * 470, s * 700), (s * 806, s * 536)],
-        s * 34,
-    )
-    layer.paste(255, (0, 0, w, w), play)
-    if with_star:
-        layer.paste(255, (0, 0, w, w), star(w, s * 742, s * 322, s * 46, s * 13))
-
-    # Ink with a very gentle top-to-bottom shade: calm, not flat.
+def _sun_gradient(w, s):
+    """Vertical gradient across the sun's bounding box."""
     grad = Image.new("RGB", (w, w))
-    px = grad.load()
+    gp = grad.load()
+    top_y = s * 42
+    bot_y = s * 154
+    span = bot_y - top_y
     for y in range(w):
-        colour = lerp(INK, INK_DEEP, y / (w - 1))
+        t = (y - top_y) / span
+        t = max(0.0, min(1.0, t))
+        colour = lerp(SUN_TOP, SUN_BOTTOM, t)
         for x in range(w):
-            px[x, y] = colour
+            gp[x, y] = colour
+    return grad
 
-    out = Image.new("RGBA", (w, w), (0, 0, 0, 0))
-    out.paste(grad, (0, 0))
-    out.putalpha(layer)
 
-    # A small amber star sits on top, so the evening hint stays soft.
-    if with_star:
-        amber = Image.new("RGBA", (w, w), (0, 0, 0, 0))
-        amber.paste(Image.new("RGB", (w, w), STAR), (0, 0))
-        amber.putalpha(star(w, s * 742, s * 322, s * 46, s * 13))
-        out = Image.alpha_composite(out, amber)
-    return out
+def _circle_mask(w, s):
+    mask = Image.new("L", (w, w), 0)
+    ImageDraw.Draw(mask).ellipse(
+        [s * 44, s * 42, s * 156, s * 154], fill=255
+    )
+    return mask
 
 
 def draw_icon(size=SIZE):
     w = size * SS
-    canvas = background(w)
-    m = mark(int(w * 0.92))
-    layer = Image.new("RGBA", (w, w), (0, 0, 0, 0))
-    offset = (w - m.width) // 2
-    layer.paste(m, (offset, int(w * 0.04)))
-    out = Image.alpha_composite(canvas, layer)
-    return out.resize((size, size), Image.LANCZOS)
+    s = w / 200.0
+    img = Image.new("RGB", (w, w), BG)
+    grad = _sun_gradient(w, s)
+    mask = _circle_mask(w, s)
+    img.paste(grad, (0, 0), mask)
+    d = ImageDraw.Draw(img)
+    for (x, y, ww, hh) in BARS:
+        d.rectangle([s * x, s * y, s * (x + ww), s * (y + hh)], fill=BG)
+    return img.convert("RGBA").resize((size, size), Image.LANCZOS)
 
 
 def foreground(size):
     """The mark alone on transparent, sized for Android's adaptive layer."""
     w = int(size * SS)
-    m = mark(int(w * 0.46))
+    s = w / 200.0
     out = Image.new("RGBA", (w, w), (0, 0, 0, 0))
-    out.paste(m, ((w - m.width) // 2, (w - m.height) // 2))
+    grad = _sun_gradient(w, s)
+    mask = _circle_mask(w, s)
+    out.paste(grad, (0, 0), mask)
+    d = ImageDraw.Draw(out)
+    for (x, y, ww, hh) in BARS:
+        d.rectangle([s * x, s * y, s * (x + ww), s * (y + hh)], fill=BG)
     return out.resize((size, size), Image.LANCZOS)
 
 
@@ -216,7 +115,7 @@ def write_android(out_dir, icon):
         f.write(
             '<?xml version="1.0" encoding="utf-8"?>\n'
             '<resources>\n'
-            f'    <color name="ic_launcher_background">{BG_FLAT}</color>\n'
+            f'    <color name="ic_launcher_background">{BG_HEX}</color>\n'
             '</resources>\n'
         )
 
