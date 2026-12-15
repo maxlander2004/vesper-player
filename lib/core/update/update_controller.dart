@@ -123,7 +123,8 @@ class UpdateController extends ChangeNotifier {
         state = UpdateState.upToDate;
       }
       _lastCheck = DateTime.now();
-    } catch (e) {
+    } catch (e, s) {
+      AppLog.caught('check for updates', e, s);
       state = UpdateState.failed;
       error = "Couldn't check for updates. Check your connection.";
     }
@@ -159,7 +160,8 @@ class UpdateController extends ChangeNotifier {
             await target.delete();
             return null;
           }
-        } catch (_) {
+        } catch (e, s) {
+          AppLog.caught('verify the cached update file', e, s);
           return null;
         }
       }
@@ -173,13 +175,15 @@ class UpdateController extends ChangeNotifier {
     try {
       dir =
           await getExternalStorageDirectory() ?? await getTemporaryDirectory();
-    } catch (_) {
+    } catch (e, s) {
+      AppLog.caught('read the external update folder', e, s);
       dir = await getTemporaryDirectory();
     }
     var updateDir = Directory(p.join(dir.path, 'updates'));
     try {
       if (!await updateDir.exists()) await updateDir.create(recursive: true);
-    } catch (_) {
+    } catch (e, s) {
+      AppLog.caught('create the update folder', e, s);
       updateDir = await getTemporaryDirectory();
     }
     return updateDir;
@@ -451,7 +455,8 @@ class UpdateController extends ChangeNotifier {
         AppLog.caught('update the ready notification', e, s);
       }
       _activeUpdateController = null;
-    } catch (e) {
+    } catch (e, s) {
+      AppLog.caught('verify the downloaded update', e, s);
       state = UpdateState.failed;
       error = e.toString();
       try {
@@ -483,7 +488,8 @@ class UpdateController extends ChangeNotifier {
           final r = Version.parse(result.info.version.split('+').first);
           final c = Version.parse(info!.version.split('+').first);
           newer = r > c;
-        } catch (_) {
+        } catch (e, s) {
+          AppLog.caught('compare the release versions', e, s);
           newer = result.info.version != info!.version;
         }
         if (newer) {

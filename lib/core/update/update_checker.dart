@@ -153,7 +153,8 @@ class UpdateChecker {
             : const <String>[],
         sizeBytes: sizeBytes,
       ));
-    } catch (error) {
+    } catch (error, stack) {
+      AppLog.caught('read the update manifest', error, stack);
       return UpdateCheckFailed(error);
     }
   }
@@ -196,7 +197,8 @@ class UpdateChecker {
         ));
       }
       return const NoUpdate();
-    } catch (error) {
+    } catch (error, stack) {
+      AppLog.caught('read the release feed', error, stack);
       return UpdateCheckFailed(error);
     }
   }
@@ -313,7 +315,8 @@ class UpdateChecker {
       final r = Version.parse(remote.split('+').first);
       final l = Version.parse(local.split('+').first);
       return r > l;
-    } catch (_) {
+    } catch (e, s) {
+      AppLog.caught('compare the update versions', e, s);
       return remote != local && remote.compareTo(local) > 0;
     }
   }
@@ -330,7 +333,8 @@ class UpdateChecker {
     try {
       dir =
           await getExternalStorageDirectory() ?? await getTemporaryDirectory();
-    } on Object {
+    } on Object catch (e, s) {
+      AppLog.caught('read the update folder', e, s);
       dir = await getTemporaryDirectory();
     }
     var updateDir = Directory(p.join(dir.path, 'updates'));

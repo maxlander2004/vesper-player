@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../db/app_database.dart';
+import '../log.dart';
 import '../models.dart';
 import '../feature_flags.dart';
 import '../downloads/subtitle_helpers.dart';
@@ -61,7 +62,8 @@ class ModuleWebViewRuntime implements ModuleRuntime {
         manifest = Map<String, dynamic>.from(decoded);
         manifestRead = true;
       }
-    } catch (_) {
+    } catch (e, s) {
+      AppLog.caught('read the ${module.name} module.json', e, s);
       // A manifest we cannot read is not fatal: the default entry is used.
     }
 
@@ -206,7 +208,8 @@ class ModuleWebViewRuntime implements ModuleRuntime {
     if (homeFn != null) {
       try {
         _collect(await _invoke(homeFn, const []), collected);
-      } on Object {
+      } on Object catch (error, stack) {
+        AppLog.caught('call $homeFn for the home feed', error, stack);
         // Fall through to the feed/search fallbacks below.
       }
     }
@@ -224,7 +227,8 @@ class ModuleWebViewRuntime implements ModuleRuntime {
           _collect(
               await _invoke('discoveryFeed', <Object?>[feedId, 1]), collected);
           if (collected.isNotEmpty) break;
-        } on Object {
+        } on Object catch (error, stack) {
+          AppLog.caught('call discoveryFeed', error, stack);
           // Try the next feed id.
         }
       }
@@ -234,7 +238,8 @@ class ModuleWebViewRuntime implements ModuleRuntime {
       try {
         _collect(
             await _invoke('searchResults', <Object?>['', page - 1]), collected);
-      } on Object {
+      } on Object catch (error, stack) {
+        AppLog.caught('call searchResults for the home feed', error, stack);
         // Module has no usable home feed; leave it empty.
       }
     }
@@ -480,7 +485,8 @@ class ModuleWebViewRuntime implements ModuleRuntime {
     final collected = <MediaItem>[];
     try {
       _collect(await _invoke('liveHome', const []), collected);
-    } on Object {
+    } on Object catch (error, stack) {
+      AppLog.caught('call liveHome', error, stack);
       return const <MediaItem>[];
     }
     return _unique(collected)
@@ -798,7 +804,8 @@ class ModuleWebViewRuntime implements ModuleRuntime {
         }
       }
       return out;
-    } on Object {
+    } on Object catch (error, stack) {
+      AppLog.caught('read a list from the module', error, stack);
       return const <String>[];
     }
   }
