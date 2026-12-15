@@ -1,12 +1,13 @@
 {
-  "version": "0.2.21",
-  "build": 10328,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.21/app-release.apk",
-  "sha256": "3ebb4747099d48d21a206d2055658e4aae4b3e63321a6e955a06e703382527dc",
-  "sizeBytes": 169686841,
+  "version": "0.2.22",
+  "build": 10329,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.22/app-release.apk",
+  "sha256": "a4ceb2752df45f8638edcca83469e3b138a7eda63be0be50d34168ab2f39fe1f",
+  "sizeBytes": 169686845,
   "changelog": [
     "Merge branch 'main' of https://github.com/maxlander2004/vesper-player into freebuff/b10f0b64dc2b33d19f066d51",
-    "Simplify recent changes and drop Origin from default headers",
-    "Refresh check.json for v0.2.19 [skip ci]"
+    "Wrap the app root in a Material so InkWell always has an ancestor",
+    "Refresh check.json for v0.2.21 [skip ci]",
+    "Refresh check.json for v0.2.20 [skip ci]"
   ]
 }
