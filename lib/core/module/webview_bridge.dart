@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import 'module_runtime.dart';
+import '../db/app_database.dart';
 import 'network_health.dart';
 import 'webview_support.dart';
 import '../log.dart';
@@ -307,6 +308,18 @@ class WebviewJsEngine {
       final url = payload['url']?.toString() ?? '';
       if (url.isEmpty) {
         throw ModuleRuntimeException('The module asked for an empty URL.');
+      }
+      // Module sandbox: the user can turn off network access for all modules.
+      // The setting defaults to on; only an explicit '0'/'false' blocks it.
+      try {
+        final enabled = await AppDatabase.instance.setting('moduleNetworkEnabled');
+        if (enabled == '0' || enabled == 'false') {
+          throw ModuleRuntimeException(
+            'Network access is disabled for modules in Settings.',
+          );
+        }
+      } on Object {
+        // A storage error must not block a module fetch.
       }
       if (!_isAllowedFetchUrl(url)) {
         throw ModuleRuntimeException('Blocked fetch to disallowed URL: $url');

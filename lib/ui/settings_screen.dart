@@ -517,6 +517,17 @@ class SettingsScreen extends StatelessWidget {
             onChanged: (value) =>
                 state.setSetting('allowIncompatible', value ? '1' : '0'),
           ),
+          SwitchListTile(
+            title: const Text('Allow modules to use the network'),
+            subtitle: const Text(
+              'When off, installed modules cannot fetch remote data. Use this '
+              'to run a module offline or to block its network access.',
+            ),
+            value: state.settings['moduleNetworkEnabled'] != '0' &&
+                state.settings['moduleNetworkEnabled'] != 'false',
+            onChanged: (value) =>
+                state.setSetting('moduleNetworkEnabled', value ? '1' : '0'),
+          ),
           const Divider(),
           const SectionHeader('Search'),
           SwitchListTile(
