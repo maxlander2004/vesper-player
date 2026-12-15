@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 
 import '../core/app_state.dart';
 import '../core/crash_log.dart';
+import '../core/diagnostic_bundle.dart';
 import '../core/models.dart';
 import '../core/deep_link.dart';
 import '../core/telemetry.dart';
@@ -1037,6 +1038,22 @@ class SettingsScreen extends StatelessWidget {
                         }
                       },
                       child: const Text('Copy'),
+                    ),
+                    TextButton(
+                      onPressed: () async {
+                        try {
+                          final path = await DiagnosticBundle.writeToFile(text);
+                          await Clipboard.setData(ClipboardData(text: path));
+                          if (context.mounted) {
+                            showSnack(context, 'Crash log saved: $path (path copied)');
+                          }
+                        } on Object catch (e) {
+                          if (context.mounted) {
+                            showSnack(context, 'Save failed: $e');
+                          }
+                        }
+                      },
+                      child: const Text('Save'),
                     ),
                     TextButton(
                       onPressed: () async {
