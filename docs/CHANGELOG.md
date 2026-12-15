@@ -2,6 +2,8 @@
 
 One line per change. Newest first.
 
+- Show the app before the catalogue finishes loading, and time out slow catalogue metadata requests quickly, so a bad network can no longer freeze the launch screen.
+- Time out the WebView probe instead of letting a silent platform reply hang every module call.
 - Turn off Impeller in the Android build: emulators and Windows Subsystem for Android draw with the CPU and the screen glitched there.
 - Say clearly when a device has no usable Android WebView, instead of showing an empty module screen.
 - Add the Vesper launcher icon: a slate play mark with a crescent and one star on a soft warm field, with an adaptive Android icon.

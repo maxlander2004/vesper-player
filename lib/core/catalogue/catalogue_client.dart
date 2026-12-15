@@ -391,6 +391,11 @@ class CatalogueClient {
           'https://raw.githubusercontent.com/$owner/$repo/$branch/repository.json',
           options: Options(
             responseType: ResponseType.plain,
+            // Metadata only: fail quickly instead of waiting the two-minute
+            // download timeout shared with module packages.
+            connectTimeout: _metadataTimeout,
+            sendTimeout: _metadataTimeout,
+            receiveTimeout: _metadataTimeout,
             validateStatus: (status) => status != null && status < 500,
           ),
         );
@@ -404,10 +409,17 @@ class CatalogueClient {
     );
   }
 
+  static const Duration _metadataTimeout = Duration(seconds: 15);
+
   Future<String> _getText(String url) async {
     final response = await _dio.get<String>(
       url,
-      options: Options(responseType: ResponseType.plain),
+      options: Options(
+        responseType: ResponseType.plain,
+        connectTimeout: _metadataTimeout,
+        sendTimeout: _metadataTimeout,
+        receiveTimeout: _metadataTimeout,
+      ),
     );
     final data = response.data;
     if (data == null) throw CatalogueException('Empty response for $url');

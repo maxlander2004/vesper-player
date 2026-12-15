@@ -352,7 +352,11 @@ class AppState extends ChangeNotifier {
     });
     notifyListeners();
     await _migrateRepositorySources();
-    await refreshCatalogue();
+    // Do not hold the first frame on the network: a slow or offline repository
+    // used to keep the app on the launch screen for up to two minutes. The
+    // catalogue loads with the loading state Home already draws, and every
+    // caller that needs it awaits refreshCatalogue() directly.
+    unawaited(refreshCatalogue());
   }
 
   Future<void> _migrateRepositorySources() async {

@@ -31,7 +31,12 @@ class WebViewSupport {
     final cached = _usable;
     if (cached != null && !refresh) return cached;
     try {
-      final usable = await channel.invokeMethod<bool>('usable');
+      // Never let a silent platform reply hang every module call: an answer
+      // that does not arrive within a few seconds is treated as usable, and
+      // the real WebView start reports its own error if there is one.
+      final usable = await channel
+          .invokeMethod<bool>('usable')
+          .timeout(const Duration(seconds: 4), onTimeout: () => null);
       _usable = usable ?? true;
       return _usable!;
     } on MissingPluginException {
