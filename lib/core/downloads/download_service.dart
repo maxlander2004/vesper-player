@@ -236,6 +236,8 @@ class DownloadService {
         _dio = dio ??
             Dio(BaseOptions(
               connectTimeout: const Duration(seconds: 20),
+              receiveTimeout: const Duration(seconds: 60),
+              sendTimeout: const Duration(seconds: 20),
               headers: const {
                 'User-Agent':
                     'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
@@ -947,7 +949,7 @@ class DownloadService {
       // A signed link is re-resolved at most once per run; after that the
       // failure is reported with its piece number instead of looping.
       var linkRefreshes = 0;
-      const maxAttempts = 4; // one try plus three backoffs
+      const maxAttempts = 6; // one try plus five backoffs
       String? resultPath;
       while (true) {
         try {
@@ -1189,7 +1191,7 @@ class DownloadService {
           }
           attempt++;
           if (attempt >= maxAttempts) rethrow;
-          final backoff = const [1, 3, 6][(attempt - 1).clamp(0, 2)];
+          final backoff = const [1, 2, 4, 8, 16][(attempt - 1).clamp(0, 4)];
           final pieceNote = kHlsRecoveryV2 && error is _SegmentFailure
               ? ' · ${error.short}'
               : '';
@@ -2453,12 +2455,23 @@ class DownloadService {
       options: Options(
         responseType: ResponseType.plain,
         headers: h,
-        validateStatus: (s) => s != null && (s == 200 || s == 206 || s == 400),
+        validateStatus: (s) =>
+            s != null && (s == 200 || s == 206 || s == 400 || s == 408 || s == 429 ||
+                (s >= 500 && s < 600)),
       ),
     );
     final status = response.statusCode ?? 0;
     if (status == 400) {
       throw DownloadException('Bad request (400): the link is not a valid video.');
+    }
+    if (status == 408) {
+      throw DownloadException('Request timed out (408).');
+    }
+    if (status == 429) {
+      throw DownloadException('Too many requests (429): slow down.');
+    }
+    if (status >= 500 && status < 600) {
+      throw DownloadException('Server error ($status).');
     }
     if (status == 401) {
       throw DownloadException('Server refused the download (401).');
