@@ -1,14 +1,12 @@
 {
-  "version": "0.2.20",
-  "build": 10327,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.20/app-release.apk",
-  "sha256": "4a54a1c047ef4c9dd78a9d55a9d6347bbf1f8b6f0b83f34ce86b6be5edb6fdfb",
+  "version": "0.2.21",
+  "build": 10328,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.21/app-release.apk",
+  "sha256": "3ebb4747099d48d21a206d2055658e4aae4b3e63321a6e955a06e703382527dc",
   "sizeBytes": 169686841,
   "changelog": [
-    "Make downloads retry harder on unstable networks",
-    "Report HTTP 400 clearly and stop retrying it",
     "Merge branch 'main' of https://github.com/maxlander2004/vesper-player into freebuff/b10f0b64dc2b33d19f066d51",
-    "Add a module network access toggle (sandbox slice)",
-    "Refresh check.json for v0.2.18 [skip ci]"
+    "Simplify recent changes and drop Origin from default headers",
+    "Refresh check.json for v0.2.19 [skip ci]"
   ]
 }
