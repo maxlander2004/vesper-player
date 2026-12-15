@@ -596,19 +596,6 @@ class _DownloadsV2State extends State<_DownloadsV2> {
         .where((e) => !_pendingDelete.contains(e.key))
         .toList(growable: false);
     final counts = downloadCounts(items);
-    var queuedBytes = 0;
-    var queuedIsEstimate = false;
-    for (final e in items) {
-      if (e.status == 'queued' ||
-          e.status == 'paused' ||
-          e.status == 'running' ||
-          e.status == 'preparing') {
-        if (e.bytesTotal > 0) {
-          queuedBytes += e.bytesTotal;
-          if (e.totalIsEstimate) queuedIsEstimate = true;
-        }
-      }
-    }
     if (_filter != 'all' && (counts[_filter] ?? 0) == 0) {
       _filter = 'all';
     }
@@ -681,8 +668,6 @@ class _DownloadsV2State extends State<_DownloadsV2> {
             count: items.length,
             done: _doneBytes,
             active: _activeBytes,
-            queued: queuedBytes,
-            queuedIsEstimate: queuedIsEstimate,
             loaded: _diskLoaded,
           ),
           _FilterRow(
@@ -906,10 +891,8 @@ class _DownloadsV2State extends State<_DownloadsV2> {
               if (source.isNotEmpty) _DetailRow('Source', source),
               _DetailRow(
                 'Size',
-                entry.bytesTotal > 0
-                    ? '${formatBytes(entry.bytesDone)} of '
-                        '${entry.totalIsEstimate ? '~' : ''}'
-                        '${formatBytes(entry.bytesTotal)}'
+                sizeLine(entry).isNotEmpty
+                    ? sizeLine(entry)
                     : formatBytes(entry.bytesDone),
               ),
               _DetailRow(
@@ -1017,8 +1000,6 @@ class _StorageStrip extends StatelessWidget {
     required this.count,
     required this.done,
     required this.active,
-    required this.queued,
-    required this.queuedIsEstimate,
     required this.loaded,
   });
 
@@ -1027,8 +1008,6 @@ class _StorageStrip extends StatelessWidget {
   final int count;
   final int done;
   final int active;
-  final int queued;
-  final bool queuedIsEstimate;
   final bool loaded;
 
   @override
@@ -1036,12 +1015,9 @@ class _StorageStrip extends StatelessWidget {
     final theme = Theme.of(context);
     final freeText = free == null ? '' : '${formatBytes(free!)} free';
     final downloads = '$count download${count == 1 ? '' : 's'}';
-    final queuedText = queued > 0
-        ? 'Total queued ${queuedIsEstimate ? '~' : ''}${formatBytes(queued)}'
-        : null;
+    // No queued total: the strip shows only what is on disk and what is free.
     final subtitle = [
       downloads,
-      if (queuedText != null) queuedText,
       if (freeText.isNotEmpty) freeText,
     ].join('  ·  ');
     return Container(
@@ -1322,7 +1298,7 @@ class _DownloadRow extends StatelessWidget {
     // total, show a static (non-animated) bar.
     final progress = entry.status == 'preparing'
         ? null
-        : (entry.bytesTotal > 0 ? entry.progress : 0.0);
+        : (entry.bytesTotal > 0 ? entry.progress : null);
 
     return Material(
       color: selected && selectMode
@@ -1715,6 +1691,9 @@ class _PosterThumb extends StatelessWidget {
             : Image.network(
                 url,
                 fit: BoxFit.cover,
+                // Decode at thumb size: a full poster per row is what made a
+                // long download list use hundreds of MB and close the app.
+                cacheWidth: (size * 3).round(),
                 errorBuilder: (_, __, ___) => Container(
                   color: const Color(0xFF1C1E27),
                   alignment: Alignment.center,
@@ -1768,6 +1747,7 @@ class _PosterThumb extends StatelessWidget {
                     : Image.network(
                         url,
                         fit: BoxFit.cover,
+                        cacheWidth: (size * 3).round(),
                         errorBuilder: (_, __, ___) => Container(
                           color: const Color(0xFF1C1E27),
                         ),
@@ -2545,7 +2525,7 @@ class _Subtitle extends StatelessWidget {
             Text(
               '${entry.status} · ${entry.quality} · '
               '${done > 0 ? formatBytes(done) : 'starting'}'
-              '${total > 0 && done <= total ? ' / ${entry.totalIsEstimate ? '~' : ''}${formatBytes(total)} - $percent%' : (total > 0 ? ' downloaded' : ' downloaded')}',
+              '${total > 0 ? ' - $percent%' : ''}',
               style: const TextStyle(fontSize: 11, color: Colors.white38),
             ),
             if (speed > 0 && total > 0) ...[

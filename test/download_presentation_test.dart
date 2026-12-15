@@ -32,14 +32,14 @@ DownloadEntry entry({
 
 void main() {
   group('sizeLine', () {
-    test('adds ~ only while the total is an estimate', () {
+    test('never prints the total, estimate or not', () {
       expect(
         sizeLine(entry(done: 19 * 1024 * 1024, total: 171 * 1024 * 1024, estimate: true)),
-        '19.0 MB / ~171.0 MB',
+        '19.0 MB',
       );
       expect(
         sizeLine(entry(done: 19 * 1024 * 1024, total: 171 * 1024 * 1024)),
-        '19.0 MB / 171.0 MB',
+        '19.0 MB',
       );
     });
 
@@ -132,14 +132,21 @@ void main() {
   });
 
   group('status line', () {
-    test('running carries size, speed and eta in that order', () {
+    test('running shows only the bytes reached and the speed', () {
       final line = statusLineFor(
         entry(done: 20 * 1024 * 1024, total: 171 * 1024 * 1024, speed: 1200000),
       );
       expect(line.label, 'Downloading');
-      expect(line.segments.first, '20.0 MB / 171.0 MB');
-      expect(line.segments[1], '1.1 MB/s');
-      expect(line.segments.last, contains('min'));
+      expect(line.segments, ['20.0 MB', '1.1 MB/s']);
+      expect(line.full, 'Downloading · 20.0 MB · 1.1 MB/s');
+      expect(line.full, isNot(contains('171')));
+    });
+
+    test('a queued row shows no planned size', () {
+      final line = statusLineFor(
+        entry(status: 'queued', total: 171 * 1024 * 1024, estimate: true),
+      );
+      expect(line.full, 'Queued');
     });
 
     test('a preparing row says Starting without a size', () {
@@ -156,7 +163,7 @@ void main() {
       final line = statusLineFor(
         entry(status: 'paused', done: 7 * 1024 * 1024, total: 171 * 1024 * 1024, speed: 0),
       );
-      expect(line.full, 'Paused · 7.0 MB / 171.0 MB');
+      expect(line.full, 'Paused · 7.0 MB');
     });
 
     test('completed carries size, quality and source', () {

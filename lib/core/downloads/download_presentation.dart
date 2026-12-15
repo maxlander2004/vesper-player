@@ -47,8 +47,8 @@ int bytesOnDisk(DownloadEntry entry, {int? fileLength}) {
   return entry.bytesDone > 0 ? entry.bytesDone : 0;
 }
 
-/// "19.7 MB / ~171 MB", "171 MB" when finished or when the total is unknown.
-/// Never "0 / 0": an unknown total is left off instead of printed as zero.
+/// Only the bytes reached so far: "19.7 MB". The total is never printed, so a
+/// row never reads "19.7 MB / ~171 MB". Never "0 / 0" either.
 String sizeLine(DownloadEntry entry) {
   final done = entry.bytesDone;
   final total = entry.bytesTotal;
@@ -57,11 +57,9 @@ String sizeLine(DownloadEntry entry) {
   // print "0 B · estimating size…" for an idle row.
   if (total <= 0 && done <= 0) return '';
   if (total <= 0) return '${formatBytes(done)} · size unknown';
-  // Never show a total equal to the bytes downloaded while running.
-  if (total == done && entry.status != 'done') return formatBytes(done);
-  if (done <= 0) return '${entry.totalIsEstimate ? '~' : ''}${formatBytes(total)}';
-  return '${formatBytes(done)} / '
-      '${entry.totalIsEstimate ? '~' : ''}${formatBytes(total)}';
+  // Only the bytes downloaded so far are shown; the total is never displayed.
+  if (done <= 0) return '';
+  return formatBytes(done);
 }
 
 /// "1.2 MB/s", or null when the row is not transferring.
@@ -121,7 +119,6 @@ StatusLine statusLineFor(DownloadEntry entry) {
         segments: [
           if (sizeLine(entry).isNotEmpty) sizeLine(entry),
           if (speedLine(entry) != null) speedLine(entry)!,
-          if (etaLine(entry) != null) etaLine(entry)!,
         ],
       );
     case DownloadPhase.paused:
@@ -130,13 +127,8 @@ StatusLine statusLineFor(DownloadEntry entry) {
         segments: [if (sizeLine(entry).isNotEmpty) sizeLine(entry)],
       );
     case DownloadPhase.queued:
-      return StatusLine(
-        label: 'Queued',
-        segments: [
-          if (entry.bytesTotal > 0 && entry.bytesDone <= 0)
-            '${entry.totalIsEstimate ? '~' : ''}${formatBytes(entry.bytesTotal)}',
-        ],
-      );
+      // No planned size: a queued row shows only its state.
+      return const StatusLine(label: 'Queued');
     case DownloadPhase.done:
       final quality = entry.quality.trim();
       final source = _sourceLabel(entry);
