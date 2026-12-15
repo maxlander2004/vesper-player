@@ -311,6 +311,8 @@ jobs:
                   '            storePassword = (project.findProperty("vesper.storePassword") ?: "android") as String\n'
                   '            keyAlias = (project.findProperty("vesper.keyAlias") ?: "androiddebugkey") as String\n'
                   '            keyPassword = (project.findProperty("vesper.keyPassword") ?: "android") as String\n'
+                  '            enableV1Signing = true\n'
+                  '            enableV2Signing = true\n'
                   '        }\n'
                   '    }\n\n    buildTypes {'
               )
