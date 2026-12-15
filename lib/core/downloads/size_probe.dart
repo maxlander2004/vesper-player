@@ -1535,9 +1535,12 @@ class SourceInfoService {
             statusCode: status,
           );
         }
+        final reason = status >= 400
+            ? 'Server returned HTTP $status'
+            : 'Not an HLS playlist';
         return _ProbeAttempt(
           status: 'unknown',
-          reason: 'Not an HLS playlist',
+          reason: reason,
           source: 'HLS estimate',
           profileIndex: profileIndex,
           statusCode: status,

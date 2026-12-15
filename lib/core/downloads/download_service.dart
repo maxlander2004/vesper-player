@@ -1182,7 +1182,9 @@ class DownloadService {
           final errText = error.toString().toLowerCase();
           if (errText.contains('refused the download') ||
               errText.contains('(403)') ||
-              errText.contains('(401)')) {
+              errText.contains('(401)') ||
+              errText.contains('(400)') ||
+              errText.contains('bad request (400)')) {
             rethrow;
           }
           attempt++;
@@ -2451,10 +2453,13 @@ class DownloadService {
       options: Options(
         responseType: ResponseType.plain,
         headers: h,
-        validateStatus: (s) => s != null && (s == 200 || s == 206),
+        validateStatus: (s) => s != null && (s == 200 || s == 206 || s == 400),
       ),
     );
     final status = response.statusCode ?? 0;
+    if (status == 400) {
+      throw DownloadException('Bad request (400): the link is not a valid video.');
+    }
     if (status == 401) {
       throw DownloadException('Server refused the download (401).');
     }
