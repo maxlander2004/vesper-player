@@ -1,10 +1,12 @@
 {
-  "version": "0.2.19",
-  "build": 10324,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.19/app-release.apk",
-  "sha256": "a7177d8f93098d86153dc68e8521c7782f0aa375f38e3133b46ad1342dfa93c2",
-  "sizeBytes": 169686845,
+  "version": "0.2.21",
+  "build": 10328,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.21/app-release.apk",
+  "sha256": "3ebb4747099d48d21a206d2055658e4aae4b3e63321a6e955a06e703382527dc",
+  "sizeBytes": 169686841,
   "changelog": [
-    "Add a Save button to the crash log dialog"
+    "Merge branch 'main' of https://github.com/maxlander2004/vesper-player into freebuff/b10f0b64dc2b33d19f066d51",
+    "Simplify recent changes and drop Origin from default headers",
+    "Refresh check.json for v0.2.19 [skip ci]"
   ]
 }
