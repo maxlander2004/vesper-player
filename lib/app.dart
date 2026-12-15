@@ -26,6 +26,11 @@ class VesperApp extends StatelessWidget {
       title: 'Vesper',
       debugShowCheckedModeBanner: false,
       themeMode: ThemeMode.dark,
+      builder: (context, child) => Material(
+        color: Colors.transparent,
+        type: MaterialType.transparency,
+        child: child ?? const SizedBox.shrink(),
+      ),
       theme: _theme(),
       darkTheme: _theme(),
       home: const Shell(),
