@@ -1412,7 +1412,10 @@ class _DetailScreenState extends State<DetailScreen> {
             if (_busy)
               Positioned.fill(
                 child: Container(
-                  color: Colors.black54,
+                  color: Theme.of(context)
+                      .colorScheme
+                      .scrim
+                      .withValues(alpha: 0.54),
                   alignment: Alignment.center,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -1550,11 +1553,17 @@ class _DetailScreenState extends State<DetailScreen> {
                 else
                   _placeholder(),
                 Container(
-                  decoration: const BoxDecoration(
+                  decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: [Colors.transparent, Colors.black87],
+                      colors: [
+                        Colors.transparent,
+                        Theme.of(context)
+                            .colorScheme
+                            .scrim
+                            .withValues(alpha: 0.87),
+                      ],
                     ),
                   ),
                 ),
@@ -1782,7 +1791,7 @@ class _DetailScreenState extends State<DetailScreen> {
                         color: entry?.status == 'done'
                             ? Theme.of(context).colorScheme.tertiary
                             : entry?.status == 'failed'
-                                ? Colors.redAccent
+                                ? Theme.of(context).colorScheme.error
                                 : Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
                       ),
                     ),
@@ -2048,7 +2057,10 @@ class _DetailScreenState extends State<DetailScreen> {
           if (_busy)
             Positioned.fill(
               child: Container(
-                color: Colors.black54,
+                color: Theme.of(context)
+                    .colorScheme
+                    .scrim
+                    .withValues(alpha: 0.54),
                 alignment: Alignment.center,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -3390,7 +3402,7 @@ class _ConnectionDiagnosisSheetState extends State<_ConnectionDiagnosisSheet> {
                         size: 16,
                         color: step.ok
                             ? Theme.of(context).colorScheme.tertiary
-                            : Colors.redAccent,
+                            : Theme.of(context).colorScheme.error,
                       ),
                       const SizedBox(width: 8),
                       Expanded(

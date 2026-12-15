@@ -1336,6 +1336,14 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (state == AppLifecycleState.resumed) {
       unawaited(
           SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky));
+      return;
+    }
+    // The system can kill a backgrounded app without ever calling dispose.
+    // Save the position now, while the player still has it, so the resume
+    // point does not lose the last few seconds.
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      unawaited(_saveProgress());
     }
   }
 
@@ -1349,6 +1357,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       unawaited(s.cancel());
     }
     _subs.clear();
+    // dispose cannot await. _saveProgress reads the position before its first
+    // await, so the values are captured here and the write completes in the
+    // running isolate. The lifecycle save above covers an app kill.
     unawaited(_saveProgress());
     _player.dispose();
     unawaited(WakelockPlus.disable());

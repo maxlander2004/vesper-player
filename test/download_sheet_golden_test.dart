@@ -89,7 +89,10 @@ void main() {
   if (!autoUpdateGoldenFiles) {
     goldenFileComparator = _TolerantGoldenFileComparator(
       Uri.parse('test/download_sheet_golden_test.dart'),
-      tolerance: 0.02,
+      // Widget tests draw text with the bundled test font, so the picture is
+      // the same on every machine. A small tolerance still absorbs a rounding
+      // difference in a single pixel row.
+      tolerance: 0.005,
     );
   }
 

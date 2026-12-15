@@ -387,11 +387,11 @@ class AppState extends ChangeNotifier {
         final v = prefs.getInt('player_skip_intro_seconds');
         if (v != null) map[_kPlayerSkipIntro] = '$v';
       }
-      // active plugin
-      final activePlugin = prefs.getString('_kActivePlugin');
-      if (activePlugin != null && settings['activePlugin'] == null) {
-        map['activePlugin'] = activePlugin;
-      }
+      // The active plugin is not migrated here. PluginManager reads its own
+      // key (`active_plugin_id`) from the same preferences, so a copy in the
+      // settings table would be a second, unused source of truth. The old
+      // block read the literal string '_kActivePlugin', which is a constant
+      // name, not a key, and wrote a setting nothing reads.
       for (final e in map.entries) {
         await db.setSetting(e.key, e.value);
       }
