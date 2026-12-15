@@ -928,6 +928,15 @@ class DownloadService {
       // Download subtitles silently at the start of the job.
       try {
         await _downloadSubtitles(entry, jobDir, token);
+        // The subtitle step saves its own row. Carry that result into this run,
+        // or the finishing update below writes back the copy this run started
+        // with and erases the failure the user must see on the row.
+        for (final row in await _db.downloads()) {
+          if (row.id == current.id) {
+            current = current.copyWith(subtitleError: row.subtitleError ?? '');
+            break;
+          }
+        }
       } catch (e, s) {
         AppLog.caught('download subtitles at job start', e, s);
       }
