@@ -2,6 +2,15 @@
 
 One line per change. Newest first.
 
+- Keep a subtitle failure on the download row when the video finishes, instead of writing back the copy from before the subtitles ran.
+- Record native Android crashes in the in-app crash log.
+- Log update-check and update-download failures instead of dropping them.
+- Log why a module home feed or live list stays empty.
+- Save the player position when the app goes to the background, so an app kill does not lose the last few seconds.
+- Run the unit and widget tests in the Android release workflow before the build.
+- Remove the dead active-plugin migration that read a constant name as a key.
+- Use theme colours for the busy scrim, the poster fade and the error tint, and tighten the golden tolerance to 0.5%.
+- Add `docs/DEVICE-CHECKS.md` with the checks that need a phone.
 - Show only the bytes a download has reached in the Downloads row, with no total, and drop the queued total from the storage strip.
 - Decode download thumbnails at thumb size, so a long download list no longer holds a full poster per row in memory.
 - Show the app before the catalogue finishes loading, and time out slow catalogue metadata requests quickly, so a bad network can no longer freeze the launch screen.
