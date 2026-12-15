@@ -176,6 +176,7 @@ jobs:
 
           import android.app.PictureInPictureParams
           import android.os.Build
+          import android.os.Bundle
           import android.util.Rational
           import io.flutter.embedding.android.FlutterActivity
           import io.flutter.embedding.engine.FlutterEngine
@@ -186,6 +187,29 @@ jobs:
               private val castChannel = "vesper/cast"
               private val webViewChannel = "vesper/webview"
               private var pipPlaying = false
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  installCrashHandler()
+                  super.onCreate(savedInstanceState)
+              }
+
+              /// A native crash never reaches Dart. Write it where the in-app
+              /// crash log can show it, then let Android handle it as usual.
+              private fun installCrashHandler() {
+                  val previous = Thread.getDefaultUncaughtExceptionHandler()
+                  Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+                      try {
+                          java.io.File(filesDir, "native_crash.log").appendText(
+                              "--- " + java.util.Date() + " ---\n" +
+                                  thread.name + ": " + error.javaClass.name + ": " +
+                                  (error.message ?: "") + "\n" +
+                                  android.util.Log.getStackTraceString(error) + "\n\n"
+                          )
+                      } catch (ignored: Throwable) {
+                      }
+                      previous?.uncaughtException(thread, error)
+                  }
+              }
 
               override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
                   super.configureFlutterEngine(flutterEngine)
@@ -346,6 +370,12 @@ jobs:
 
       - name: Resolve dependencies
         run: flutter pub get
+
+      # The unit and widget tests used to run only on a developer machine, so a
+      # broken test could still reach a release. They are fast and need no
+      # device, so they gate the build.
+      - name: Unit and widget tests
+        run: flutter test
 
       - name: Analyze (advisory, not a gate)
         continue-on-error: true
