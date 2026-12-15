@@ -1,16 +1,10 @@
 {
-  "version": "0.2.18",
-  "build": 10323,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.18/app-release.apk",
-  "sha256": "d255cc166c972c5b56a4523a0a47eb63def06cfa0c9b7243f1173038587b36a5",
+  "version": "0.2.19",
+  "build": 10324,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.19/app-release.apk",
+  "sha256": "a7177d8f93098d86153dc68e8521c7782f0aa375f38e3133b46ad1342dfa93c2",
   "sizeBytes": 169686845,
   "changelog": [
-    "Replace the launcher icon with the new teal sun design",
-    "Document the device checks and the changelog",
-    "Save progress in the background and use theme colours",
-    "Log update and module failures instead of dropping them",
-    "Record native crashes and run the tests in the release workflow",
-    "Keep a subtitle failure on the download row",
-    "Refresh check.json for v0.2.17 [skip ci]"
+    "Add a Save button to the crash log dialog"
   ]
 }
