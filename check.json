@@ -1,12 +1,11 @@
 {
-  "version": "0.2.23",
-  "build": 10330,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.23/app-release.apk",
-  "sha256": "739d4acf90eb78260aa6e006e7214dd390c331f14b173eeb1be26b1b0a7e1735",
-  "sizeBytes": 169686841,
+  "version": "0.2.24",
+  "build": 10331,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.24/app-release.apk",
+  "sha256": "5367d3ce8336962a622ba817033616d02488f4cd7f36685de3a461c3430a0106",
+  "sizeBytes": 169717447,
   "changelog": [
-    "Merge branch 'main' of https://github.com/maxlander2004/vesper-player into freebuff/b10f0b64dc2b33d19f066d51",
-    "Remove the broken Build APK workflow",
-    "Refresh check.json for v0.2.22 [skip ci]"
+    "Enable v1 (JAR) signing in the release APK",
+    "Refresh check.json for v0.2.23 [skip ci]"
   ]
 }
