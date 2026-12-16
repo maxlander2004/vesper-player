@@ -2,6 +2,9 @@
 
 One line per change. Newest first.
 
+- Retry each failed HLS piece with backoff, so a timeout or a dropped connection recovers and the download resumes from the last written piece.
+- Try other header profiles on a 400 answer and refresh an expired link once before a download fails.
+- Stop a pause or a failed piece from writing worker errors to the crash log.
 - Keep a subtitle failure on the download row when the video finishes, instead of writing back the copy from before the subtitles ran.
 - Record native Android crashes in the in-app crash log.
 - Log update-check and update-download failures instead of dropping them.

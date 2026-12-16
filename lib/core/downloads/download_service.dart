@@ -67,12 +67,13 @@ class _SegmentFailure implements Exception {
 
   String get host => Uri.tryParse(url)?.host ?? '';
 
-  /// A signed link that went stale usually answers 401/403/404/410, or hands
-  /// back an HTML/JSON page where a video piece was expected.
+  /// A signed link that went stale usually answers 400/401/403/404/410, or
+  /// hands back an HTML/JSON page where a video piece was expected.
   bool get looksExpired {
     final ct = contentType.toLowerCase();
     final text = message.toLowerCase();
-    return status == 401 ||
+    return status == 400 ||
+        status == 401 ||
         status == 403 ||
         status == 404 ||
         status == 410 ||
@@ -316,7 +317,8 @@ class DownloadService {
   // progress callback never overwrites it with a stale row copy.
   final Map<int, String> _hlsDoneJsonById = <int, String>{};
   final Map<int, int> _hlsResumeSegmentById = <int, int>{};
-        final Map<int, VariantChoice?> _lastPickedVariantById = <int, VariantChoice?>{};
+  final Map<int, VariantChoice?> _lastPickedVariantById =
+      <int, VariantChoice?>{};
 
   Stream<void> get changes => _changes.stream;
 
@@ -971,7 +973,8 @@ class DownloadService {
               );
               await _db.updateDownload(current);
               _changes.add(null);
-            } else if (entry.variantHeight != null && entry.variantHeight! > 0) {
+            } else if (entry.variantHeight != null &&
+                entry.variantHeight! > 0) {
               current = current.copyWith(quality: '${entry.variantHeight}p');
               await _db.updateDownload(current);
               _changes.add(null);
@@ -1156,8 +1159,7 @@ class DownloadService {
             );
             await _db.updateDownload(current);
             _changes.add(null);
-            final wifiOnly =
-                entry.wifiOnly || (_wifiOnlyById[id] ?? false);
+            final wifiOnly = entry.wifiOnly || (_wifiOnlyById[id] ?? false);
             await _waitForNetwork(wifiOnly, token);
             attempt = 0;
             continue;
@@ -1448,7 +1450,8 @@ class DownloadService {
         }
       }
     } catch (e, s) {
-      AppLog.caught('read the download row before saving subtitle result', e, s);
+      AppLog.caught(
+          'read the download row before saving subtitle result', e, s);
     }
     final debug = <String>[
       if ((latest.debugLog ?? '').trim().isNotEmpty) latest.debugLog!.trim(),
@@ -1622,8 +1625,7 @@ class DownloadService {
         rangeTotal > 0 &&
         entry.bytesTotal > 0 &&
         rangeTotal != entry.bytesTotal) {
-      final reason =
-          'Restart: total changed ${entry.bytesTotal}->$rangeTotal';
+      final reason = 'Restart: total changed ${entry.bytesTotal}->$rangeTotal';
       if (id != null) {
         await _db.updateDownload(entry.copyWith(
           status: 'paused',
@@ -1650,9 +1652,7 @@ class DownloadService {
         0;
     var total = rangeTotal != null && rangeTotal > 0
         ? rangeTotal
-        : (length > 0
-            ? (append ? existing + length : length)
-            : 0);
+        : (length > 0 ? (append ? existing + length : length) : 0);
     if (!credibleTotal) total = 0;
     // Never fall back to "bytes downloaded so far" as the total.
     if (total > 0 && total <= existing) {
@@ -1901,12 +1901,35 @@ class DownloadService {
     final segmentBuffers = <int, Uint8List>{};
     final completers =
         List<Completer<void>>.generate(total, (_) => Completer<void>());
+    // Mark every completer error as handled right away. If the writer stops on
+    // an earlier piece, the other workers still finish their in-flight pieces;
+    // without this listener their errors escape to the global error handler
+    // and land in the crash log even though they are not app crashes.
+    for (final completer in completers) {
+      unawaited(completer.future.catchError((Object _) {}));
+    }
     // Pre-complete already-done segments (resume): skip them.
     for (var i = 0; i < startSegment; i++) {
       completers[i].complete();
     }
 
     // Progress throttle is handled by caller's progress; we call per segment.
+    var stopWorkers = false;
+    Future<void> onPieceRetry(
+      int piece,
+      int retry,
+      String wait,
+      String reason,
+    ) async {
+      if (token.isCancelled || stopWorkers) return;
+      row = row.copyWith(
+        status: 'running',
+        speedBps: 0,
+        error: 'Retrying piece $piece (attempt $retry) · $reason · $wait',
+      );
+      await _db.updateDownload(row);
+      _changes.add(null);
+    }
 
     // Download worker.
     Future<void> downloadOne(int i) async {
@@ -1914,37 +1937,25 @@ class DownloadService {
       final seg = parsed.segments[i];
       try {
         // Init segment for fMP4 is handled separately before first segment.
-        var bytes = await _fetchBytes(seg.url, entry.headers, token, piece: i);
-        // Byte range handling is already in URL? No: apply Range header if needed.
+        // Byte-range pieces ask for their range in the same request, so the
+        // retry/backoff rules apply to them too.
+        Map<String, String>? extra;
         if (seg.byteRangeLength != null) {
-          // Re-fetch with Range if the URL itself is the full resource. We rely on
-          // _fetchBytes with a Range header by calling dio directly here.
-          final h = _mergedHeaders(entry.headers, seg.url);
           final offset = seg.byteRangeOffset ?? 0;
-          final end = offset + (seg.byteRangeLength ?? bytes.length) - 1;
-          h['Range'] = 'bytes=$offset-$end';
-          final resp = await _dio.get<List<int>>(
-            seg.url,
-            cancelToken: token,
-            options: Options(
-              responseType: ResponseType.bytes,
-              headers: h,
-              validateStatus: (s) => s != null,
-            ),
-          );
-          final rangeStatus = resp.statusCode ?? 0;
-          if (rangeStatus >= 400) {
-            throw _SegmentFailure(
-              piece: i,
-              url: seg.url,
-              status: rangeStatus,
-              contentType: resp.headers.value('content-type') ?? '',
-              bytes: resp.data?.length ?? 0,
-              message: 'HTTP $rangeStatus',
-            );
-          }
-          if (resp.data != null) bytes = Uint8List.fromList(resp.data!);
+          final end = offset + seg.byteRangeLength! - 1;
+          extra = {'Range': 'bytes=$offset-$end'};
         }
+        var bytes = await _fetchBytes(
+          seg.url,
+          entry.headers,
+          token,
+          piece: i,
+          extraHeaders: extra,
+          maxAttempts: 5,
+          isStopped: () => stopWorkers,
+          onRetry: (retry, wait, reason) =>
+              onPieceRetry(i, retry, wait, reason),
+        );
         // AES-128 decryption.
         if (seg.keyMethod == 'AES-128' && seg.keyUrl != null) {
           final keyBytes = await fetchKey(seg.keyUrl!, seg.keyIvHex);
@@ -1975,19 +1986,24 @@ class DownloadService {
           // already validated in _fetchBytes for non-range; for range we checked status.
         }
         segmentBuffers[i] = bytes;
-        completers[i].complete();
+        if (!completers[i].isCompleted) completers[i].complete();
       } on _SegmentFailure catch (failure) {
-        failures[i] = failure.forPiece(i);
+        // A pause or cancel is not a download failure: keep it out of the
+        // failure log and the row error.
+        if (!token.isCancelled) failures[i] = failure.forPiece(i);
         rethrow;
       } on Object catch (error) {
-        failures[i] = _SegmentFailure(
-          piece: i,
-          url: seg.url,
-          status: 0,
-          contentType: '',
-          bytes: 0,
-          message: _short(error),
-        );
+        if (!token.isCancelled &&
+            !(error is DioException && CancelToken.isCancel(error))) {
+          failures[i] = _SegmentFailure(
+            piece: i,
+            url: seg.url,
+            status: 0,
+            contentType: '',
+            bytes: 0,
+            message: _short(error),
+          );
+        }
         rethrow;
       }
     }
@@ -2007,7 +2023,7 @@ class DownloadService {
     final queue = <int>[for (var i = startSegment; i < total; i++) i];
     final workers = <Future<void>>[];
     Future<void> worker() async {
-      while (true) {
+      while (!stopWorkers && !token.isCancelled) {
         int? i;
         // pop
         if (queue.isEmpty) break;
@@ -2015,8 +2031,14 @@ class DownloadService {
         try {
           await downloadOne(i);
         } on Object catch (error) {
-          completers[i].completeError(error);
-          rethrow;
+          // Never rethrow here. The writer loop reports the failure through
+          // the completer; a worker future with no listener would send the
+          // error to the global handler and into the crash log.
+          stopWorkers = true;
+          if (!completers[i].isCompleted) {
+            completers[i].completeError(error);
+          }
+          break;
         }
       }
     }
@@ -2099,8 +2121,11 @@ class DownloadService {
         );
       }
     } catch (e) {
+      stopWorkers = true;
       await raf.flush();
       await raf.close();
+      // A paused or cancelled run is not a download failure.
+      if (token.isCancelled) rethrow;
       // On failure, keep .part for resume. Record the exact piece and answer.
       final pieceIndex = writeIndex;
       final failure = e is _SegmentFailure ? e : failures[pieceIndex];
@@ -2326,76 +2351,158 @@ class DownloadService {
     return out;
   }
 
+  static const List<int> _retryBackoffSeconds = [1, 2, 4, 8, 16];
+
+  bool _isRetryableStatus(int status) =>
+      status == 408 || status == 429 || (status >= 500 && status < 600);
+
+  Duration _retryDelay(int retry) {
+    final base = _retryBackoffSeconds[
+        (retry - 1).clamp(0, _retryBackoffSeconds.length - 1)];
+    return Duration(
+      seconds: base,
+      milliseconds: Random().nextInt(300),
+    );
+  }
+
+  /// Waits [delay], but wakes at once when the download is paused or cancelled.
+  Future<void> _sleepUnlessCancelled(Duration delay, CancelToken token) async {
+    if (token.isCancelled) throw DownloadException('Download cancelled.');
+    final done = Completer<void>();
+    final timer = Timer(delay, () {
+      if (!done.isCompleted) done.complete();
+    });
+    token.whenCancel.then((_) {
+      timer.cancel();
+      if (!done.isCompleted) done.complete();
+    });
+    await done.future;
+    if (token.isCancelled) throw DownloadException('Download cancelled.');
+  }
+
+  /// One request with per-piece retries. A stuck connection, a timeout or a
+  /// busy server is retried with backoff before the piece is called failed.
+  /// A 400 answer tries the other header profiles first, because some hosts
+  /// reject a Referer or Origin they do not expect.
   Future<Uint8List> _fetchBytes(
     String url,
     Map<String, String> headers,
     CancelToken token, {
     int? piece,
+    Map<String, String>? extraHeaders,
+    int maxAttempts = 4,
+    bool Function()? isStopped,
+    Future<void> Function(int retry, String wait, String reason)? onRetry,
   }) async {
-    final h = _mergedHeaders(headers, url);
-    Response<List<int>> resp;
-    try {
-      resp = await _dio.get<List<int>>(
-        url,
-        cancelToken: token,
-        options: Options(
-          responseType: ResponseType.bytes,
-          headers: h,
-          validateStatus: (s) => s != null,
-        ),
-      );
-    } on DioException catch (error) {
-      if (CancelToken.isCancel(error)) rethrow;
-      final status = error.response?.statusCode ?? 0;
-      final data = error.response?.data;
-      throw _SegmentFailure(
-        piece: piece,
-        url: url,
-        status: status,
-        contentType: error.response?.headers.value('content-type') ?? '',
-        bytes: data?.length ?? 0,
-        message:
-            status > 0 ? 'HTTP $status' : (error.message ?? 'Network error'),
-      );
+    final variants = _headerVariants(headers, url, extraHeaders: extraHeaders);
+    final attempts = maxAttempts < 1 ? 1 : maxAttempts;
+    var variant = 0;
+    var retry = 0;
+    bool stopped() => isStopped?.call() ?? false;
+    while (true) {
+      final attempt = retry + 1;
+      final h = variants[variant];
+      try {
+        final resp = await _dio.get<List<int>>(
+          url,
+          cancelToken: token,
+          options: Options(
+            responseType: ResponseType.bytes,
+            headers: h,
+            validateStatus: (s) => s != null,
+          ),
+        );
+        final status = resp.statusCode ?? 0;
+        final ct = resp.headers.value('content-type') ?? '';
+        final data = resp.data;
+        if (status >= 400) {
+          final failure = _SegmentFailure(
+            piece: piece,
+            url: url,
+            status: status,
+            contentType: ct,
+            bytes: data?.length ?? 0,
+            message: status == 403
+                ? 'Server refused'
+                : status == 410
+                    ? 'Link expired'
+                    : 'HTTP $status',
+          );
+          if (status == 400 && variant + 1 < variants.length) {
+            variant++;
+            continue;
+          }
+          if (!_isRetryableStatus(status) || attempt >= attempts) {
+            throw failure;
+          }
+          if (stopped()) throw failure;
+          final delay = _retryDelay(attempt);
+          await onRetry?.call(attempt, '${delay.inSeconds}s', failure.short);
+          await _sleepUnlessCancelled(delay, token);
+          retry++;
+          continue;
+        }
+        if (data == null) {
+          throw _SegmentFailure(
+            piece: piece,
+            url: url,
+            status: status,
+            contentType: ct,
+            bytes: 0,
+            message: 'Empty response body',
+          );
+        }
+        if (ct.toLowerCase().contains('text/html') || _looksJsonBytes(data)) {
+          throw _SegmentFailure(
+            piece: piece,
+            url: url,
+            status: status,
+            contentType: ct,
+            bytes: data.length,
+            message: 'HTML/JSON page instead of media',
+          );
+        }
+        return Uint8List.fromList(data);
+      } on DioException catch (error) {
+        if (CancelToken.isCancel(error) || token.isCancelled) rethrow;
+        final status = error.response?.statusCode ?? 0;
+        final data = error.response?.data;
+        final failure = _SegmentFailure(
+          piece: piece,
+          url: url,
+          status: status,
+          contentType: error.response?.headers.value('content-type') ?? '',
+          bytes: data?.length ?? 0,
+          message:
+              status > 0 ? 'HTTP $status' : (error.message ?? 'Network error'),
+        );
+        final retryable = status == 0 || _isRetryableStatus(status);
+        if (!retryable || attempt >= attempts || stopped()) throw failure;
+        final delay = _retryDelay(attempt);
+        await onRetry?.call(attempt, '${delay.inSeconds}s', failure.short);
+        await _sleepUnlessCancelled(delay, token);
+        retry++;
+        continue;
+      } on _SegmentFailure {
+        rethrow;
+      } on Object catch (error) {
+        if (token.isCancelled) rethrow;
+        final failure = _SegmentFailure(
+          piece: piece,
+          url: url,
+          status: 0,
+          contentType: '',
+          bytes: 0,
+          message: _short(error),
+        );
+        if (attempt >= attempts || stopped()) throw failure;
+        final delay = _retryDelay(attempt);
+        await onRetry?.call(attempt, '${delay.inSeconds}s', failure.short);
+        await _sleepUnlessCancelled(delay, token);
+        retry++;
+        continue;
+      }
     }
-    final status = resp.statusCode ?? 0;
-    final ct = resp.headers.value('content-type') ?? '';
-    final data = resp.data;
-    if (status >= 400) {
-      throw _SegmentFailure(
-        piece: piece,
-        url: url,
-        status: status,
-        contentType: ct,
-        bytes: data?.length ?? 0,
-        message: status == 403
-            ? 'Server refused'
-            : status == 410
-                ? 'Link expired'
-                : 'HTTP $status',
-      );
-    }
-    if (data == null) {
-      throw _SegmentFailure(
-        piece: piece,
-        url: url,
-        status: status,
-        contentType: ct,
-        bytes: 0,
-        message: 'Empty response body',
-      );
-    }
-    if (ct.toLowerCase().contains('text/html') || _looksJsonBytes(data)) {
-      throw _SegmentFailure(
-        piece: piece,
-        url: url,
-        status: status,
-        contentType: ct,
-        bytes: data.length,
-        message: 'HTML/JSON page instead of media',
-      );
-    }
-    return Uint8List.fromList(data);
   }
 
   /// Catches an error/JSON envelope served where a video piece was expected.
@@ -2409,23 +2516,66 @@ class DownloadService {
     return false;
   }
 
+  static bool _hasHeader(Map<String, String> headers, String name) =>
+      headers.keys.any((k) => k.toLowerCase() == name.toLowerCase());
+
   Map<String, String> _mergedHeaders(
-      Map<String, String> pluginHeaders, String url) {
+    Map<String, String> pluginHeaders,
+    String url, {
+    bool defaultReferer = true,
+  }) {
     final result = Map<String, String>.from(pluginHeaders);
     final uri = Uri.tryParse(url);
     // Never default Referer to the URL being requested (it may be a segment's
     // own URL). Default only to the origin.
-    if (uri != null && uri.host.isNotEmpty) {
+    if (defaultReferer &&
+        uri != null &&
+        uri.host.isNotEmpty &&
+        !_hasHeader(result, 'referer')) {
       // Only Referer by default: an Origin header on a plain GET can make
       // strict hosts answer 400, and modules already supply their own headers.
-      result.putIfAbsent('Referer', () => '${uri.scheme}://${uri.host}/');
+      result['Referer'] = '${uri.scheme}://${uri.host}/';
     }
-    result.putIfAbsent(
-      'User-Agent',
-      () =>
-          'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
-    );
+    if (!_hasHeader(result, 'user-agent')) {
+      result['User-Agent'] =
+          'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
+    }
     return result;
+  }
+
+  /// Header profiles to try in order. The first is the module's own headers
+  /// plus safe defaults; later ones drop the default Referer and then every
+  /// Referer/Origin, because some strict hosts answer 400 to those headers.
+  List<Map<String, String>> _headerVariants(
+    Map<String, String> pluginHeaders,
+    String url, {
+    Map<String, String>? extraHeaders,
+  }) {
+    final variants = <Map<String, String>>[];
+    void add(Map<String, String> headers) {
+      final candidate = Map<String, String>.from(headers);
+      if (extraHeaders != null) {
+        for (final entry in extraHeaders.entries) {
+          candidate.removeWhere(
+              (k, _) => k.toLowerCase() == entry.key.toLowerCase());
+          candidate[entry.key] = entry.value;
+        }
+      }
+      final same = variants.any((v) =>
+          v.length == candidate.length &&
+          v.entries.every((e) => candidate[e.key] == e.value));
+      if (!same) variants.add(candidate);
+    }
+
+    add(_mergedHeaders(pluginHeaders, url));
+    add(_mergedHeaders(pluginHeaders, url, defaultReferer: false));
+    final bare = _mergedHeaders(pluginHeaders, url, defaultReferer: false)
+      ..removeWhere((k, _) {
+        final lower = k.toLowerCase();
+        return lower == 'referer' || lower == 'origin';
+      });
+    add(bare);
+    return variants;
   }
 
   /// Reads at most [maxBytes] of a response body as text so an HTML player
@@ -2449,41 +2599,83 @@ class DownloadService {
     Map<String, String> headers,
     CancelToken token,
   ) async {
-    final h = _mergedHeaders(headers, url);
-    final response = await _dio.get<String>(
-      url,
-      cancelToken: token,
-      options: Options(
-        responseType: ResponseType.plain,
-        headers: h,
-        validateStatus: (s) =>
-            s != null && (s == 200 || s == 206 || s == 400 || s == 408 || s == 429 ||
-                (s >= 500 && s < 600)),
-      ),
-    );
-    final status = response.statusCode ?? 0;
-    if (status == 400) {
-      throw DownloadException('Bad request (400): the link is not a valid video.');
+    final variants = _headerVariants(headers, url);
+    const attempts = 4;
+    var variant = 0;
+    var retry = 0;
+    while (true) {
+      final attempt = retry + 1;
+      try {
+        final response = await _dio.get<String>(
+          url,
+          cancelToken: token,
+          options: Options(
+            responseType: ResponseType.plain,
+            headers: variants[variant],
+            validateStatus: (s) => s != null,
+          ),
+        );
+        final status = response.statusCode ?? 0;
+        if (status >= 400) {
+          // A 400 is often a header the host rejects: try the other header
+          // profiles before giving up on the link.
+          if (status == 400 && variant + 1 < variants.length) {
+            variant++;
+            continue;
+          }
+          if (_isRetryableStatus(status) && attempt < attempts) {
+            final delay = _retryDelay(attempt);
+            await _sleepUnlessCancelled(delay, token);
+            retry++;
+            continue;
+          }
+          throw DownloadException(_playlistError(status));
+        }
+        final finalUrl = response.realUri.toString();
+        return (text: response.data ?? '', url: finalUrl);
+      } on DioException catch (error) {
+        if (CancelToken.isCancel(error) || token.isCancelled) rethrow;
+        final status = error.response?.statusCode ?? 0;
+        if (status > 0) {
+          if (status == 400 && variant + 1 < variants.length) {
+            variant++;
+            continue;
+          }
+          if (!_isRetryableStatus(status) || attempt >= attempts) {
+            throw DownloadException(_playlistError(status));
+          }
+        } else if (attempt >= attempts) {
+          throw DownloadException(
+              'Network error: ${error.message ?? 'no connection'}');
+        }
+        final delay = _retryDelay(attempt);
+        await _sleepUnlessCancelled(delay, token);
+        retry++;
+        continue;
+      }
     }
-    if (status == 408) {
-      throw DownloadException('Request timed out (408).');
+  }
+
+  String _playlistError(int status) {
+    switch (status) {
+      case 400:
+        return 'Bad request (400): the server refused the link. '
+            'Reopen the episode and try another source.';
+      case 401:
+        return 'Server refused the download (401).';
+      case 403:
+        return 'Server refused the download (403).';
+      case 404:
+        return 'Link expired (404).';
+      case 408:
+        return 'Request timed out (408).';
+      case 410:
+        return 'Link expired (410).';
+      case 429:
+        return 'Too many requests (429): slow down.';
     }
-    if (status == 429) {
-      throw DownloadException('Too many requests (429): slow down.');
-    }
-    if (status >= 500 && status < 600) {
-      throw DownloadException('Server error ($status).');
-    }
-    if (status == 401) {
-      throw DownloadException('Server refused the download (401).');
-    }
-    if (status == 403) {
-      throw DownloadException('Server refused the download (403).');
-    }
-    if (status == 404) throw DownloadException('Link expired (404).');
-    if (status == 410) throw DownloadException('Link expired (410).');
-    final finalUrl = response.realUri.toString();
-    return (text: response.data ?? '', url: finalUrl);
+    if (status >= 500 && status < 600) return 'Server error ($status).';
+    return 'Server answered $status. Try another source.';
   }
 
   String _resolve(String base, String reference) {
@@ -2522,7 +2714,8 @@ class DownloadService {
     int index, [
     String ext = 'srt',
   ]) {
-    final lang = language.trim().isEmpty ? 'und' : language.trim().toLowerCase();
+    final lang =
+        language.trim().isEmpty ? 'und' : language.trim().toLowerCase();
     final qualifier = index <= 1 ? '' : ' (source $index)';
     final extension = ext.trim().isEmpty ? 'srt' : ext.trim().toLowerCase();
     return '$stem.$lang$qualifier.$extension';
@@ -2661,7 +2854,9 @@ class DownloadService {
     final text = error.toString().toLowerCase();
     // A page, a refusal or a "gone" answer usually means the signed link went
     // stale. The caller re-resolves once and resumes at the failed piece.
-    return text.contains('401') ||
+    return text.contains('bad request (400)') ||
+        text.contains('(400)') ||
+        text.contains('401') ||
         text.contains('403') ||
         text.contains('404') ||
         text.contains('410') ||
@@ -2674,7 +2869,13 @@ class DownloadService {
     if (_sourceResolver == null) return null;
     try {
       final source = await _sourceResolver(entry);
-      if (source == null || source.url.isEmpty || source.url == entry.url) {
+      if (source == null || source.url.isEmpty) {
+        return null;
+      }
+      // The same URL can work again with a fresh header profile, so only a
+      // truly identical answer is treated as no refresh.
+      if (source.url == entry.url &&
+          source.headers.toString() == entry.headers.toString()) {
         return null;
       }
       final label = [source.quality, source.serverName, entry.title]
@@ -2688,7 +2889,7 @@ class DownloadService {
       );
       return entry.copyWith(
         url: source.url,
-        headers: source.headers,
+        headers: probe.headers ?? source.headers,
         kind: source.isHls ? 'hls' : 'file',
         quality: source.quality.isNotEmpty ? source.quality : entry.quality,
         bytesTotal: probe.total > 0 ? probe.total : entry.bytesTotal,

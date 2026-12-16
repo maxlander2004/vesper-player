@@ -45,6 +45,10 @@ Send these details with the log:
    good file must sit next to the video as `Episode 1.en.srt`.
 6. A download row shows only the bytes reached (for example `552.8 MB`), with no
    total. The progress bar must only move forward.
+7. Start an HLS download on a slow or unstable network. A stalled piece must
+   show "Retrying piece N" and then continue. If the link is refused, the row
+   must try again with a fresh link or another server before it fails. Pause a
+   download and open Settings → Crash log: no `paused by user` entry may appear.
 
 ## Player
 
