@@ -351,18 +351,6 @@ class CatalogueClient {
     return target;
   }
 
-  /// Downloads a published package and returns its bytes. The installer
-  /// verifies before anything is written to disk.
-  Future<List<int>> fetchPackage(String url) async {
-    final response = await _dio.get<List<int>>(
-      url,
-      options: Options(responseType: ResponseType.bytes),
-    );
-    final data = response.data;
-    if (data == null) throw CatalogueException('Empty response for $url');
-    return data;
-  }
-
   (String, String) _parseRepository(String url) {
     final uri = Uri.tryParse(url.trim());
     if (uri == null || uri.host.isEmpty) {

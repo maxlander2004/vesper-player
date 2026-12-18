@@ -21,10 +21,6 @@ class WebViewSupport {
 
   static bool? _usable;
 
-  /// Last answer, or null before the first probe.
-  @visibleForTesting
-  static bool? get lastKnown => _usable;
-
   /// True when this device can run a WebView. Unknown platforms (tests, other
   /// operating systems) answer true, so nothing new can block them.
   static Future<bool> probe({bool refresh = false}) async {

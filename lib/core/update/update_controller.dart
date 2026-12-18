@@ -62,7 +62,6 @@ class UpdateController extends ChangeNotifier {
 
   UpdateState state = UpdateState.idle;
   UpdateState get status => state;
-  UpdateState get updateState => state;
   UpdateState get currentState => state;
   UpdateInfo? info;
   String? version;
@@ -539,6 +538,4 @@ class UpdateController extends ChangeNotifier {
 
   // Aliases for compatibility with callers/tests.
   Future<void> checkForUpdate() => check();
-  Future<void> downloadUpdate() => download();
-  Future<void> installUpdate() => install();
 }

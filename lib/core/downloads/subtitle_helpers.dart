@@ -278,14 +278,6 @@ String _vttTimeToSrt(String t) {
   return s;
 }
 
-/// Scans a directory for sidecar subtitle files sharing the given video stem.
-/// Returns list of {path, language, label}.
-List<Map<String, String>> scanSidecarSubtitles(String dirPath, String stem) {
-  // Pure helper cannot access filesystem; return empty. Actual scanning done
-  // by caller. Kept for API symmetry.
-  return const [];
-}
-
 /// ISO code -> readable name.
 String subtitleLanguageName(String code) {
   const names = <String, String>{

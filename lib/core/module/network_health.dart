@@ -31,26 +31,12 @@ class HostHealth {
     return f.reason;
   }
 
-  static bool isFailed(String host) => reasonFor(host) != null;
-
   static void record(String host, String reason) {
     if (host.isEmpty || reason.isEmpty) return;
     _failures[host] = _HostFailure(reason, DateTime.now());
   }
 
   static void clear(String host) => _failures.remove(host);
-  static void clearAll() => _failures.clear();
-
-  // Mirror registry: original host -> alternate base URLs.
-  static final Map<String, List<String>> _mirrors = <String, List<String>>{};
-
-  static void registerMirrors(String host, List<String> mirrors) {
-    if (host.isEmpty || mirrors.isEmpty) return;
-    _mirrors[host] = List<String>.from(mirrors);
-  }
-
-  static List<String> mirrorsFor(String host) =>
-      _mirrors[host] ?? const <String>[];
 }
 
 /// Maps a Dio/Socket failure to a plain-English reason. Never returns "HTTP 0".

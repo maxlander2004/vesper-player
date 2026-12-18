@@ -24,13 +24,9 @@ class PlayerGestureConfig {
   static const Duration doubleTapWindow = Duration(milliseconds: 600);
   static const Duration holdToSpeedDelay = Duration(milliseconds: 280);
   static const Duration controlsAutoHide = Duration(seconds: 3);
-  static const Duration sideBarFade = Duration(milliseconds: 1500);
   static const double minSpeed = 0.25;
   static const double maxSpeed = 4.0;
-  static const double speedStep = 0.25;
   static const int seekSeconds = 10;
-  static const double minZoom = 0.95;
-  static const double maxZoom = 4.0;
 }
 
 class SynthetiqControls extends StatefulWidget {

@@ -1074,14 +1074,6 @@ class SourceInfoService {
     _debugResults.clear();
   }
 
-  /// Last successful probe for a URL, if it is still cached.
-  ProbeResult? cachedFor(SourceProbeRequest request) {
-    final cached = _cache[_key(request)];
-    if (cached == null) return null;
-    if (DateTime.now().difference(cached.at) >= cacheTtl) return null;
-    return cached.result;
-  }
-
   Future<ProbeResult> _run(SourceProbeRequest request, String key) async {
     final host = _hostOf(request.url);
     final started = DateTime.now();

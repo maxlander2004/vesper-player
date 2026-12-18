@@ -41,8 +41,6 @@ class PlayerQueueSheet extends StatefulWidget {
   State<PlayerQueueSheet> createState() => _PlayerQueueSheetState();
 }
 
-typedef QueueSheet = PlayerQueueSheet;
-typedef EpisodeQueueSheet = PlayerQueueSheet;
 
 class _QueueEntry {
   const _QueueEntry({

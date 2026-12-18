@@ -139,10 +139,6 @@ class AppState extends ChangeNotifier {
       <String, PluginSourceDiagnostics>{};
   static const int _maxLiveRuntimes = 4;
 
-  /// The most recently used module runtime, exposed so the UI can keep its
-  /// WebView attached to the widget tree (an unattached WebView never runs JS).
-  ModuleRuntime? get currentRuntime => _runtime;
-
   /// Every live module runtime, so the UI can attach all of their WebViews.
   List<ModuleRuntime> get liveRuntimes => List<ModuleRuntime>.unmodifiable(
         _runtimeOrder.map((id) => _runtimes[id]).whereType<ModuleRuntime>(),
@@ -188,9 +184,6 @@ class AppState extends ChangeNotifier {
   List<RepositorySourceStatus> get repositorySourceStatuses =>
       List<RepositorySourceStatus>.unmodifiable(_repositorySourceStatuses);
 
-  Map<String, String> get repositoryErrors =>
-      Map<String, String>.unmodifiable(_repositoryErrors);
-
   static String normalizeRepositoryUrl(String value) {
     var url = value.trim();
     while (url.endsWith('/')) {
@@ -212,7 +205,6 @@ class AppState extends ChangeNotifier {
     return segments.length >= 2;
   }
 
-  CatalogueSnapshot? get lastSuccessfulCatalogue => _lastSuccessfulSnapshot;
   String get updateUrl =>
       settings[_kUpdateUrl] ?? UpdateChecker.defaultCheckUrl;
   bool get wifiOnly => settings[_kWifiOnly] == '1';
@@ -1121,18 +1113,6 @@ class AppState extends ChangeNotifier {
 
   Future<void> clearSearchHistory() => db.clearSearchHistory();
 
-  Set<String> get selectedSearchPlugins {
-    final raw = settings['search.selectedPlugins'];
-    if (raw == null || raw.isEmpty) return <String>{};
-    return raw.split(',').where((e) => e.isNotEmpty).toSet();
-  }
-
-  Set<String> get selectedSearchTypes {
-    final raw = settings['search.selectedTypes'];
-    if (raw == null || raw.isEmpty) return {'movie', 'series', 'anime'};
-    return raw.split(',').where((e) => e.isNotEmpty).toSet();
-  }
-
   Future<void> saveSearchSelection(
       Set<String> plugins, Set<String> types) async {
     await setSetting('search.selectedPlugins', plugins.join(','));
@@ -1141,10 +1121,6 @@ class AppState extends ChangeNotifier {
 
   /// The compact downloads layout, unless this device turned it off.
   bool get downloadsV2 => kDownloadsV2 && settings['downloads.v2'] != '0';
-
-  /// Single-file downloads: every download becomes one playable file.
-  bool get singleFileDownloads =>
-      kSingleFileDownloads && settings['downloads.singleFile'] != '0';
 
   /// Multi-select on the Downloads screen.
   bool get downloadsMultiSelect =>
@@ -1198,22 +1174,6 @@ class AppState extends ChangeNotifier {
   String get playerHwdec => settings[_kPlayerHwdec] ?? 'auto';
   String get playerSubtitleSize => settings[_kPlayerSubtitleSize] ?? 'medium';
   bool get playerSubtitleBg => settings[_kPlayerSubtitleBg] != '0';
-
-  /// Update download progress UI.
-  bool get updateProgressUI =>
-      kUpdateProgressUI && settings['update.progressUI'] != '0';
-
-  /// Redesigned player controls.
-  bool get playerControlsV2 =>
-      kPlayerControlsV2 && settings['player.controlsV2'] != '0';
-
-  /// Download state badges on episode rows.
-  bool get downloadBadges =>
-      kDownloadBadges && settings['downloads.badges'] != '0';
-
-  /// Live update download indicator.
-  bool get updateIndicator =>
-      kUpdateIndicator && settings['update.indicator'] != '0';
 
   /// Safe resume: never discard a partial download unless the user asks.
   bool get safeResume => kSafeResume && settings['downloads.safeResume'] != '0';
@@ -1690,17 +1650,6 @@ class AppState extends ChangeNotifier {
     if (go != true) return false;
     await Permission.manageExternalStorage.request();
     return true;
-  }
-
-  Future<void> resetRepositoryUrl() async {
-    await setSetting(_kRepositoryUrl, CatalogueClient.defaultRepositoryUrl);
-    await refreshCatalogue();
-  }
-
-  Future<void> resetSecondaryRepositoryUrl() async {
-    await setSetting(_kSecondaryRepositoryUrl, '');
-    await setSetting(_kRepositorySources, '');
-    await refreshCatalogue();
   }
 
   Future<void> addRepositorySource(String url) async {

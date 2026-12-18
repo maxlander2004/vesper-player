@@ -365,15 +365,20 @@ class UpdateChecker {
     );
 
     final expected = info.sha256;
-    if (expected != null && expected.isNotEmpty) {
-      final digest = sha256.convert(await target.readAsBytes()).toString();
-      if (digest.toLowerCase() != expected.toLowerCase()) {
-        await target.delete();
-        throw StateError(
-          'The downloaded update did not match its published checksum and was '
-          'deleted.',
-        );
-      }
+    if (expected == null || expected.isEmpty) {
+      await target.delete();
+      throw StateError(
+        'The release did not publish a checksum. Refusing to install an '
+        'unverified update.',
+      );
+    }
+    final digest = sha256.convert(await target.readAsBytes()).toString();
+    if (digest.toLowerCase() != expected.toLowerCase()) {
+      await target.delete();
+      throw StateError(
+        'The downloaded update did not match its published checksum and was '
+        'deleted.',
+      );
     }
     return target;
   }

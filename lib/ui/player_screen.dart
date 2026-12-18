@@ -367,9 +367,8 @@ class _PlayerScreenState extends State<PlayerScreen>
       try {
         await (_player.platform as dynamic)
             ?.setProperty(entry.key, entry.value);
-      } catch (e) {
-        // ignore: avoid_print
-        print('mpv option ${entry.key} not accepted: $e');
+      } catch (e, s) {
+        AppLog.caught('apply mpv option ${entry.key}', e, s);
       }
     }
   }

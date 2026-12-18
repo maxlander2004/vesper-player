@@ -1,10 +1,3 @@
-/// Use the single HLS variant choice rule for picker, size, enqueue and run.
-/// Default ON once tests pass.
-const bool kHlsVariantV2 = true;
-
-/// New downloads screen layout. Default ON.
-const bool kNewDownloadsScreen = true;
-
 /// The compact downloads layout (storage strip, grouped episodes, one action
 /// per row). Default ON; Settings → Downloads can flip it back per device so
 /// the previous screen stays reachable without a rebuild.
@@ -14,29 +7,15 @@ const bool kDownloadsV2 = true;
 /// ON; Settings → Search can flip it back to the previous screen per device.
 const bool kSearchV2 = true;
 
-/// Every download produces one playable file (HLS segments are concatenated
-/// and remuxed into a single .mp4). Default ON; flag kept so the previous
-/// segmented behaviour stays reachable.
-const bool kSingleFileDownloads = true;
-
 /// Multi-select on the Downloads screen. Default ON.
 const bool kDownloadsMultiSelect = true;
 const bool kPlayerResilience = true;
-const bool kUpdateProgressUI = true;
-const bool kPlayerControlsV2 = true;
-const bool kDownloadBadges = true;
-const bool kUpdateIndicator = true;
-
 /// Never throw away a partial download on a network failure or a stale link:
 /// resume from disk instead. Default ON.
 const bool kSafeResume = true;
 const bool kDetailsV2 = true;
 const bool kPlayerTrackSheet = true;
-const bool kSizeEstimateV2 = true;
-const bool kAutoSubtitles = true;
-const bool kHlsHeaderLadder = true;
 const bool kSourceDiagnostics = true;
-const bool kSearchRows = true;
 const bool kContinueWatchingRow = true;
 const bool kNewPlayerScreen = true;
 

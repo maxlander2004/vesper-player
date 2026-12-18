@@ -112,25 +112,4 @@ class HeaderLadder {
     return profiles;
   }
 
-  /// Test whether a header profile yields a media response for a URL.
-  /// Returns true if 200/206 with media content-type or valid signature.
-  static bool isMediaResponse(int status, String contentType, List<int> bodyPrefix) {
-    if (status != 200 && status != 206) return false;
-    final ct = contentType.toLowerCase();
-    if (ct.contains('text/html') || ct.contains('application/json')) return false;
-    if (ct.contains('video') || ct.contains('audio') || ct.contains('mpegurl') ||
-        ct.contains('octet-stream') || ct.contains('mp4') || ct.contains('ts')) {
-      return true;
-    }
-    // signature check
-    if (bodyPrefix.length >= 4) {
-      // MPEG-TS sync byte
-      if (bodyPrefix[0] == 0x47) return true;
-      // MP4 ftyp
-      if (bodyPrefix.length >= 8 && bodyPrefix[4] == 0x66 && bodyPrefix[5] == 0x74 && bodyPrefix[6] == 0x79 && bodyPrefix[7] == 0x70) return true;
-      // fMP4 / generic
-    }
-    if (bodyPrefix.isNotEmpty && bodyPrefix[0] == 0x47) return true;
-    return false;
-  }
 }

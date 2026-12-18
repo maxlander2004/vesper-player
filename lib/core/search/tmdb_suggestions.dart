@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
@@ -150,9 +149,3 @@ class TmdbSuggestionService {
   }
 }
 
-/// Kept for callers that only need the JSON shape.
-String encodeTmdbSuggestion(TmdbSuggestion suggestion) => jsonEncode({
-      'text': suggestion.text,
-      'mediaType': suggestion.mediaType,
-      'year': suggestion.year,
-    });

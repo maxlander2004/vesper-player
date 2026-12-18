@@ -1,23 +1,6 @@
 import '../db/app_database.dart';
 import '../format.dart';
 
-/// Builds the download key the app uses when queuing, so callers can never
-/// match a row to the wrong download.
-String downloadKey(String moduleId, String itemId) => '$moduleId:$itemId';
-
-/// Convenience for an episode: moduleId + itemId `'${item.id}:${episode.id}'`.
-String episodeDownloadKey(String moduleId, String itemId, String episodeId) =>
-    '$moduleId:$itemId:$episodeId';
-
-/// Builds a lookup map from download key to entry in one pass.
-Map<String, DownloadEntry> buildDownloadLookup(List<DownloadEntry> entries) {
-  final map = <String, DownloadEntry>{};
-  for (final e in entries) {
-    map[e.key] = e;
-  }
-  return map;
-}
-
 /// Pure presentation helpers for the downloads screen. Kept out of the widget
 /// tree so the grouping and text rules can be tested without a device.
 
@@ -38,13 +21,6 @@ DownloadPhase phaseOf(DownloadEntry entry) {
     default:
       return DownloadPhase.queued;
   }
-}
-
-/// Bytes this row has on disk: the real file length for a finished row, the
-/// tracked counter otherwise. Never reported as zero when bytes exist.
-int bytesOnDisk(DownloadEntry entry, {int? fileLength}) {
-  if (fileLength != null && fileLength > 0) return fileLength;
-  return entry.bytesDone > 0 ? entry.bytesDone : 0;
 }
 
 /// Only the bytes reached so far: "19.7 MB". The total is never printed, so a
@@ -196,8 +172,6 @@ class DownloadGroup {
       entries.where((e) => e.status == 'running' || e.status == 'preparing').length;
 
   int get queuedCount => entries.where((e) => e.status == 'queued').length;
-
-  int get pausedOnlyCount => entries.where((e) => e.status == 'paused').length;
 
   int get pausedCount => entries.where((e) => e.status == 'paused').length;
 

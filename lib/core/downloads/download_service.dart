@@ -282,7 +282,6 @@ class DownloadService {
   /// Number of times [_run] has started for each row id. Exposed for the
   /// download debug sheet so duplicate runs are visible.
   final Map<int, int> _runStartCounts = <int, int>{};
-  int runStartCount(int id) => _runStartCounts[id] ?? 0;
   final List<Completer<void>> _slotWaiters = <Completer<void>>[];
   Completer<void>? _wakeCompleter;
   bool _wakePending = false;
@@ -402,25 +401,6 @@ class DownloadService {
     unawaited(_pump());
     if (id <= 0) {
       throw DownloadException('The queue rejected the item.');
-    }
-  }
-
-  /// Queues every episode in order. Each is a normal row, so one failure does
-  /// not cancel the rest.
-  Future<void> enqueueAll({
-    required String moduleId,
-    required String seriesTitle,
-    required List<({String key, String title, StreamSource source})> episodes,
-  }) async {
-    for (final episode in episodes) {
-      await enqueue(
-        DownloadRequest(
-          itemKey: episode.key,
-          moduleId: moduleId,
-          title: '$seriesTitle - ${episode.title}',
-          source: episode.source,
-        ),
-      );
     }
   }
 

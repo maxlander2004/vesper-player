@@ -49,9 +49,6 @@ class SearchEngine {
   int? _activeSearchId;
   final Map<String, SearchCancelToken> _pluginTokens = <String, SearchCancelToken>{};
 
-  /// Currently running search id (for stale-result protection).
-  int? get activeSearchId => _activeSearchId;
-
   /// Cancels any in-flight search.
   void cancel() {
     for (final t in _pluginTokens.values) {
@@ -228,7 +225,6 @@ class SearchEngine {
     }
   }
 
-  bool get isStale => false;
 }
 
 /// Minimal cancel token.

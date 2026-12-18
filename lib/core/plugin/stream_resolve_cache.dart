@@ -80,13 +80,6 @@ class StreamResolveCache {
     return future;
   }
 
-  /// Drops every entry for one item (e.g. after a download reports a dead link).
-  void invalidateItem({required String pluginId, required String itemId}) {
-    final prefix = '$pluginId|$itemId|';
-    _entries.removeWhere((key, _) => key.startsWith(prefix));
-    _inflight.removeWhere((key, _) => key.startsWith(prefix));
-  }
-
   void clearForTest() {
     _entries.clear();
     _inflight.clear();
