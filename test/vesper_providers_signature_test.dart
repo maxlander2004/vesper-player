@@ -5,8 +5,8 @@ import 'package:vesper_player/core/models.dart';
 
 CatalogueModule _vesperModule() {
   return const CatalogueModule(
-    repositoryPublishedAtMs: 1797807745556,
-    release: const ModuleRelease(
+    repositoryPublishedAtMs: 1797809258263,
+    release: ModuleRelease(
       moduleId: 'vesper-uniquestream',
       familyId: 'vesper_uniquestream_v1',
       identity: 'VP-VID-1001-UNIQUESTREAM',
@@ -20,7 +20,7 @@ CatalogueModule _vesperModule() {
       sha256:
           '0b2095707c47c194545260111aedb2cc19d7a0a5064df221540e51a0cb6c39b9',
       signature:
-          'ZH63j5aYYNFGPncVDflInPSRS5bxdZL3EO1Zj0F9rC3oTglcZcTmK6xFddUTr6GB7RgHLXA67qAgWsXLNnbvZA==',
+          'kbCcSElAjjbDAdZRtoXkKLdN6l3xMoVuZi8TgqndxMFA4HURQqT0wq3mT2KE+NtdnTY/KD3umlWXOVe9Z18lkQ==',
       moduleFamilyId: 'vesper_uniquestream_v1',
       identityNumber: 1001,
     ),
