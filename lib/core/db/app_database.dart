@@ -284,6 +284,7 @@ class DownloadEntry {
     this.variantHeight,
     this.variantBandwidth,
     this.variantReason,
+    this.audioUri,
   });
 
   final int? id;
@@ -342,6 +343,10 @@ class DownloadEntry {
   final int? variantBandwidth;
   final String? variantReason;
 
+  /// URI of the external (demuxed) audio playlist, when the chosen video
+  /// variant points at an AUDIO group. Null when audio is muxed in.
+  final String? audioUri;
+
   double get progress =>
       bytesTotal <= 0 ? 0 : (bytesDone / bytesTotal).clamp(0.0, 1.0);
 
@@ -376,6 +381,7 @@ class DownloadEntry {
     int? variantHeight,
     int? variantBandwidth,
     String? variantReason,
+    String? audioUri,
   }) =>
       DownloadEntry(
         id: id ?? this.id,
@@ -412,6 +418,7 @@ class DownloadEntry {
         variantHeight: variantHeight ?? this.variantHeight,
         variantBandwidth: variantBandwidth ?? this.variantBandwidth,
         variantReason: variantReason ?? this.variantReason,
+        audioUri: audioUri ?? this.audioUri,
       );
 
   Map<String, Object?> toRow() => {
@@ -451,6 +458,7 @@ class DownloadEntry {
         'variant_height': variantHeight,
         'variant_bandwidth': variantBandwidth,
         'variant_reason': variantReason,
+        'audio_uri': audioUri,
       };
 
   factory DownloadEntry.fromRow(Map<String, Object?> row) {
@@ -497,6 +505,7 @@ class DownloadEntry {
       variantHeight: (row['variant_height'] as num?)?.toInt(),
       variantBandwidth: (row['variant_bandwidth'] as num?)?.toInt(),
       variantReason: row['variant_reason'] as String?,
+      audioUri: row['audio_uri'] as String?,
     );
   }
 }
@@ -516,7 +525,7 @@ class AppDatabase {
     final path = await getDatabasesPath();
     final opened = await openDatabase(
       p.join(path, 'synthetiq.db'),
-      version: 16,
+      version: 17,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -613,7 +622,8 @@ class AppDatabase {
         variant_uri TEXT,
         variant_height INTEGER,
         variant_bandwidth INTEGER,
-        variant_reason TEXT
+        variant_reason TEXT,
+        audio_uri TEXT
       )
     ''');
     await d.execute('''
@@ -632,6 +642,13 @@ class AppDatabase {
   }
 
   Future<void> _onUpgrade(Database d, int oldVersion, int newVersion) async {
+    if (oldVersion < 17) {
+      try {
+        await d.execute('ALTER TABLE downloads ADD COLUMN audio_uri TEXT');
+      } on Object {
+        // Column may already exist; ignore.
+      }
+    }
     if (oldVersion < 16) {
       for (final col in [
         'ALTER TABLE downloads ADD COLUMN variant_uri TEXT',

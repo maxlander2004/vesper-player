@@ -900,6 +900,7 @@ class AppState extends ChangeNotifier {
     int? variantHeight,
     int? variantBandwidth,
     String? variantReason,
+    String? audioUri,
   }) async {
     final key = '$moduleId:$itemId';
     final existing = downloadList.where((e) => e.key == key).toList();
@@ -932,6 +933,7 @@ class AppState extends ChangeNotifier {
         variantHeight: variantHeight,
         variantBandwidth: variantBandwidth,
         variantReason: variantReason,
+        audioUri: audioUri,
       ),
     );
     await _reloadDownloads();

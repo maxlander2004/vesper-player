@@ -232,11 +232,13 @@ class HlsVariant {
     required this.bandwidth,
     required this.height,
     required this.uri,
+    this.audioGroupId,
   });
 
   final int bandwidth;
   final int height;
   final String uri;
+  final String? audioGroupId;
 
   /// Human label for the rendition, e.g. `720p`.
   String get qualityLabel {
@@ -254,6 +256,7 @@ List<HlsVariant> parseHlsVariants(String master) {
     if (!line.startsWith('#EXT-X-STREAM-INF')) continue;
     final bwMatch = RegExp(r'BANDWIDTH=(\d+)').firstMatch(line);
     final resMatch = RegExp(r'RESOLUTION=(\d+)x(\d+)').firstMatch(line);
+    final audioMatch = RegExp(r'AUDIO="([^"]*)"').firstMatch(line);
     final bandwidth = int.tryParse(bwMatch?.group(1) ?? '') ?? 0;
     final height = int.tryParse(resMatch?.group(2) ?? '') ?? 0;
     for (var j = i + 1; j < lines.length; j++) {
@@ -263,6 +266,7 @@ List<HlsVariant> parseHlsVariants(String master) {
         bandwidth: bandwidth,
         height: height,
         uri: candidate,
+        audioGroupId: audioMatch?.group(1),
       ));
       break;
     }

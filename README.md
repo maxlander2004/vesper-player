@@ -56,10 +56,12 @@ See [docs/MODULE-RUNTIME.md](docs/MODULE-RUNTIME.md) for the bridge design, and
 
 ## What is not done
 
-- **Signature verification.** Every release carries an Ed25519 `signature`, but
-  the public key the official app checks against is not published. Packages are
-  verified by SHA-256 against `SHA256SUMS` / `repository.json`; that proves the
-  bytes match the catalogue, not who published them.
+- **Key rotation and other publishers.** Every release carries an ECDSA P-256
+  `signature` over its release fields and checksum. Install verifies it against
+  the pinned key of `kas021/Synthetiq-Modules` and refuses unsigned or invalid
+  modules. A module signed by another repository's key needs a new pinned key
+  in an app release. SHA-256 against `SHA256SUMS` / `repository.json` is still
+  checked as well.
 - **Manga and image modules.** The catalogue also ships `contentType: image`
   modules. The runtime loads them, but the UI is built around video.
 - **The player on a real device.** media_kit's libmpv playback, the download

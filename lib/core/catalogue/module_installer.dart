@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import '../db/app_database.dart';
 import '../models.dart';
 import 'catalogue_client.dart';
+import 'module_signature.dart';
 
 class InstallException implements Exception {
   InstallException(this.message);
@@ -56,6 +57,24 @@ class ModuleInstaller {
       throw InstallException(
         'The repository publishes two different checksums for '
         '${module.title}. Wait for it to finish publishing.',
+      );
+    }
+    if ((module.release.sha256 ?? '').trim().isEmpty) {
+      throw InstallException(
+        '${module.title} publishes no signed checksum. Refusing to install '
+        'an unverified module.',
+      );
+    }
+    if ((module.release.signature ?? '').trim().isEmpty) {
+      throw InstallException(
+        '${module.title} is not signed. Refusing to install an unverified '
+        'module.',
+      );
+    }
+    if (!verifyModuleSignature(module)) {
+      throw InstallException(
+        'The signature of ${module.title} does not match its published '
+        'release details. Refusing to install it.',
       );
     }
 
@@ -137,7 +156,7 @@ class ModuleInstaller {
           'packageUrl': module.release.packageUrl,
           'sha256': actualHex,
           'signature': module.release.signature,
-          'signatureVerified': false,
+          'signatureVerified': true,
           'installedAt': DateTime.now().toIso8601String(),
           'files': written,
         }),

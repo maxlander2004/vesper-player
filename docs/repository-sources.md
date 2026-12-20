@@ -19,8 +19,12 @@ Settings -> Catalogue -> Additional module sources.
 ## Trust considerations
 
 - Repository URLs must use HTTPS and point at GitHub.
-- Modules are still verified with SHA-256 before installation.
-- Signatures are not verified because the public key is not published.
+- Modules are verified with SHA-256 before installation.
+- The release signature (ECDSA P-256 over the release fields and checksum) is
+  verified before installation against the pinned key of the official
+  `kas021/Synthetiq-Modules` catalogue. Unsigned modules and modules signed by
+  another key are refused, so a third-party source needs a key pinned in a new
+  app release. Already installed modules are not changed.
 - Additional repositories can publish modules with the same id as the primary
   repository. Review warnings before installing.
 - Source diagnostics and diagnostic bundles include per-source load status and

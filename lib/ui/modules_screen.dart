@@ -56,9 +56,9 @@ class _ModulesPanelState extends State<ModulesPanel> {
               ),
               const SizedBox(height: 8),
               const Text(
-                'Two things this check does not tell you: who signed the '
-                'package (the public key is not published), and whether the '
-                'module works once it runs. The install does refuse a module '
+                'The package signature is also checked against the catalogue '
+                'key before install. This does not tell you whether the '
+                'module works once it runs. The install refuses a module '
                 'built for a contract newer than v$kSupportedContractVersion.',
                 style: TextStyle(fontSize: 13, color: Colors.white54),
               ),
@@ -369,9 +369,8 @@ class _ModulesPanelState extends State<ModulesPanel> {
             child: Text(
               'Source: ${snapshot.repository.name} '
               '(${snapshot.repositoryUrl})\n'
-              'Checksums come from SHA256SUMS. Signatures are present in the '
-              'catalogue but cannot be verified: the public key is not '
-              'published.',
+              'Checksums come from SHA256SUMS. Module signatures are verified '
+              'against the pinned catalogue key before install.',
               style: const TextStyle(
                 fontSize: 11,
                 color: Colors.white30,

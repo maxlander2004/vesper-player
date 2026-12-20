@@ -860,6 +860,7 @@ class _DetailScreenState extends State<DetailScreen> {
         variantHeight: choice.variant?.height,
         variantBandwidth: choice.variant?.bandwidth,
         variantReason: choice.variant?.reason,
+        audioUri: choice.audioUri,
       );
       if (routedLabel != null && mounted) {
         showSnack(
@@ -2175,12 +2176,14 @@ class _SourceChoice {
     this.probe,
     this.alternates = const <StreamSource>[],
     this.variant,
+    this.audioUri,
   });
 
   final StreamSource source;
   final ProbeResult? probe;
   final List<StreamSource> alternates;
   final VariantChoice? variant;
+  final String? audioUri;
 }
 
 class _PickerRow {
@@ -2530,12 +2533,26 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
   void _startQuality(_PickerRow row, String quality) {
     final source = row.sourcesByQuality[quality] ?? row.source;
     final probe = row.resultFor(quality);
+    final variant = _variantFor(row, quality);
+    String? audioUri;
+    final master = row.masterText;
+    if (variant != null &&
+        master != null &&
+        variant.audioGroupId != null &&
+        variant.audioGroupId!.isNotEmpty) {
+      audioUri = resolveAudioUri(
+        master,
+        variant.audioGroupId,
+        preferredLanguage: context.read<AppState>().preferredAudioLang,
+      );
+    }
     Navigator.of(context).pop(
       _SourceChoice(
         source: source,
         probe: probe,
         alternates: _alternatesFor(row),
-        variant: _variantFor(row, quality),
+        variant: variant,
+        audioUri: audioUri,
       ),
     );
   }

@@ -19,6 +19,8 @@ class ModuleRelease {
     required this.packagePath,
     this.sha256,
     this.signature,
+    this.moduleFamilyId,
+    this.identityNumber,
   });
 
   final String moduleId;
@@ -31,6 +33,14 @@ class ModuleRelease {
   final String packagePath;
   final String? sha256;
   final String? signature;
+
+  /// Raw `moduleFamilyId` from the index, or null when the field is absent.
+  /// The signed message uses an empty string in that case, while [familyId]
+  /// falls back to the module id for display and matching.
+  final String? moduleFamilyId;
+
+  /// Raw `moduleIdentityNumber` from the index, when present.
+  final int? identityNumber;
 
   /// Zip filename: the only key shared with `catalogue.json` and
   /// `SHA256SUMS`.
@@ -56,6 +66,10 @@ class ModuleRelease {
       packagePath: path.isNotEmpty ? path : url,
       sha256: json['sha256'] as String?,
       signature: json['signature'] as String?,
+      moduleFamilyId: json['moduleFamilyId'] as String?,
+      identityNumber: json['moduleIdentityNumber'] is num
+          ? (json['moduleIdentityNumber'] as num).toInt()
+          : int.tryParse('${json['moduleIdentityNumber'] ?? ''}'),
     );
   }
 }
@@ -242,11 +256,16 @@ class CatalogueModule {
     this.sourceUrl = '',
     this.sourceName = '',
     this.sourceIsPrimary = true,
+    this.repositoryPublishedAtMs = 0,
   });
 
   final ModuleRelease release;
   final CatalogueEntry? entry;
   final String? checksumFromSums;
+
+  /// `publishedAtMs` of the repository index this release came from. It is
+  /// part of the signed message, so install checks it with the signature.
+  final int repositoryPublishedAtMs;
 
   /// Repository this module came from.
   final String sourceUrl;

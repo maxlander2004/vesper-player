@@ -195,6 +195,7 @@ class DownloadRequest {
     this.variantHeight,
     this.variantBandwidth,
     this.variantReason,
+    this.audioUri,
   });
 
   final String itemKey;
@@ -221,6 +222,9 @@ class DownloadRequest {
   final int? variantHeight;
   final int? variantBandwidth;
   final String? variantReason;
+
+  /// URI of the external audio playlist, when audio is demuxed.
+  final String? audioUri;
 }
 
 /// A serial download queue.
@@ -391,6 +395,7 @@ class DownloadService {
       variantHeight: request.variantHeight,
       variantBandwidth: request.variantBandwidth,
       variantReason: request.variantReason,
+      audioUri: request.audioUri,
     ));
     if (id > 0) {
       _wifiOnlyById[id] = request.wifiOnly;
@@ -1764,6 +1769,7 @@ class DownloadService {
     final entryId = entry.id;
     int? bandwidth;
     if (entryId != null) _lastPickedVariantById.remove(entryId);
+    var resolvedAudioUri = entry.audioUri;
     final storedVariantUri = entry.variantUri;
     if (storedVariantUri != null && storedVariantUri.trim().isNotEmpty) {
       playlistUrl = _resolve(playlistUrl, storedVariantUri.trim());
@@ -1788,6 +1794,17 @@ class DownloadService {
         playlistUrl = fetchedVariant.url;
         text = fetchedVariant.text;
       }
+      final audioGroupId = variant?.audioGroupId;
+      if (audioGroupId != null && audioGroupId.isNotEmpty) {
+        final ar = chooseAudioRendition(fetchedMaster.text, audioGroupId);
+        if (ar != null && ar.uri.trim().isNotEmpty) {
+          resolvedAudioUri = ar.uri;
+          if (entry.audioUri == null || entry.audioUri!.trim().isEmpty) {
+            row = row.copyWith(audioUri: ar.uri);
+            await _db.updateDownload(row);
+          }
+        }
+      }
     }
 
     // Parse the media playlist.
@@ -1797,12 +1814,39 @@ class DownloadService {
     }
     final isFmp4 = parsed.initUri != null;
 
+    // Resolve and fetch the external audio playlist, if any.
+    _ParsedHls? audioParsed;
+    String? audioPlaylistUrl;
+    if (resolvedAudioUri != null && resolvedAudioUri.trim().isNotEmpty) {
+      try {
+        audioPlaylistUrl = _resolve(entry.url, resolvedAudioUri.trim());
+        final fetchedAudio = await _fetchText(audioPlaylistUrl, headers, token);
+        audioPlaylistUrl = fetchedAudio.url;
+        audioParsed = _parseHlsPlaylist(
+          fetchedAudio.text,
+          audioPlaylistUrl,
+          entry.headers,
+        );
+        if (audioParsed.segments.isEmpty) {
+          audioParsed = null;
+        }
+      } catch (e, s) {
+        AppLog.caught('fetch the audio playlist', e, s);
+        throw DownloadException('Could not fetch the audio playlist: $e');
+      }
+    }
+
     // Size estimate from bandwidth x duration.
     final totalDuration =
         parsed.segments.fold<double>(0, (a, s) => a + s.duration);
     int estimatedTotal = 0;
     if (bandwidth != null && bandwidth > 0 && totalDuration > 0) {
       estimatedTotal = (bandwidth / 8 * totalDuration).round();
+    }
+    if (audioParsed != null) {
+      final audioDuration =
+          audioParsed.segments.fold<double>(0, (a, s) => a + s.duration);
+      estimatedTotal += (128000 / 8 * audioDuration).round();
     }
 
     final jobHash =
@@ -2146,15 +2190,132 @@ class DownloadService {
     await raf.flush();
     await raf.close();
 
+    // Download the external (demuxed) audio playlist, if any, into its own
+    // part file. Video-only streams skip this entirely.
+    File? audioFinal;
+    if (audioParsed != null && audioPlaylistUrl != null) {
+      final aPart = File(p.join(jobDir.path, '$jobHash.audio.part'));
+      if (await aPart.exists()) {
+        try {
+          await aPart.delete();
+        } catch (e, s) {
+          AppLog.caught('delete a stale audio part file', e, s);
+        }
+      }
+      RandomAccessFile aRaf = await aPart.open(mode: FileMode.write);
+      try {
+        // Init segment for fMP4 audio.
+        if (audioParsed.initUri != null) {
+          final initUrl = _resolve(audioPlaylistUrl, audioParsed.initUri!);
+          final initBytes = await _fetchBytes(initUrl, entry.headers, token);
+          await aRaf.writeFrom(initBytes);
+          doneBytes += initBytes.length;
+        }
+        for (var i = 0; i < audioParsed.segments.length; i++) {
+          if (token.isCancelled) throw _CancelSignal();
+          final seg = audioParsed.segments[i];
+          Map<String, String>? extra;
+          if (seg.byteRangeLength != null) {
+            final offset = seg.byteRangeOffset ?? 0;
+            final end = offset + seg.byteRangeLength! - 1;
+            extra = {'Range': 'bytes=$offset-$end'};
+          }
+          var bytes = await _fetchBytes(
+            seg.url,
+            entry.headers,
+            token,
+            extraHeaders: extra,
+            maxAttempts: 5,
+          );
+          if (seg.keyMethod == 'AES-128' && seg.keyUrl != null) {
+            // Reuse the same key cache is not shared; fetch directly.
+            final keyBytes = await _fetchBytes(seg.keyUrl!, entry.headers, token);
+            if (keyBytes.length == 16) {
+              Uint8List ivBytes;
+              if (seg.keyIvHex != null && seg.keyIvHex!.isNotEmpty) {
+                final hex = seg.keyIvHex!.replaceFirst('0x', '');
+                ivBytes = _hexToBytes(hex);
+                if (ivBytes.length != 16) {
+                  ivBytes = _ivFromSequence(seg.mediaSequence);
+                }
+              } else {
+                ivBytes = _ivFromSequence(seg.mediaSequence);
+              }
+              final encrypter = enc.Encrypter(
+                enc.AES(enc.Key(keyBytes), mode: enc.AESMode.cbc, padding: 'PKCS7'),
+              );
+              final decrypted = encrypter.decryptBytes(
+                enc.Encrypted(bytes),
+                iv: enc.IV(ivBytes),
+              );
+              bytes = Uint8List.fromList(decrypted);
+            }
+          }
+          await aRaf.writeFrom(bytes);
+          doneBytes += bytes.length;
+          row = row.copyWith(
+            status: 'running',
+            bytesDone: doneBytes,
+            resumeOffset: doneBytes,
+          );
+          await _db.updateDownload(row);
+          _changes.add(null);
+          await progress(
+            doneBytes,
+            row.bytesTotal > 0 ? row.bytesTotal : 0,
+            isEstimate: row.totalIsEstimate,
+          );
+        }
+        await aRaf.flush();
+        await aRaf.close();
+        final audioExt = audioParsed.initUri != null ? 'mp4' : 'ts';
+        final audioFinalFile =
+            File(p.join(jobDir.path, 'merged.audio.$audioExt'));
+        if (await audioFinalFile.exists()) await audioFinalFile.delete();
+        await aPart.rename(audioFinalFile.path);
+        audioFinal = audioFinalFile;
+      } catch (e) {
+        try {
+          await aRaf.close();
+        } catch (_) {}
+        final aPart2 = File(p.join(jobDir.path, '$jobHash.audio.part'));
+        if (await aPart2.exists()) {
+          try {
+            await aPart2.delete();
+          } catch (_) {}
+        }
+        rethrow;
+      }
+    }
+
     // Rename .part to final.
     final finalExt = isFmp4 ? 'mp4' : 'ts';
     final finalFile = File(p.join(jobDir.path, 'merged.$finalExt'));
     if (await finalFile.exists()) await finalFile.delete();
     await partFile.rename(finalFile.path);
 
-    // Remux TS -> MP4 if needed.
+    // Combine video (+ audio when demuxed) into one playable .mp4.
     String resultPath = finalFile.path;
-    if (!isFmp4) {
+    if (audioFinal != null) {
+      final mp4Path = p.join(jobDir.path, 'merged.mp4');
+      try {
+        final session = await FFmpegKit.execute(
+          '-y -i "${finalFile.path}" -i "${audioFinal.path}" '
+          '-map 0:v:0 -map 1:a:0 -c copy -movflags +faststart "$mp4Path"',
+        );
+        final rc = await session.getReturnCode();
+        if (rc != null && rc.isValueSuccess() && await File(mp4Path).exists()) {
+          await finalFile.delete();
+          await audioFinal.delete();
+          resultPath = mp4Path;
+        } else {
+          throw DownloadException(
+              'Could not merge audio and video (ffmpeg failed).');
+        }
+      } catch (e) {
+        throw DownloadException('Could not merge audio and video: $e');
+      }
+    } else if (!isFmp4) {
       final mp4Path = p.join(jobDir.path, 'merged.mp4');
       try {
         final session = await FFmpegKit.execute(

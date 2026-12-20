@@ -172,6 +172,7 @@ class CatalogueClient {
           sourceUrl: resolvedSourceUrl,
           sourceName: resolvedSourceName,
           sourceIsPrimary: sourceIsPrimary,
+          repositoryPublishedAtMs: repository.publishedAtMs,
         ),
     ];
 

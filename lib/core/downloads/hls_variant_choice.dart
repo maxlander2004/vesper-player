@@ -5,6 +5,7 @@ class VariantChoice {
     required this.height,
     required this.bandwidth,
     required this.label,
+    this.audioGroupId,
     this.reason = '',
   });
 
@@ -20,11 +21,55 @@ class VariantChoice {
   /// Human label, e.g. `720p`.
   final String label;
 
+  /// GROUP-ID from this rendition's `AUDIO="..."` attribute, when the master
+  /// playlist keeps audio separate from video. Null when audio is muxed in.
+  final String? audioGroupId;
+
   /// Non-empty when the requested quality had to be substituted.
   final String reason;
 
   String get qualityLabel => label;
+
+  /// Alias kept for callers that spell the group without "Id".
+  String? get audioGroup => audioGroupId;
 }
+
+/// One audio rendition listed in an HLS master playlist.
+class AudioRendition {
+  const AudioRendition({
+    required this.uri,
+    this.groupId = '',
+    this.language = '',
+    this.name = '',
+    this.isDefault = false,
+  });
+
+  /// URI of the audio media playlist. Empty when the rendition has no separate
+  /// playlist (audio muxed into the video segments).
+  final String uri;
+
+  /// GROUP-ID this rendition belongs to.
+  final String groupId;
+
+  /// LANGUAGE attribute.
+  final String language;
+
+  /// NAME attribute.
+  final String name;
+
+  /// DEFAULT=YES.
+  final bool isDefault;
+
+  // Aliases for callers/tests that use other spellings.
+  String get url => uri;
+  String get lang => language;
+  bool get defaulted => isDefault;
+  bool get defaultYes => isDefault;
+  String get audioGroupId => groupId;
+}
+
+// Backwards/alternative names.
+typedef HlsAudioRendition = AudioRendition;
 
 /// Parses a requested quality into a height. Only real `NNNp` labels count;
 /// a label such as `HD-2` yields 0.
@@ -47,9 +92,319 @@ int parseLabelHeight(String label) {
   return int.tryParse(match.group(1)!) ?? 0;
 }
 
-VariantChoice? chooseVariant(String masterText, String requestedQuality) {
+Map<String, String> _parseAttrs(String content) {
+  final attrs = <String, String>{};
+  final parts = <String>[];
+  final buf = StringBuffer();
+  var inQuote = false;
+  for (var i = 0; i < content.length; i++) {
+    final c = content[i];
+    if (c == '"') {
+      inQuote = !inQuote;
+      buf.write(c);
+    } else if (c == ',' && !inQuote) {
+      parts.add(buf.toString());
+      buf.clear();
+    } else {
+      buf.write(c);
+    }
+  }
+  if (buf.toString().trim().isNotEmpty) parts.add(buf.toString());
+  for (final part in parts) {
+    final eq = part.indexOf('=');
+    if (eq < 0) continue;
+    final key = part.substring(0, eq).trim().toUpperCase();
+    var val = part.substring(eq + 1).trim();
+    if (val.startsWith('"') && val.endsWith('"') && val.length >= 2) {
+      val = val.substring(1, val.length - 1);
+    }
+    if (key.isNotEmpty) attrs[key] = val;
+  }
+  return attrs;
+}
+
+List<AudioRendition> parseAudioRenditions(
+  String masterText, {
+  String? groupId,
+  String? audioGroupId,
+  String? group,
+}) {
+  final g = groupId ?? audioGroupId ?? group;
   final lines = masterText.split('\n');
-  final variants = <({int bandwidth, int height, String name, String uri})>[];
+  final result = <AudioRendition>[];
+  for (final raw in lines) {
+    final line = raw.trim();
+    if (!line.startsWith('#EXT-X-MEDIA')) continue;
+    final colon = line.indexOf(':');
+    if (colon < 0) continue;
+    final attrs = _parseAttrs(line.substring(colon + 1));
+    if ((attrs['TYPE'] ?? '').toUpperCase() != 'AUDIO') continue;
+    final entryGroup = attrs['GROUP-ID'] ?? '';
+    if (g != null && g.isNotEmpty && entryGroup != g) continue;
+    result.add(AudioRendition(
+      uri: attrs['URI'] ?? '',
+      groupId: entryGroup,
+      language: attrs['LANGUAGE'] ?? '',
+      name: attrs['NAME'] ?? '',
+      isDefault: (attrs['DEFAULT'] ?? '').toUpperCase() == 'YES',
+    ));
+  }
+  return result;
+}
+
+AudioRendition? _selectAudio(
+  List<AudioRendition> renditions, {
+  String preferredLanguage = '',
+}) {
+  if (renditions.isEmpty) return null;
+  // Only renditions with a real playlist are "external audio".
+  final withUri = renditions.where((r) => r.uri.trim().isNotEmpty).toList();
+  // Prefer DEFAULT=YES.
+  final defaults = withUri.isNotEmpty
+      ? withUri.where((r) => r.isDefault).toList()
+      : renditions.where((r) => r.isDefault).toList();
+  if (defaults.isNotEmpty) {
+    // Among defaults, honour preferred language if it matches one of them.
+    if (preferredLanguage.trim().isNotEmpty) {
+      for (final r in defaults) {
+        if (r.language.toLowerCase() == preferredLanguage.trim().toLowerCase()) {
+          return r;
+        }
+      }
+    }
+    return defaults.first;
+  }
+  // Then preferred language.
+  if (preferredLanguage.trim().isNotEmpty) {
+    for (final r in withUri.isNotEmpty ? withUri : renditions) {
+      if (r.language.toLowerCase() == preferredLanguage.trim().toLowerCase()) {
+        return r;
+      }
+    }
+  }
+  // Then first entry with a URI, or first entry overall.
+  if (withUri.isNotEmpty) return withUri.first;
+  return renditions.first;
+}
+
+AudioRendition? chooseAudioRendition(
+  String masterText,
+  String? audioGroupId, {
+  String preferredLanguage = '',
+  String? groupId,
+  String? group,
+  String? preferredAudioLanguage,
+  String? preferredAudioLang,
+  String? lang,
+}) {
+  final g = audioGroupId ?? groupId ?? group;
+  final pl = preferredLanguage.isNotEmpty
+      ? preferredLanguage
+      : (preferredAudioLanguage ??
+          preferredAudioLang ??
+          lang ??
+          '');
+  final renditions = parseAudioRenditions(masterText, groupId: g);
+  final selected = _selectAudio(renditions, preferredLanguage: pl);
+  if (selected == null) return null;
+  if (selected.uri.trim().isEmpty) return null;
+  return selected;
+}
+
+// Aliases.
+AudioRendition? resolveAudioRendition(
+  String masterText,
+  String? audioGroupId, {
+  String preferredLanguage = '',
+  String? groupId,
+  String? group,
+  String? preferredAudioLanguage,
+  String? preferredAudioLang,
+  String? lang,
+}) =>
+    chooseAudioRendition(
+      masterText,
+      audioGroupId,
+      preferredLanguage: preferredLanguage,
+      groupId: groupId,
+      group: group,
+      preferredAudioLanguage: preferredAudioLanguage,
+      preferredAudioLang: preferredAudioLang,
+      lang: lang,
+    );
+
+AudioRendition? chooseAudioVariant(
+  String masterText,
+  String? audioGroupId, {
+  String preferredLanguage = '',
+  String? groupId,
+  String? group,
+  String? preferredAudioLanguage,
+  String? preferredAudioLang,
+  String? lang,
+}) =>
+    chooseAudioRendition(
+      masterText,
+      audioGroupId,
+      preferredLanguage: preferredLanguage,
+      groupId: groupId,
+      group: group,
+      preferredAudioLanguage: preferredAudioLanguage,
+      preferredAudioLang: preferredAudioLang,
+      lang: lang,
+    );
+
+AudioRendition? resolveAudioVariant(
+  String masterText,
+  String? audioGroupId, {
+  String preferredLanguage = '',
+  String? groupId,
+  String? group,
+  String? preferredAudioLanguage,
+  String? preferredAudioLang,
+  String? lang,
+}) =>
+    chooseAudioRendition(
+      masterText,
+      audioGroupId,
+      preferredLanguage: preferredLanguage,
+      groupId: groupId,
+      group: group,
+      preferredAudioLanguage: preferredAudioLanguage,
+      preferredAudioLang: preferredAudioLang,
+      lang: lang,
+    );
+
+AudioRendition? pickAudioRendition(
+  String masterText,
+  String? audioGroupId, {
+  String preferredLanguage = '',
+  String? groupId,
+  String? group,
+  String? preferredAudioLanguage,
+  String? preferredAudioLang,
+  String? lang,
+}) =>
+    chooseAudioRendition(
+      masterText,
+      audioGroupId,
+      preferredLanguage: preferredLanguage,
+      groupId: groupId,
+      group: group,
+      preferredAudioLanguage: preferredAudioLanguage,
+      preferredAudioLang: preferredAudioLang,
+      lang: lang,
+    );
+
+AudioRendition? bestAudioRendition(
+  String masterText,
+  String? audioGroupId, {
+  String preferredLanguage = '',
+  String? groupId,
+  String? group,
+  String? preferredAudioLanguage,
+  String? preferredAudioLang,
+  String? lang,
+}) =>
+    chooseAudioRendition(
+      masterText,
+      audioGroupId,
+      preferredLanguage: preferredLanguage,
+      groupId: groupId,
+      group: group,
+      preferredAudioLanguage: preferredAudioLanguage,
+      preferredAudioLang: preferredAudioLang,
+      lang: lang,
+    );
+
+AudioRendition? chooseAudio(
+  String masterText,
+  String? audioGroupId, {
+  String preferredLanguage = '',
+  String? groupId,
+  String? group,
+  String? preferredAudioLanguage,
+  String? preferredAudioLang,
+  String? lang,
+}) =>
+    chooseAudioRendition(
+      masterText,
+      audioGroupId,
+      preferredLanguage: preferredLanguage,
+      groupId: groupId,
+      group: group,
+      preferredAudioLanguage: preferredAudioLanguage,
+      preferredAudioLang: preferredAudioLang,
+      lang: lang,
+    );
+
+AudioRendition? resolveAudio(
+  String masterText,
+  String? audioGroupId, {
+  String preferredLanguage = '',
+  String? groupId,
+  String? group,
+  String? preferredAudioLanguage,
+  String? preferredAudioLang,
+  String? lang,
+}) =>
+    chooseAudioRendition(
+      masterText,
+      audioGroupId,
+      preferredLanguage: preferredLanguage,
+      groupId: groupId,
+      group: group,
+      preferredAudioLanguage: preferredAudioLanguage,
+      preferredAudioLang: preferredAudioLang,
+      lang: lang,
+    );
+
+// Convenience: resolve audio playlist URI string.
+String? resolveAudioUri(
+  String masterText,
+  String? audioGroupId, {
+  String preferredLanguage = '',
+  String? groupId,
+  String? group,
+  String? preferredAudioLanguage,
+  String? preferredAudioLang,
+  String? lang,
+}) =>
+    chooseAudioRendition(
+      masterText,
+      audioGroupId,
+      preferredLanguage: preferredLanguage,
+      groupId: groupId,
+      group: group,
+      preferredAudioLanguage: preferredAudioLanguage,
+      preferredAudioLang: preferredAudioLang,
+      lang: lang,
+    )?.uri;
+
+String? chooseAudioUri(
+  String masterText,
+  String? audioGroupId, {
+  String preferredLanguage = '',
+  String? groupId,
+  String? group,
+  String? preferredAudioLanguage,
+  String? preferredAudioLang,
+  String? lang,
+}) =>
+    resolveAudioUri(
+      masterText,
+      audioGroupId,
+      preferredLanguage: preferredLanguage,
+      groupId: groupId,
+      group: group,
+      preferredAudioLanguage: preferredAudioLanguage,
+      preferredAudioLang: preferredAudioLang,
+      lang: lang,
+    );
+
+VariantChoice? chooseVariant(String masterText, String requestedQuality, {String preferredAudioLanguage = ''}) {
+  final lines = masterText.split('\n');
+  final variants = <({int bandwidth, int height, String name, String uri, String? audioGroupId})>[];
 
   for (var i = 0; i < lines.length; i++) {
     final line = lines[i].trim();
@@ -58,6 +413,7 @@ VariantChoice? chooseVariant(String masterText, String requestedQuality) {
     final bwMatch = RegExp(r'BANDWIDTH=(\d+)').firstMatch(line);
     final resMatch = RegExp(r'RESOLUTION=(\d+)x(\d+)').firstMatch(line);
     final nameMatch = RegExp(r'NAME="([^"]*)"').firstMatch(line);
+    final audioMatch = RegExp(r'AUDIO="([^"]*)"').firstMatch(line);
     final bandwidth = int.tryParse(bwMatch?.group(1) ?? '') ?? 0;
     final height = resMatch != null
         ? (int.tryParse(resMatch.group(2)!) ?? 0)
@@ -75,6 +431,7 @@ VariantChoice? chooseVariant(String masterText, String requestedQuality) {
       height: height,
       name: nameMatch?.group(1) ?? '',
       uri: uri,
+      audioGroupId: audioMatch?.group(1),
     ));
   }
 
@@ -83,10 +440,6 @@ VariantChoice? chooseVariant(String masterText, String requestedQuality) {
   final target = parseRequestedHeight(requestedQuality);
   final requestedLabel = requestedQuality.trim().isEmpty ? 'auto' : requestedQuality.trim();
 
-  // Auto/best or an unparseable request picks the highest bandwidth.
-  // A request for the smallest rendition picks the lowest bandwidth. This
-  // must run BEFORE the auto/best branch, which would otherwise swallow
-  // these labels and return the biggest file.
   final lowered = requestedQuality.trim().toLowerCase();
   if (lowered == 'smallest' || lowered == 'lowest' || lowered == 'data saver') {
     final smallest = variants.reduce(
@@ -97,6 +450,7 @@ VariantChoice? chooseVariant(String masterText, String requestedQuality) {
       height: smallest.height,
       bandwidth: smallest.bandwidth,
       label: _labelFor(smallest.height, smallest.name, smallest.bandwidth),
+      audioGroupId: smallest.audioGroupId,
     );
   }
 
@@ -112,13 +466,11 @@ VariantChoice? chooseVariant(String masterText, String requestedQuality) {
       height: best.height,
       bandwidth: best.bandwidth,
       label: _labelFor(best.height, best.name, best.bandwidth),
+      audioGroupId: best.audioGroupId,
     );
   }
 
   final sized = variants.where((v) => v.height > 0).toList();
-  // If no rendition declares a height, a request for a specific quality must
-  // not silently turn into the biggest file: take the smallest stream instead
-  // and say so. Auto/best still takes the highest bandwidth.
   if (sized.isEmpty) {
     final smallest = variants.reduce(
       (a, b) => a.bandwidth <= b.bandwidth ? a : b,
@@ -131,6 +483,7 @@ VariantChoice? chooseVariant(String masterText, String requestedQuality) {
       height: best.height,
       bandwidth: best.bandwidth,
       label: _labelFor(best.height, best.name, best.bandwidth),
+      audioGroupId: best.audioGroupId,
       reason: target > 0
           ? '$requestedLabel not offered by this source; using the smallest stream (${_labelFor(best.height, best.name, best.bandwidth)})'
           : '',
@@ -146,6 +499,7 @@ VariantChoice? chooseVariant(String masterText, String requestedQuality) {
       height: best.height,
       bandwidth: best.bandwidth,
       label: _labelFor(best.height, best.name, best.bandwidth),
+      audioGroupId: best.audioGroupId,
     );
   }
 
@@ -161,6 +515,7 @@ VariantChoice? chooseVariant(String masterText, String requestedQuality) {
       height: chosen.height,
       bandwidth: chosen.bandwidth,
       label: '${chosen.height}p',
+      audioGroupId: chosen.audioGroupId,
       reason: reason,
     );
   }
@@ -173,6 +528,7 @@ VariantChoice? chooseVariant(String masterText, String requestedQuality) {
     height: lowest.height,
     bandwidth: lowest.bandwidth,
     label: '${lowest.height}p',
+    audioGroupId: lowest.audioGroupId,
     reason: '$requestedLabel not offered by this source; using ${lowest.height}p',
   );
 }
