@@ -94,6 +94,8 @@ jobs:
               s = s.replace('<application', '<application android:networkSecurityConfig="@xml/network_security_config"', 1)
           if 'supportsPictureInPicture' not in s:
               s = s.replace('<activity', '<activity android:supportsPictureInPicture="true"', 1)
+          if 'android:screenOrientation' not in s:
+              s = s.replace('<activity', '<activity android:screenOrientation="portrait"', 1)
           p.write_text(s)
           PY
           mkdir -p android/app/src/main/res/xml

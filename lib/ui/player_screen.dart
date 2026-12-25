@@ -2473,7 +2473,9 @@ class _PlayerScreenState extends State<PlayerScreen>
   Future<void> _restoreSystemUi() async {
     // Leaving the player must hand orientation and system UI back to the app,
     // whether the exit came from Back, system back or Navigator.pop.
-    await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    await SystemChrome.setPreferredOrientations(const [
+      DeviceOrientation.portraitUp,
+    ]);
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   }
 
