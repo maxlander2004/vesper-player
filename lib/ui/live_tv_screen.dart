@@ -37,6 +37,11 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
   List<LiveSource> _sources = const <LiveSource>[];
   String? _selectedSourceId;
   List<LiveChannel> _channels = const <LiveChannel>[];
+  List<String> _countries = const <String>[];
+  Set<String> _favouriteIds = const <String>{};
+  List<LiveChannel> _filtered = const <LiveChannel>[];
+  int _visibleCount = 300;
+  Timer? _searchDebounce;
   bool _loading = false;
   String? _error;
   String _query = '';
@@ -65,6 +70,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     try {
       context.read<AppState>().removeListener(_onAppStateChange);
     } catch (_) {}
@@ -156,6 +162,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
           // Re-classify old caches so updated categories apply at once.
           final cacheStale = isLiveCacheStale(cached);
           _channels = cacheStale ? reclassifyLiveChannels(channels) : channels;
+          _updateDerived();
           _lastFetch = DateTime.tryParse(cached['fetchedAt']?.toString() ?? '');
           if (cacheStale) _lastFetch = null;
           if (mounted) setState(() {});
@@ -179,6 +186,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
                 .toList(growable: false)
             : const <LiveChannel>[];
         _channels = channels;
+        _updateDerived();
         _lastFetch = DateTime.tryParse(result['fetchedAt']?.toString() ?? '');
         _error = null;
         if (mounted) setState(() {});
@@ -254,6 +262,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
         ));
       }
       _channels = channels;
+      _updateDerived();
       _error = null;
       if (mounted) setState(() {});
     } catch (e) {
@@ -268,6 +277,22 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
         setState(() => _loading = false);
       }
     }
+  }
+
+  void _updateDerived() {
+    _countries = _channels
+        .map((c) => c.country)
+        .where((c) => c.isNotEmpty)
+        .toSet()
+        .toList(growable: false)
+      ..sort();
+    _filtered = filterLiveChannels(
+      _channels,
+      country: _country,
+      category: _category,
+      query: _query,
+    );
+    _visibleCount = 300;
   }
 
   Future<void> _addSource() async {
@@ -301,6 +326,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
       _sources = <LiveSource>[..._sources, source];
       _selectedSourceId = source.id;
       _channels = channels;
+      _updateDerived();
       _lastFetch = DateTime.tryParse(fetched['fetchedAt']?.toString() ?? '');
       await state.setSetting(
         'liveSources',
@@ -322,6 +348,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
       _selectedSourceId = _sources.isEmpty ? null : _sources.first.id;
     }
     _channels = const <LiveChannel>[];
+    _updateDerived();
     _lastFetch = null;
     final state = context.read<AppState>();
     if (source.type != 'module') {
@@ -422,8 +449,11 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
       );
       final source = StreamSource(
         url: channel.streamUrl!,
-        type: 'hls',
+        type: channel.streamUrl!.toLowerCase().contains('.m3u8')
+            ? 'hls'
+            : 'auto',
         quality: 'auto',
+        headers: channel.headers,
       );
       final filtered = filterLiveChannels(
         _channels,
@@ -443,6 +473,10 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
         for (final c in filtered)
           if (c.streamUrl != null && c.streamUrl!.isNotEmpty) c.id: c.streamUrl!,
       };
+      final headerMap = <String, Map<String, String>>{
+        for (final c in filtered)
+          if (c.streamUrl != null && c.streamUrl!.isNotEmpty) c.id: c.headers,
+      };
       final idx = filtered.indexWhere((c) => c.id == channel.id);
       if (!mounted) return;
       await Navigator.of(context).push(
@@ -454,6 +488,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
             episodes: episodes,
             episodeIndex: idx < 0 ? 0 : idx,
             liveStreamUrls: urlMap,
+            liveStreamHeaders: headerMap,
           ),
         ),
       );
@@ -515,15 +550,19 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
   @override
   Widget build(BuildContext context) {
     final favourites = _favourites(context);
-    final countries = _channels.map((c) => c.country).toSet().toList()..sort();
-    final filtered = filterLiveChannels(
-      _channels,
-      country: _country,
-      category: _category,
-      query: _query,
-    );
-    final favChannels =
-        _channels.where((c) => favourites.contains(c.id)).toList();
+    if (_favouriteIds != favourites) {
+      _favouriteIds = favourites;
+    }
+    if (_countries.isEmpty && _channels.isNotEmpty) {
+      _updateDerived();
+    }
+    final filtered = _filtered.isEmpty && _channels.isNotEmpty
+        ? filterLiveChannels(_channels,
+            country: _country, category: _category, query: _query)
+        : _filtered;
+    final favChannels = _channels
+        .where((c) => favourites.contains(c.id))
+        .toList(growable: false);
 
     final Widget content;
     if (_sources.isEmpty) {
@@ -554,177 +593,277 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
         ),
       );
     } else {
+      final visibleCount = _visibleCount.clamp(0, filtered.length);
       content = Column(
         children: [
-        if (_loading) const LinearProgressIndicator(minHeight: 2),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-          child: Row(
-            children: [
-              Expanded(
-                child: DropdownButton<LiveSource>(
-                  isExpanded: true,
-                  value: _selectedSource,
-                  items: _sources
-                      .map((s) => DropdownMenuItem<LiveSource>(
-                            value: s,
-                            child: Text(s.name),
-                          ))
-                      .toList(),
-                  onChanged: (s) {
-                    if (s == null) return;
-                    setState(() => _selectedSourceId = s.id);
-                    unawaited(context
-                        .read<AppState>()
-                        .setSetting('liveSelectedSource', s.id));
-                    unawaited(_load(force: false));
-                  },
-                ),
-              ),
-              IconButton(
-                tooltip: 'Add source',
-                icon: const Icon(Icons.add),
-                onPressed: _addSource,
-              ),
-              if (_sources.length > 1)
-                IconButton(
-                  tooltip: 'Remove source',
-                  icon: const Icon(Icons.delete_outline),
-                  onPressed: () {
-                    final s = _selectedSource;
-                    if (s != null) unawaited(_removeSource(s));
-                  },
-                ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: () => _load(force: true),
-            child: ListView(
-              padding: const EdgeInsets.all(12),
+          if (_loading) const LinearProgressIndicator(minHeight: 2),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: Row(
               children: [
-                if (_lastWatched != null &&
-                    isLiveLastWatchedSourceAvailable(_lastWatched, _sources))
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Card(
-                      child: ListTile(
-                        leading: const Icon(Icons.history),
-                        title: const Text('Last watched'),
-                        subtitle: Text(_lastWatched!.name),
-                        trailing: const Icon(Icons.play_arrow),
-                        onTap: () => _playLastWatched(context),
-                      ),
-                    ),
-                  ),
-                TextField(
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.search),
-                    hintText: 'Search channels',
-                    border: OutlineInputBorder(),
-                  ),
-                  onChanged: (v) => setState(() => _query = v),
-                ),
-                const SizedBox(height: 8),
-                if (favChannels.isNotEmpty) ...[
-                  const Text('Favourites',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 4),
-                  SizedBox(
-                    height: 90,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: favChannels.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 8),
-                      itemBuilder: (context, i) {
-                        final c = favChannels[i];
-                        return _ChannelTile(
-                          channel: c,
-                          favourite: true,
-                          onTap: () => _playChannel(context, c),
-                          onFavourite: () => _toggleFavourite(context, c.id),
-                        );
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                ],
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    ChoiceChip(
-                      label: const Text('All countries'),
-                      selected: _country == null,
-                      onSelected: (_) => setState(() => _country = null),
-                    ),
-                    ...countries.take(30).map((c) => ChoiceChip(
-                          label: Text(c),
-                          selected: _country == c,
-                          onSelected: (_) => setState(() => _country = c),
-                        )),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    ChoiceChip(
-                      label: const Text('All'),
-                      selected: _category == null,
-                      onSelected: (_) => setState(() => _category = null),
-                    ),
-                    ..._liveCategories.map((c) => ChoiceChip(
-                          label: Text(c),
-                          selected: _category == c,
-                          onSelected: (_) => setState(() => _category = c),
-                        )),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                if (_loading && _channels.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Center(child: CircularProgressIndicator()),
-                  )
-                else if (_error != null && _channels.isEmpty)
-                  Center(child: Text(_error!))
-                else if (filtered.isEmpty)
-                  const Center(child: Text('No channels found.'))
-                else
-                  GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      childAspectRatio: 1.4,
-                      crossAxisSpacing: 8,
-                      mainAxisSpacing: 8,
-                    ),
-                    itemCount: filtered.length,
-                    itemBuilder: (context, i) {
-                      final c = filtered[i];
-                      return _ChannelTile(
-                        channel: c,
-                        favourite: favourites.contains(c.id),
-                        onTap: () => _playChannel(context, c),
-                        onFavourite: () => _toggleFavourite(context, c.id),
-                      );
+                Expanded(
+                  child: DropdownButton<LiveSource>(
+                    isExpanded: true,
+                    value: _selectedSource,
+                    items: _sources
+                        .map((s) => DropdownMenuItem<LiveSource>(
+                              value: s,
+                              child: Text(s.name),
+                            ))
+                        .toList(),
+                    onChanged: (s) {
+                      if (s == null) return;
+                      setState(() => _selectedSourceId = s.id);
+                      unawaited(context
+                          .read<AppState>()
+                          .setSetting('liveSelectedSource', s.id));
+                      unawaited(_load(force: false));
                     },
                   ),
-                if (_error != null && _channels.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(_error!, style: const TextStyle(color: Colors.orange)),
+                ),
+                IconButton(
+                  tooltip: 'Add source',
+                  icon: const Icon(Icons.add),
+                  onPressed: _addSource,
+                ),
+                if (_sources.length > 1)
+                  IconButton(
+                    tooltip: 'Remove source',
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () {
+                      final s = _selectedSource;
+                      if (s != null) unawaited(_removeSource(s));
+                    },
                   ),
               ],
             ),
           ),
-        ),
-      ],
-    );
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: () => _load(force: true),
+              child: CustomScrollView(
+                slivers: [
+                  if (_lastWatched != null &&
+                      isLiveLastWatchedSourceAvailable(_lastWatched, _sources))
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                        child: Card(
+                          child: ListTile(
+                            leading: const Icon(Icons.history),
+                            title: const Text('Last watched'),
+                            subtitle: Text(_lastWatched!.name),
+                            trailing: const Icon(Icons.play_arrow),
+                            onTap: () => _playLastWatched(context),
+                          ),
+                        ),
+                      ),
+                    ),
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                      child: TextField(
+                        decoration: const InputDecoration(
+                          prefixIcon: Icon(Icons.search),
+                          hintText: 'Search channels',
+                          border: OutlineInputBorder(),
+                        ),
+                        onChanged: (v) {
+                          _searchDebounce?.cancel();
+                          _searchDebounce = Timer(
+                            const Duration(milliseconds: 250),
+                            () {
+                              if (!mounted) return;
+                              setState(() {
+                                _query = v;
+                                _updateDerived();
+                              });
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                  if (favChannels.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('Favourites',
+                                style: TextStyle(fontWeight: FontWeight.w600)),
+                            const SizedBox(height: 4),
+                            SizedBox(
+                              height: 90,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                itemCount: favChannels.length,
+                                separatorBuilder: (_, __) =>
+                                    const SizedBox(width: 8),
+                                itemBuilder: (context, i) {
+                                  final c = favChannels[i];
+                                  return _ChannelTile(
+                                    channel: c,
+                                    favourite: true,
+                                    onTap: () => _playChannel(context, c),
+                                    onFavourite: () =>
+                                        _toggleFavourite(context, c.id),
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                      child: SizedBox(
+                        height: 40,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: _countries.length + 1,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(width: 6),
+                          itemBuilder: (context, i) {
+                            if (i == 0) {
+                              return ChoiceChip(
+                                label: const Text('All countries'),
+                                selected: _country == null,
+                                onSelected: (_) {
+                                  setState(() {
+                                    _country = null;
+                                    _updateDerived();
+                                  });
+                                },
+                              );
+                            }
+                            final c = _countries[i - 1];
+                            return ChoiceChip(
+                              label: Text(c),
+                              selected: _country == c,
+                              onSelected: (_) {
+                                setState(() {
+                                  _country = c;
+                                  _updateDerived();
+                                });
+                              },
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          ChoiceChip(
+                            label: const Text('All'),
+                            selected: _category == null,
+                            onSelected: (_) {
+                              setState(() {
+                                _category = null;
+                                _updateDerived();
+                              });
+                            },
+                          ),
+                          ..._liveCategories.map((c) => ChoiceChip(
+                                label: Text(c),
+                                selected: _category == c,
+                                onSelected: (_) {
+                                  setState(() {
+                                    _category = c;
+                                    _updateDerived();
+                                  });
+                                },
+                              )),
+                        ],
+                      ),
+                    ),
+                  ),
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                      child: Text('${filtered.length} matches'),
+                    ),
+                  ),
+                  if (_loading && _channels.isEmpty)
+                    const SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Center(child: CircularProgressIndicator()),
+                      ),
+                    )
+                  else if (_error != null && _channels.isEmpty)
+                    SliverToBoxAdapter(
+                      child: Center(child: Text(_error!)),
+                    )
+                  else if (filtered.isEmpty)
+                    const SliverToBoxAdapter(
+                      child: Center(child: Text('No channels found.')),
+                    )
+                  else
+                    SliverGrid(
+                      delegate: SliverChildBuilderDelegate(
+                        (context, i) {
+                          final c = filtered[i];
+                          return RepaintBoundary(
+                            child: _ChannelTile(
+                              channel: c,
+                              favourite: favourites.contains(c.id),
+                              onTap: () => _playChannel(context, c),
+                              onFavourite: () =>
+                                  _toggleFavourite(context, c.id),
+                            ),
+                          );
+                        },
+                        childCount: visibleCount,
+                      ),
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 2,
+                        childAspectRatio: 1.4,
+                        crossAxisSpacing: 8,
+                        mainAxisSpacing: 8,
+                      ),
+                    ),
+                  if (filtered.length > visibleCount)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Center(
+                          child: FilledButton(
+                            onPressed: () {
+                              setState(() {
+                                _visibleCount += 300;
+                              });
+                            },
+                            child: Text(
+                                'Show more (${filtered.length - visibleCount})'),
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (_error != null && _channels.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(_error!,
+                            style: const TextStyle(color: Colors.orange)),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
     }
 
     return Material(type: MaterialType.transparency, child: content);

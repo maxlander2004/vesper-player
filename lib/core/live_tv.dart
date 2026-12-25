@@ -12,6 +12,7 @@ class LiveChannel {
     this.language,
     this.streamUrl,
     this.source = 'iptv-org',
+    this.headers = const <String, String>{},
   });
 
   final String id;
@@ -22,6 +23,7 @@ class LiveChannel {
   final String? language;
   final String? streamUrl;
   final String source;
+  final Map<String, String> headers;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'id': id,
@@ -32,6 +34,7 @@ class LiveChannel {
         'language': language,
         'streamUrl': streamUrl,
         'source': source,
+        'headers': headers,
       };
 
   factory LiveChannel.fromJson(Map<String, dynamic> json) => LiveChannel(
@@ -45,6 +48,13 @@ class LiveChannel {
         language: json['language']?.toString(),
         streamUrl: json['streamUrl']?.toString(),
         source: (json['source'] ?? 'iptv-org').toString(),
+        headers: (json['headers'] is Map)
+            ? Map<String, String>.from(
+                (json['headers'] as Map).map(
+                  (k, v) => MapEntry(k.toString(), v.toString()),
+                ),
+              )
+            : const <String, String>{},
       );
 }
 
@@ -237,6 +247,51 @@ bool isLiveChannelsCacheStale(Map<String, dynamic>? cached) =>
 bool isCachedLiveChannelsStale(Map<String, dynamic>? cached) =>
     isLiveCacheStale(cached);
 
+/// Pure helpers for the Live TV screen's capped grid.
+const int liveChannelPageSize = 300;
+int liveVisibleChannelCount(int visible, int total) =>
+    visible.clamp(0, total);
+bool shouldShowMoreLiveChannels(int visible, int total) => visible < total;
+int nextLiveVisibleChannelCount(int visible, {int pageSize = liveChannelPageSize}) =>
+    visible + pageSize;
+int remainingLiveChannels(int visible, int total) =>
+    (total - visible).clamp(0, total);
+
+/// Pure helper for the live first-frame timeout.
+bool liveFirstFrameTimedOut({
+  required bool sawVideo,
+  required bool isLive,
+  required int elapsedSeconds,
+  int timeoutSeconds = 12,
+}) =>
+    isLive && !sawVideo && elapsedSeconds >= timeoutSeconds;
+
+bool isLiveFirstFrameTimedOut({
+  required bool sawVideo,
+  required bool isLive,
+  required int elapsedSeconds,
+  int timeoutSeconds = 12,
+}) =>
+    liveFirstFrameTimedOut(
+      sawVideo: sawVideo,
+      isLive: isLive,
+      elapsedSeconds: elapsedSeconds,
+      timeoutSeconds: timeoutSeconds,
+    );
+
+bool shouldSkipDeadLiveChannelOnFirstFrame({
+  required bool sawVideo,
+  required bool isLive,
+  required int elapsedSeconds,
+  int timeoutSeconds = 12,
+}) =>
+    liveFirstFrameTimedOut(
+      sawVideo: sawVideo,
+      isLive: isLive,
+      elapsedSeconds: elapsedSeconds,
+      timeoutSeconds: timeoutSeconds,
+    );
+
 String encodeLiveChannels(List<LiveChannel> channels) =>
     jsonEncode(channels.map((c) => c.toJson()).toList());
 
@@ -374,19 +429,27 @@ List<LiveChannel> parseM3uPlaylist(
   final channels = <LiveChannel>[];
   final lines = text.split(RegExp(r'\r?\n'));
   String? pendingExtinf;
+  final pendingOpts = <String>[];
   for (var i = 0; i < lines.length; i++) {
     final line = lines[i].trim();
     if (line.isEmpty) continue;
     if (line.startsWith('#EXTINF')) {
       pendingExtinf = line;
+      pendingOpts.clear();
+      continue;
+    }
+    if (line.startsWith('#EXTVLCOPT')) {
+      pendingOpts.add(line);
       continue;
     }
     if (line.startsWith('#')) continue;
     // A media/playlist URL line.
     final url = _resolveUrl(line, baseUrl);
     final info = pendingExtinf;
+    final opts = List<String>.from(pendingOpts);
     pendingExtinf = null;
-    final parsed = _parseExtinf(info, url, source);
+    pendingOpts.clear();
+    final parsed = _parseExtinf(info, url, source, extvlcoptLines: opts);
     // Only real http(s) streams are channels. Anything else (HTML, text,
     // local paths) is dropped so a bad playlist can never become a list of
     // fake channels.
@@ -410,6 +473,82 @@ List<LiveChannel> parseLiveChannelsFromM3u(String text,
         {String source = 'm3u', String? baseUrl}) =>
     parseM3uPlaylist(text, source: source, baseUrl: baseUrl);
 
+/// Parse HTTP headers declared inside an #EXTINF line.
+Map<String, String> parseExtinfHeaders(String extinf) {
+  final result = <String, String>{};
+  final attrNames = <String, String>{
+    'http-user-agent': 'User-Agent',
+    'user-agent': 'User-Agent',
+    'http-referrer': 'Referer',
+    'referrer': 'Referer',
+    'referer': 'Referer',
+    'http-origin': 'Origin',
+    'origin': 'Origin',
+  };
+  for (final entry in attrNames.entries) {
+    final value = _attr(extinf, entry.key);
+    if (value != null && value.trim().isNotEmpty) {
+      result[entry.value] = value.trim();
+    }
+  }
+  return result;
+}
+
+Map<String, String> parseExtinfHeader(String extinf) => parseExtinfHeaders(extinf);
+Map<String, String> extractExtinfHeaders(String extinf) => parseExtinfHeaders(extinf);
+Map<String, String> liveHeadersFromExtinf(String extinf) => parseExtinfHeaders(extinf);
+Map<String, String> parseLiveHeadersFromExtinf(String extinf) => parseExtinfHeaders(extinf);
+
+/// Parse a single #EXTVLCOPT line into HTTP headers.
+Map<String, String> parseExtvlcoptLine(String line) {
+  final result = <String, String>{};
+  var value = line.trim();
+  if (value.toUpperCase().startsWith('#EXTVLCOPT:')) {
+    value = value.substring('#EXTVLCOPT:'.length);
+  }
+  final eq = value.indexOf('=');
+  if (eq < 0) return result;
+  final key = value.substring(0, eq).trim().toLowerCase();
+  final val = value.substring(eq + 1).trim();
+  if (val.isEmpty) return result;
+  switch (key) {
+    case 'http-user-agent':
+    case 'user-agent':
+      result['User-Agent'] = val;
+      break;
+    case 'http-referrer':
+    case 'http-referer':
+    case 'referrer':
+    case 'referer':
+      result['Referer'] = val;
+      break;
+    case 'http-origin':
+    case 'origin':
+      result['Origin'] = val;
+      break;
+    default:
+      result[key] = val;
+  }
+  return result;
+}
+
+Map<String, String> parseExtvlcopt(String line) => parseExtvlcoptLine(line);
+Map<String, String> parseVlcOpt(String line) => parseExtvlcoptLine(line);
+Map<String, String> parseExtVlcOpt(String line) => parseExtvlcoptLine(line);
+
+/// Combined parser used by tests.
+Map<String, String> parseLiveChannelHeaders({
+  String extinf = '',
+  List<String> extvlcoptLines = const <String>[],
+}) {
+  final result = <String, String>{};
+  if (extinf.isNotEmpty) result.addAll(parseExtinfHeaders(extinf));
+  for (final line in extvlcoptLines) {
+    result.addAll(parseExtvlcoptLine(line));
+  }
+  return result;
+}
+
 String? _attr(String info, String name) {
   final re = RegExp('$name="([^"]*)"', caseSensitive: false);
   final m = re.firstMatch(info);
@@ -419,7 +558,7 @@ String? _attr(String info, String name) {
   return m2?.group(1);
 }
 
-LiveChannel? _parseExtinf(String? info, String url, String source) {
+LiveChannel? _parseExtinf(String? info, String url, String source, {List<String> extvlcoptLines = const <String>[]}) {
   if (url.isEmpty) return null;
   String name = '';
   String? logo;
@@ -454,6 +593,15 @@ LiveChannel? _parseExtinf(String? info, String url, String source) {
     }
   }
   if (name.isEmpty) return null;
+  // Headers from EXTVLCOPT and EXTINF attributes.
+  final headers = <String, String>{};
+  if (info != null) {
+    headers.addAll(parseExtinfHeaders(info));
+  }
+  for (final opt in extvlcoptLines) {
+    headers.addAll(parseExtvlcoptLine(opt));
+  }
+
   // Classify once while parsing, so the UI never has to do it per build.
   for (final category in classifyLiveCategories(
     name,
@@ -476,6 +624,7 @@ LiveChannel? _parseExtinf(String? info, String url, String source) {
     language: language,
     streamUrl: url,
     source: source,
+    headers: headers,
   );
 }
 

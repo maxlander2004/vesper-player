@@ -197,4 +197,28 @@ void main() {
     expect(channels.length, 1);
     expect(channels.first.categories, contains('Sports'));
   });
+
+  test('parses EXTVLCOPT headers', () {
+    const text = '#EXTM3U\n'
+        '#EXTINF:-1 http-user-agent="UA" http-referrer="REF" tvg-name="Ch",Ch\n'
+        '#EXTVLCOPT:http-user-agent=VLCUA\n'
+        '#EXTVLCOPT:http-referrer=https://ref.example\n'
+        'http://example.com/live.m3u8\n';
+    final channels = parseM3uPlaylist(text);
+    expect(channels.length, 1);
+    expect(channels.first.headers['User-Agent'], 'VLCUA');
+    expect(channels.first.headers['Referer'], 'https://ref.example');
+  });
+
+  test('live first-frame timeout decision', () {
+    expect(liveFirstFrameTimedOut(sawVideo: false, isLive: true, elapsedSeconds: 12), isTrue);
+    expect(liveFirstFrameTimedOut(sawVideo: true, isLive: true, elapsedSeconds: 20), isFalse);
+    expect(liveFirstFrameTimedOut(sawVideo: false, isLive: false, elapsedSeconds: 20), isFalse);
+  });
+
+  test('show more logic', () {
+    expect(shouldShowMoreLiveChannels(300, 500), isTrue);
+    expect(shouldShowMoreLiveChannels(500, 500), isFalse);
+    expect(nextLiveVisibleChannelCount(300), 600);
+  });
 }

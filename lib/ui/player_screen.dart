@@ -96,9 +96,11 @@ class PlayerScreen extends StatefulWidget {
     this.sources,
     this.sourceIndex,
     this.liveStreamUrls,
+    this.liveStreamHeaders,
   });
 
   final Map<String, String>? liveStreamUrls;
+  final Map<String, Map<String, String>>? liveStreamHeaders;
 
   final InstalledModule module;
   final MediaItem item;
@@ -146,6 +148,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _softwareTried = false;
   int _openToken = 0;
   Timer? _firstFrameTimer;
+  Timer? _liveFirstFrameTimer;
   String? _lastMpvError;
   bool _diagLoading = false;
 
@@ -161,6 +164,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _failoverScheduled = false;
   int _liveDeadCount = 0;
   bool _autoSwitching = false;
+  bool _liveSkipExhausted = false;
   bool _locked = false;
   bool _autoplayNext = true;
   double _appVolume = 100.0;
@@ -258,6 +262,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       if (reported != null && reported > 0.2 && reported < 5) aspect = reported;
       if (!mounted) return;
       _firstFrameTimer?.cancel();
+      _liveFirstFrameTimer?.cancel();
       setState(() {
         _sawVideo = true;
         _videoSize = '${w}x$h';
@@ -453,6 +458,15 @@ class _PlayerScreenState extends State<PlayerScreen>
     });
   }
 
+  void _startLiveFirstFrameTimeout() {
+    if (!_isLive || _sawVideo) return;
+    _liveFirstFrameTimer?.cancel();
+    _liveFirstFrameTimer = Timer(const Duration(seconds: 12), () {
+      if (!mounted || _sawVideo || !_isLive) return;
+      unawaited(_handleDeadLiveChannel('No video frame within 12s'));
+    });
+  }
+
   Future<void> _recoverBlackPicture(int token) async {
     if (!mounted || token != _openToken || _sawVideo) return;
     // 1. No video track at all: ask for vid=auto and re-open the same source.
@@ -468,6 +482,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       }
       await _reopenCurrent();
       _startVideoWatchdog();
+      _startLiveFirstFrameTimeout();
       return;
     }
     // 2. Still black: software decoding once, remembered on this device.
@@ -488,6 +503,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       }
       await _reopenCurrent();
       _startVideoWatchdog();
+      _startLiveFirstFrameTimeout();
     }
   }
 
@@ -1243,7 +1259,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       unawaited(_player.setVolume(appVolumeToPlayerGain(_appVolume)));
       _failedLiveChannels.clear();
       _liveDeadCount = 0;
+      _liveSkipExhausted = false;
       _startVideoWatchdog();
+      _startLiveFirstFrameTimeout();
       _failedSubtitleUrls.clear();
       try {
         _downloadedSubtitles = await _state.downloadedSubtitles(_itemId);
@@ -1308,58 +1326,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         });
       }
       if (_isLive) {
-        _failedLiveChannels.add(_currentEpisode?.id ?? _currentItem.id);
-        _liveDeadCount++;
-        // Never skip when there is only one channel in the list.
-        if (_episodes.length <= 1) {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Channel not working')),
-            );
-          }
-        } else if (_liveDeadCount >= 5) {
-          if (mounted) {
-            setState(() {
-              _error = 'Channel not working. Tap Retry.';
-              _errorDetails = _detailsText(error.toString());
-              _statusText = null;
-            });
-          }
-        } else {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Channel not working, trying next')),
-            );
-          }
-          if (!_failoverScheduled) {
-            _failoverScheduled = true;
-            _autoSwitching = true;
-            Future<void>.delayed(const Duration(seconds: 2), () {
-              _failoverScheduled = false;
-              if (!mounted || _error == null) return;
-              // Find the next channel that has not already failed.
-              int next = -1;
-              for (var i = _currentEpisodeIndex + 1; i < _episodes.length; i++) {
-                if (!_failedLiveChannels.contains(_episodes[i].id)) {
-                  next = i;
-                  break;
-                }
-              }
-              if (next < 0) {
-                // Wrap around once, skipping failed channels.
-                for (var i = 0; i < _currentEpisodeIndex; i++) {
-                  if (!_failedLiveChannels.contains(_episodes[i].id)) {
-                    next = i;
-                    break;
-                  }
-                }
-              }
-              if (next >= 0) {
-                unawaited(_switchEpisode(next));
-              }
-            });
-          }
-        }
+        unawaited(_handleDeadLiveChannel(error.toString()));
       }
     }
   }
@@ -1422,12 +1389,70 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
   }
 
+  Future<void> _handleDeadLiveChannel(String error) async {
+    _failedLiveChannels.add(_currentEpisode?.id ?? _currentItem.id);
+    _liveDeadCount++;
+    // Never skip when there is only one channel in the list.
+    if (_episodes.length <= 1) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Channel not working')),
+        );
+      }
+      return;
+    }
+    if (_liveDeadCount >= 5) {
+      _liveSkipExhausted = true;
+      if (mounted) {
+        setState(() {
+          _error = 'Channel not working. Tap Retry.';
+          _errorDetails = _detailsText(error);
+          _statusText = null;
+        });
+      }
+      return;
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Channel not working, trying next')),
+      );
+    }
+    if (!_failoverScheduled) {
+      _failoverScheduled = true;
+      _autoSwitching = true;
+      Future<void>.delayed(const Duration(seconds: 2), () {
+        _failoverScheduled = false;
+        if (!mounted || _error != null) return;
+        // Find the next channel that has not already failed.
+        int next = -1;
+        for (var i = _currentEpisodeIndex + 1; i < _episodes.length; i++) {
+          if (!_failedLiveChannels.contains(_episodes[i].id)) {
+            next = i;
+            break;
+          }
+        }
+        if (next < 0) {
+          for (var i = 0; i < _currentEpisodeIndex; i++) {
+            if (!_failedLiveChannels.contains(_episodes[i].id)) {
+              next = i;
+              break;
+            }
+          }
+        }
+        if (next >= 0) {
+          unawaited(_switchEpisode(next));
+        }
+      });
+    }
+  }
+
   Future<void> _switchEpisode(int newIndex) async {
     if (newIndex < 0 || newIndex >= _episodes.length) return;
     // A manual pick resets the dead-channel counter.
     if (!_autoSwitching) {
       _liveDeadCount = 0;
       _failedLiveChannels.clear();
+      _liveSkipExhausted = false;
     }
     _autoSwitching = false;
     unawaited(_saveProgress());
@@ -1436,17 +1461,22 @@ class _PlayerScreenState extends State<PlayerScreen>
         widget.liveStreamUrls != null) {
       final url = widget.liveStreamUrls![_episodes[newIndex].id] ?? '';
       if (url.isEmpty) return;
+      final headers = widget.liveStreamHeaders?[_episodes[newIndex].id] ??
+          const <String, String>{};
+      final type = url.toLowerCase().contains('.m3u8') ? 'hls' : 'auto';
       _sawVideo = false;
       _firstFrameTimer?.cancel();
+      _liveFirstFrameTimer?.cancel();
       setState(() => _busy = true);
       try {
         _sources = <StreamSource>[
-          StreamSource(url: url, type: 'hls', quality: 'auto'),
+          StreamSource(url: url, type: type, quality: 'auto', headers: headers),
         ];
         _source = _sources.first;
         _sourceIndex = 0;
-        await _player.open(Media(url, httpHeaders: playbackHeaders(<String, String>{}, url)), play: true);
+        await _player.open(Media(url, httpHeaders: playbackHeaders(headers, url)), play: true);
         _startVideoWatchdog();
+      _startLiveFirstFrameTimeout();
         unawaited(_player.setVolume(appVolumeToPlayerGain(_appVolume)));
         setState(() {
           _currentEpisode = _episodes[newIndex];
@@ -1511,6 +1541,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         play: true,
       );
       _startVideoWatchdog();
+      _startLiveFirstFrameTimeout();
       unawaited(_player.setVolume(appVolumeToPlayerGain(_appVolume)));
       setState(() {
         _currentEpisode = _episodes[newIndex];
@@ -2468,6 +2499,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _nextCountdownTimer?.cancel();
     _saveTimer?.cancel();
     _firstFrameTimer?.cancel();
+    _liveFirstFrameTimer?.cancel();
     unawaited(PictureInPicture.setPlaying(false));
     for (final s in _subs) {
       unawaited(s.cancel());
@@ -2914,9 +2946,64 @@ class _PlayerScreenState extends State<PlayerScreen>
           if (_error != null)
             Padding(
                 padding: const EdgeInsets.all(12),
-                child: Text(_error!,
-                    style: const TextStyle(
-                        color: Colors.redAccent, fontSize: 12))),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(_error!,
+                        style: const TextStyle(
+                            color: Colors.redAccent, fontSize: 12)),
+                    if (_isLive && _liveSkipExhausted) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          FilledButton(
+                            onPressed: () {
+                              setState(() {
+                                _liveDeadCount = 0;
+                                _failedLiveChannels.clear();
+                                _liveSkipExhausted = false;
+                                _error = null;
+                                _errorDetails = null;
+                              });
+                              unawaited(_reopenCurrent());
+                            },
+                            child: const Text('Retry'),
+                          ),
+                          const SizedBox(width: 8),
+                          OutlinedButton(
+                            onPressed: () {
+                              int next = -1;
+                              for (var i = _currentEpisodeIndex + 1;
+                                  i < _episodes.length;
+                                  i++) {
+                                if (!_failedLiveChannels
+                                    .contains(_episodes[i].id)) {
+                                  next = i;
+                                  break;
+                                }
+                              }
+                              if (next < 0) {
+                                for (var i = 0;
+                                    i < _currentEpisodeIndex;
+                                    i++) {
+                                  if (!_failedLiveChannels
+                                      .contains(_episodes[i].id)) {
+                                    next = i;
+                                    break;
+                                  }
+                                }
+                              }
+                              if (next >= 0) {
+                                unawaited(_switchEpisode(next));
+                              }
+                            },
+                            child: const Text('Next channel'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                )),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Row(

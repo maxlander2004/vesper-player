@@ -113,6 +113,29 @@ jobs:
           PY
           grep -q 'android.permission.INTERNET' android/app/src/main/AndroidManifest.xml
 
+      - name: Enable code and resource shrinking
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('android/app/build.gradle.kts')
+          s = p.read_text()
+          old = '            signingConfig = signingConfigs.getByName("debug")'
+          new = (
+              '            signingConfig = signingConfigs.getByName("debug")\n'
+              '            minifyEnabled = true\n'
+              '            shrinkResources = true\n'
+              '            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")'
+          )
+          if old in s and 'minifyEnabled' not in s:
+              s = s.replace(old, new, 1)
+          p.write_text(s)
+          Path('android/app/proguard-rules.pro').write_text(
+              '-keep class io.flutter.** { *; }\n'
+              '-keep class dev.flutter.** { *; }\n'
+              '-keep class com.synthetiq.** { *; }\n'
+          )
+          PY
+
       - name: Cap Gradle memory for the runner
         run: |
           set -euo pipefail
@@ -431,7 +454,7 @@ jobs:
             TARGET_PLATFORM="--target-platform android-arm64"
           fi
           echo "Building with build-name=${VERSION} build-number=${BUILD_NUMBER}"
-          flutter build apk --release ${TARGET_PLATFORM} --build-number="${BUILD_NUMBER}" --build-name="${VERSION}" > build.log 2>&1 || {
+          flutter build apk --release ${TARGET_PLATFORM} --build-number="${BUILD_NUMBER}" --build-name="${VERSION}" --split-debug-info=build/symbols --obfuscate > build.log 2>&1 || {
             echo 'BUILD FAILED'
             echo '--- runner memory'; free -m
             echo '--- gradle memory'; grep jvmargs android/gradle.properties
