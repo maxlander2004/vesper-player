@@ -703,11 +703,41 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
     _startVideoWatchdog();
     unawaited(_player.setVolume(appVolumeToPlayerGain(_appVolume)));
+    final prevSubtitleId = (_selectedSubtitle >= 0 &&
+            _selectedSubtitle < _subtitleTracks.length)
+        ? _subtitleTracks[_selectedSubtitle].id
+        : null;
     _failedSubtitleUrls.clear();
     _subtitleTracks
       ..clear()
       ..addAll(_subtitleTracksFor(_source));
-    if (_selectedSubtitle >= _subtitleTracks.length) _selectedSubtitle = -1;
+    if (prevSubtitleId != null) {
+      final idx =
+          _subtitleTracks.indexWhere((t) => t.id == prevSubtitleId);
+      if (idx >= 0) {
+        _selectedSubtitle = idx;
+        try {
+          _player.setSubtitleTrack(_subtitleTracks[idx]);
+        } catch (e, s) {
+          AppLog.caught('keep subtitle track', e, s);
+        }
+      } else {
+        _selectedSubtitle = -1;
+        try {
+          _player.setSubtitleTrack(SubtitleTrack.no());
+        } catch (e, s) {
+          AppLog.caught('disable missing subtitle', e, s);
+        }
+        if (mounted) {
+          setState(() => _statusText = 'Subtitle not available in this stream');
+          Timer(const Duration(seconds: 2), () {
+            if (mounted) setState(() => _statusText = null);
+          });
+        }
+      }
+    } else if (_selectedSubtitle >= _subtitleTracks.length) {
+      _selectedSubtitle = -1;
+    }
   }
 
   /// Track id -> external audio file path for the sibling dub/original file.
@@ -898,6 +928,14 @@ class _PlayerScreenState extends State<PlayerScreen>
       if (newIndex >= 0) _selectedAudio = newIndex;
     }
     if (_selectedAudio >= _audioTracks.length) _selectedAudio = 0;
+    if (selectedId != null &&
+        !_audioTracks.any((t) => t.id == selectedId) &&
+        mounted) {
+      setState(() => _statusText = 'Audio track not available in this stream');
+      Timer(const Duration(seconds: 2), () {
+        if (mounted) setState(() => _statusText = null);
+      });
+    }
   }
 
   Future<void> _selectAudio(int index) async {
@@ -1315,8 +1353,11 @@ class _PlayerScreenState extends State<PlayerScreen>
       showDragHandle: true,
       isScrollControlled: true,
       builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setSheetState) {
+        return StreamBuilder<Tracks>(
+          stream: _player.stream.tracks,
+          builder: (ctx, _) {
+            return StatefulBuilder(
+              builder: (ctx, setSheetState) {
             return SafeArea(
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -1401,7 +1442,13 @@ class _PlayerScreenState extends State<PlayerScreen>
                           style: TextStyle(fontWeight: FontWeight.w600)),
                       const SizedBox(height: 4),
                       if (_audioTracks.isEmpty)
-                        const Text('No audio tracks'),
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: Text(
+                            'No audio tracks in this stream',
+                            style: TextStyle(color: Colors.white70),
+                          ),
+                        ),
                       for (var i = 0; i < _audioTracks.length; i++)
                         ListTile(
                           dense: true,
@@ -1436,6 +1483,14 @@ class _PlayerScreenState extends State<PlayerScreen>
                           setSheetState(() {});
                         },
                       ),
+                      if (_subtitleTracks.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: Text(
+                            'No subtitle tracks in this stream',
+                            style: TextStyle(color: Colors.white70),
+                          ),
+                        ),
                       for (var i = 0; i < _subtitleTracks.length; i++)
                         ListTile(
                           dense: true,
@@ -1532,6 +1587,8 @@ class _PlayerScreenState extends State<PlayerScreen>
         );
       },
     );
+  },
+);
   }
 
   Future<void> _showSourcePicker() async {

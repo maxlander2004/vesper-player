@@ -510,17 +510,6 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
   }
 
   Future<void> _openTrackSheet() async {
-    final labels = _subtitleLabels();
-    final failedIndices = <int>{};
-    for (var i = 0; i < widget.subtitleTracks.length; i++) {
-      if (widget.failedSubtitleUrls.contains(widget.subtitleTracks[i].id)) {
-        failedIndices.add(i);
-      }
-    }
-    final audioLabels = <String>[];
-    for (var i = 0; i < widget.audioTracks.length; i++) {
-      audioLabels.add(_audioLabel(i));
-    }
     _applySubtitleProps();
     final isLandscape =
         MediaQuery.of(context).size.width > MediaQuery.of(context).size.height;
@@ -542,10 +531,24 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
           type: MaterialType.transparency,
           child: Align(
             alignment: Alignment.centerRight,
-            child: FractionallySizedBox(
+                          child: FractionallySizedBox(
               widthFactor: 0.45,
-              child: _TrackSheet(
-              subtitleLabels: labels,
+              child: StreamBuilder<Tracks>(
+                stream: widget.player.stream.tracks,
+                builder: (ctx2, _) {
+                  final labels = _subtitleLabels();
+                  final failedIndices = <int>{};
+                  for (var i = 0; i < widget.subtitleTracks.length; i++) {
+                    if (widget.failedSubtitleUrls.contains(widget.subtitleTracks[i].id)) {
+                      failedIndices.add(i);
+                    }
+                  }
+                  final audioLabels = <String>[];
+                  for (var i = 0; i < widget.audioTracks.length; i++) {
+                    audioLabels.add(_audioLabel(i));
+                  }
+                  return _TrackSheet(
+                  subtitleLabels: labels,
               failedSubtitleUrls: widget.failedSubtitleUrls,
               failedSubtitleIndices: failedIndices,
               audioLabels: audioLabels,
@@ -581,6 +584,8 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
               },
                 onAddSubtitleFile: _addSubtitleFile,
                 onClose: () => Navigator.of(context).pop(),
+              );
+                },
               ),
             ),
           ),
@@ -594,9 +599,23 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
         backgroundColor: Colors.transparent,
         builder: (ctx) => Material(
           type: MaterialType.transparency,
-          child: FractionallySizedBox(
+                        child: FractionallySizedBox(
             heightFactor: 0.8,
-            child: _TrackSheet(
+            child: StreamBuilder<Tracks>(
+              stream: widget.player.stream.tracks,
+              builder: (ctx2, _) {
+                final labels = _subtitleLabels();
+                final failedIndices = <int>{};
+                for (var i = 0; i < widget.subtitleTracks.length; i++) {
+                  if (widget.failedSubtitleUrls.contains(widget.subtitleTracks[i].id)) {
+                    failedIndices.add(i);
+                  }
+                }
+                final audioLabels = <String>[];
+                for (var i = 0; i < widget.audioTracks.length; i++) {
+                  audioLabels.add(_audioLabel(i));
+                }
+                return _TrackSheet(
             subtitleLabels: labels,
             audioLabels: audioLabels,
             selectedSubtitle: widget.selectedSubtitle,
@@ -631,6 +650,8 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
             },
               onAddSubtitleFile: _addSubtitleFile,
               onClose: () => Navigator.of(ctx).pop(),
+            );
+              },
             ),
           ),
         ),
