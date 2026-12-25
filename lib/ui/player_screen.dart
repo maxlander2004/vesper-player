@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:file_picker/file_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:screen_brightness/screen_brightness.dart';
+import 'package:volume_controller/volume_controller.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../core/app_state.dart';
@@ -20,6 +21,7 @@ import '../core/live_favorites.dart';
 import '../core/log.dart';
 import '../core/models.dart';
 import '../core/playback/player_gestures.dart';
+import '../core/playback/player_volume.dart';
 import '../core/pip.dart';
 import '../core/downloads/subtitle_helpers.dart';
 import '../core/downloads/size_probe.dart';
@@ -146,6 +148,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _failoverScheduled = false;
   bool _locked = false;
   bool _autoplayNext = true;
+  double _appVolume = 100.0;
   int _nextCountdown = 0;
   int? _pendingNextIndex;
   Timer? _nextCountdownTimer;
@@ -338,6 +341,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         _allowAutoRotate = state.playerAutoRotate;
         _autoplayNext = _isLive ? false : state.playerAutoplayNext;
         _skipIntroSeconds = _isLive ? 0 : state.playerSkipIntroSeconds;
+        _appVolume = parseAppVolume(state.settings['player.appVolume']);
       });
     } catch (e, s) {
       AppLog.caught('load player settings', e, s);
@@ -374,6 +378,8 @@ class _PlayerScreenState extends State<PlayerScreen>
       'sub-border-size': '3',
       'sub-pos': '100',
       'sub-align-y': 'bottom',
+      'volume-max': '200',
+      'af': 'lavfi=[alimiter=limit=0.95:attack=5:release=50]',
       'network-timeout': '30',
       'stream-lavf-o': 'reconnect=1,reconnect_streamed=1,reconnect_delay_max=4',
       'cache': 'yes',
@@ -696,6 +702,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       play: true,
     );
     _startVideoWatchdog();
+    unawaited(_player.setVolume(appVolumeToPlayerGain(_appVolume)));
     _failedSubtitleUrls.clear();
     _subtitleTracks
       ..clear()
@@ -971,6 +978,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         });
       }
       unawaited(PictureInPicture.setPlaying(true));
+      unawaited(_player.setVolume(appVolumeToPlayerGain(_appVolume)));
       _failedLiveChannels.clear();
       _startVideoWatchdog();
       _failedSubtitleUrls.clear();
@@ -1174,6 +1182,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         play: true,
       );
       _startVideoWatchdog();
+      unawaited(_player.setVolume(appVolumeToPlayerGain(_appVolume)));
       setState(() {
         _currentEpisode = _episodes[newIndex];
         _currentEpisodeIndex = newIndex;
@@ -1287,6 +1296,17 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   String _shortPlaybackError(String raw) => shortPlaybackError(raw);
+
+  Future<void> _openPhoneVolume() async {
+    try {
+      final v = await VolumeController.instance.getVolume();
+      VolumeController.instance.showSystemUI = true;
+      await VolumeController.instance.setVolume(v);
+      VolumeController.instance.showSystemUI = false;
+    } catch (e, s) {
+      AppLog.caught('open phone volume', e, s);
+    }
+  }
 
   Future<void> _showOptionsSheet() async {
     if (!mounted) return;
@@ -1458,6 +1478,38 @@ class _PlayerScreenState extends State<PlayerScreen>
                             // ignore
                           }
                         },
+                      ),
+                      const SizedBox(height: 8),
+                      const Text('App volume',
+                          style: TextStyle(fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 4),
+                      Slider(
+                        value: _appVolume.clamp(0.0, 200.0),
+                        min: 0,
+                        max: 200,
+                        divisions: 40,
+                        label: formatAppVolume(_appVolume),
+                        activeColor: _appVolume > 100
+                            ? Colors.orangeAccent
+                            : null,
+                        onChanged: (v) {
+                          setState(() => _appVolume = v);
+                          unawaited(
+                              _player.setVolume(appVolumeToPlayerGain(v)));
+                          setSheetState(() {});
+                        },
+                        onChangeEnd: (v) {
+                          unawaited(
+                              _state.setSetting('player.appVolume', '$v'));
+                        },
+                      ),
+                      ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.volume_up),
+                        title: const Text('Phone volume'),
+                        subtitle: const Text(
+                            'Open the phone volume control'),
+                        onTap: () => unawaited(_openPhoneVolume()),
                       ),
                       const SizedBox(height: 8),
                       Row(
@@ -1797,6 +1849,11 @@ class _PlayerScreenState extends State<PlayerScreen>
                   onEpisodeChange: (i) => unawaited(_switchEpisode(i)),
                   onQueueTap: _showQueue,
                   onOptionsTap: _showOptionsSheet,
+                  initialVolume: _appVolume,
+                  onVolumeChanged: (v) {
+                    setState(() => _appVolume = v);
+                    unawaited(_state.setSetting('player.appVolume', '$v'));
+                  },
                   subtitleTracks: _subtitleTracks,
                   failedSubtitleUrls: _failedSubtitleUrls,
                   selectedSubtitle: _selectedSubtitle,

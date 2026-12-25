@@ -7,7 +7,6 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:provider/provider.dart';
 import 'package:screen_brightness/screen_brightness.dart';
-import 'package:volume_controller/volume_controller.dart';
 
 import '../core/app_state.dart';
 import '../core/cast.dart';
@@ -63,6 +62,8 @@ class SynthetiqControls extends StatefulWidget {
     required this.autoplayNext,
     required this.onAutoplayChanged,
     this.holdSpeed = 2.0,
+    this.initialVolume = 100.0,
+    this.onVolumeChanged,
   });
 
   final VideoState videoState;
@@ -100,6 +101,8 @@ class SynthetiqControls extends StatefulWidget {
   final bool autoplayNext;
   final ValueChanged<bool> onAutoplayChanged;
   final double holdSpeed;
+  final double initialVolume;
+  final ValueChanged<double>? onVolumeChanged;
 
   @override
   State<SynthetiqControls> createState() => _SynthetiqControlsState();
@@ -124,6 +127,7 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
   Duration _scrubPosition = Duration.zero;
   Duration _dragBasePosition = Duration.zero;
   double _volume = 1.0;
+  bool _volumeWarningShown = false;
   double _brightness = 0.5;
   double _dragBaseValue = 0.0;
   bool _volumeBoost = false;
@@ -154,6 +158,7 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
     };
     _subtitleBg = state.playerSubtitleBg;
     _locked = widget.locked;
+    _volume = (widget.initialVolume / 100.0).clamp(0.0, 2.0);
     _startHideTimer();
     _initLevels();
     Casting.isAvailable().then((v) {
@@ -175,11 +180,6 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
       } on Exception catch (error) { debugPrint('player_controls: read system brightness: $error');
         _brightness = 0.5;
       }
-    }
-    try {
-      _volume = await VolumeController.instance.getVolume();
-    } on Exception catch (error) { debugPrint('player_controls: read volume: $error');
-      _volume = widget.player.state.volume / 100.0;
     }
     if (mounted) setState(() {});
   }
@@ -321,13 +321,6 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
           _dragBaseValue = v;
         }
       }).catchError((_) {}));
-    } else {
-      unawaited(VolumeController.instance.getVolume().then((v) {
-        if (mounted) {
-          _volume = v;
-          _dragBaseValue = v;
-        }
-      }).catchError((_) {}));
     }
   }
 
@@ -369,24 +362,24 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
           }
         }
       } else {
-        var newVol = _dragBaseValue + change;
-        if (newVol <= 1.0) {
-          _volume = newVol.clamp(0.0, 1.0);
-          _volumeBoost = false;
-          unawaited(VolumeController.instance.setVolume(_volume).catchError((_) {}));
-          widget.player.setVolume(100.0);
-          if (_volume <= 0.001 || _volume >= 0.999) {
-            HapticFeedback.lightImpact();
+        final newVol = (_dragBaseValue + change).clamp(0.0, 2.0);
+        _volume = newVol;
+        _volumeBoost = _volume > 1.0;
+        widget.player.setVolume(_volume * 100.0);
+        if (_volume <= 0.001 || _volume >= 1.999) {
+          HapticFeedback.lightImpact();
+        }
+        if (_volume > 1.0 && !_volumeWarningShown) {
+          _volumeWarningShown = true;
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Above 100% is boosted. Sound may distort on small speakers.',
+                ),
+              ),
+            );
           }
-        } else {
-          // boost
-          VolumeController.instance.setVolume(1.0);
-          final boost = ((newVol - 1.0) * 50).clamp(0.0, 50.0);
-          final total = (100.0 + boost).clamp(100.0, 150.0);
-          _volume = total / 100.0;
-          _volumeBoost = total > 100.0;
-          widget.player.setVolume(total);
-          if (total >= 149.9) HapticFeedback.lightImpact();
         }
       }
       setState(() {});
@@ -410,6 +403,9 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
       _indicatorTimer = Timer(const Duration(milliseconds: 800), () {
         if (mounted) setState(() => _indicatorVisible = false);
       });
+      if (!_dragSideLeft) {
+        widget.onVolumeChanged?.call(_volume * 100.0);
+      }
     }
     _verticalDragging = false;
     _axis = 0;
@@ -825,6 +821,7 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
                   value: _volume,
                   icon: _volumeIcon(_volume),
                   boost: _volumeBoost,
+                  label: 'App volume',
                 ),
               ),
             ),
@@ -1196,11 +1193,13 @@ class _VerticalIndicator extends StatelessWidget {
     required this.value,
     required this.icon,
     required this.boost,
+    this.label,
   });
 
   final double value;
   final IconData icon;
   final bool boost;
+  final String? label;
 
   @override
   Widget build(BuildContext context) {
@@ -1217,6 +1216,12 @@ class _VerticalIndicator extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
+          if (label != null)
+            Text(
+              label!,
+              style: TextStyle(color: color, fontSize: 9, fontWeight: FontWeight.w600),
+              textAlign: TextAlign.center,
+            ),
           Icon(icon, color: color, size: 20),
           Expanded(
             child: Center(
@@ -1229,7 +1234,7 @@ class _VerticalIndicator extends StatelessWidget {
                 ),
                 alignment: Alignment.bottomCenter,
                 child: FractionallySizedBox(
-                  heightFactor: (pct / 150.0).clamp(0.0, 1.0),
+                  heightFactor: (pct / 200.0).clamp(0.0, 1.0),
                   child: Container(
                     decoration: BoxDecoration(
                       color: color,
