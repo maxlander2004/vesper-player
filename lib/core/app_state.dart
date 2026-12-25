@@ -301,7 +301,10 @@ class AppState extends ChangeNotifier {
       const [];
 
   List<InstalledModule> get enabledModules =>
-      installed.where((m) => m.enabled).toList(growable: false);
+      installed
+          .where((m) => m.enabled)
+          .where((m) => !isLiveModuleKind(installedModuleMetadata(m)))
+          .toList(growable: false);
 
   Future<void> _loadInstalledModules() async {
     final all = await db.installedModules();

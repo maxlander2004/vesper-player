@@ -292,19 +292,8 @@ class ModuleWebViewRuntime implements ModuleRuntime {
       }
     }
 
-    if (kLiveTvV1 && await _has('liveHome')) {
-      try {
-        final channels = await liveChannels();
-        if (channels.isNotEmpty) {
-          result.add(HomeSection(
-            title: 'Live TV',
-            items: channels.map(contentFromMedia).toList(growable: false),
-          ));
-        }
-      } on Object catch (e) {
-        lastError ??= e;
-      }
-    }
+    // Live TV channels from a module are never shown on Home; they are
+    // surfaced in the Live tab instead.
 
     if (result.isEmpty) {
       try {

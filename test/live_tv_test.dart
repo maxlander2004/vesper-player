@@ -1,8 +1,9 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
 import 'package:vesper_player/core/app_state.dart';
+import 'package:vesper_player/core/db/app_database.dart';
 import 'package:vesper_player/ui/live_tv_screen.dart';
 
 import 'package:vesper_player/core/live_tv.dart';
@@ -77,6 +78,27 @@ void main() {
     await tester.pump();
     expect(find.text('No live TV source yet'), findsOneWidget);
     expect(find.text('Add source'), findsOneWidget);
+  });
+
+  testWidgets('live tv is not empty when a live module is installed', (tester) async {
+    final state = AppState();
+    state.installed = <InstalledModule>[
+      InstalledModule(
+        moduleId: 'live_mod',
+        name: 'Live Module',
+        installPath: '',
+        installedAt: DateTime.now(),
+        contentType: 'live',
+      ),
+    ];
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppState>.value(
+        value: state,
+        child: const MaterialApp(home: Scaffold(body: LiveTvScreen())),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('No live TV source yet'), findsNothing);
   });
 
 }

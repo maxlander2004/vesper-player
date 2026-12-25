@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 
 import '../core/app_state.dart';
 import '../core/live_tv.dart';
+import '../core/module/module_kind.dart';
 import '../core/db/app_database.dart';
 import '../core/models.dart';
 import 'player_screen.dart';
@@ -51,6 +52,22 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
     // reads. Everything heavy happens later, off the UI thread.
     final state = context.read<AppState>();
     _sources = decodeLiveSources(state.settings['liveSources'] ?? '');
+    // Installed live TV modules surface their channels in the Live tab
+    // automatically, without a manual M3U link.
+    final known = _sources.map((s) => s.id).toSet();
+    for (final module in state.installed) {
+      if (!module.enabled) continue;
+      if (!isLiveModuleKind(installedModuleMetadata(module))) continue;
+      final id = 'module:${module.moduleId}';
+      if (known.contains(id)) continue;
+      _sources = <LiveSource>[..._sources, LiveSource(
+        id: id,
+        name: module.name,
+        type: 'module',
+        url: module.moduleId,
+      )];
+      known.add(id);
+    }
     _selectedSourceId = state.settings['liveSelectedSource'];
     if (_sources.isNotEmpty) {
       _selectedSourceId ??= _sources.first.id;
@@ -73,6 +90,10 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
   Future<void> _load({bool force = false}) async {
     final source = _selectedSource;
     if (source == null) return;
+    if (source.type == 'module') {
+      await _loadModuleSource(source, force: force);
+      return;
+    }
     final token = ++_loadToken;
     if (mounted) {
       setState(() {
@@ -133,6 +154,68 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
     }
   }
 
+  Future<void> _loadModuleSource(LiveSource source, {bool force = false}) async {
+    final token = ++_loadToken;
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    try {
+      final state = context.read<AppState>();
+      InstalledModule? module;
+      for (final m in state.installed) {
+        if (m.moduleId == source.url) {
+          module = m;
+          break;
+        }
+      }
+      if (module == null) throw StateError('Module not installed');
+      final runtime = await state.runtimeFor(module);
+      final media = await runtime.liveChannels();
+      if (!mounted || token != _loadToken) return;
+      final channels = <LiveChannel>[];
+      for (final item in media) {
+        final payload = item.payload;
+        final groups = <String>[];
+        for (final key in const ['group', 'groupTitle', 'category', 'categories']) {
+          final value = payload[key];
+          if (value is String && value.trim().isNotEmpty) groups.add(value.trim());
+          if (value is List) {
+            for (final v in value) {
+              final s = v.toString().trim();
+              if (s.isNotEmpty) groups.add(s);
+            }
+          }
+        }
+        channels.add(LiveChannel(
+          id: item.id,
+          name: item.title,
+          logo: item.poster,
+          country: '',
+          categories: groups.isEmpty ? const <String>[] : groups,
+          streamUrl: null,
+          source: module.moduleId,
+        ));
+      }
+      _channels = channels;
+      _error = null;
+      if (mounted) setState(() {});
+    } catch (e) {
+      if (_channels.isEmpty) {
+        _error = 'No connection. Try again when online.';
+      } else {
+        _error = 'Offline. Showing saved channels.';
+      }
+      if (mounted) setState(() {});
+    } finally {
+      if (mounted && token == _loadToken) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
   Future<void> _addSource() async {
     final result = await showDialog<_NewSource>(
       context: context,
@@ -148,7 +231,10 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
     _sources = <LiveSource>[..._sources, source];
     _selectedSourceId = source.id;
     final state = context.read<AppState>();
-    await state.setSetting('liveSources', encodeLiveSources(_sources));
+    await state.setSetting(
+      'liveSources',
+      encodeLiveSources(_sources.where((s) => s.type != 'module').toList()),
+    );
     await state.setSetting('liveSelectedSource', source.id);
     if (mounted) setState(() {});
     unawaited(_load(force: true));
@@ -162,7 +248,12 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
     _channels = const <LiveChannel>[];
     _lastFetch = null;
     final state = context.read<AppState>();
-    await state.setSetting('liveSources', encodeLiveSources(_sources));
+    if (source.type != 'module') {
+      await state.setSetting(
+        'liveSources',
+        encodeLiveSources(_sources.where((s) => s.type != 'module').toList()),
+      );
+    }
     if (_selectedSourceId != null) {
       await state.setSetting('liveSelectedSource', _selectedSourceId!);
     }
@@ -274,8 +365,9 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
     final favChannels =
         _channels.where((c) => favourites.contains(c.id)).toList();
 
+    final Widget content;
     if (_sources.isEmpty) {
-      return Center(
+      content = Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
@@ -301,10 +393,9 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
           ),
         ),
       );
-    }
-
-    return Column(
-      children: [
+    } else {
+      content = Column(
+        children: [
         if (_loading) const LinearProgressIndicator(minHeight: 2),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
@@ -460,6 +551,9 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
         ),
       ],
     );
+    }
+
+    return Material(type: MaterialType.transparency, child: content);
   }
 }
 

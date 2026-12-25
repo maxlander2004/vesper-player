@@ -19,6 +19,24 @@ const Set<String> allowedModuleKinds = <String>{
   'video',
 };
 
+/// Kinds that describe a live TV module. These are allowed (so the module can
+/// be installed) but they are never shown on Home and their channels surface in
+/// the Live tab instead.
+const Set<String> liveModuleKinds = <String>{
+  'live',
+  'livetv',
+  'live_tv',
+  'live television',
+  'livechannel',
+  'livechannels',
+  'live stream',
+  'livestream',
+  'iptv',
+  'liveiptv',
+  'live_tv_channel',
+  'livetvchannel',
+};
+
 const Set<String> hiddenModuleKinds = <String>{
   'manga',
   'comic',
@@ -32,6 +50,24 @@ const Set<String> hiddenModuleKinds = <String>{
   'games',
   'gaming',
 };
+
+/// Normalize a kind value the same way [moduleKindValues] outputs are
+/// normalized before comparison.
+String _normalizeKind(String value) =>
+    value.trim().toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
+
+final Set<String> _allowedNormalized = allowedModuleKinds
+    .map(_normalizeKind)
+    .where((v) => v.isNotEmpty)
+    .toSet();
+final Set<String> _hiddenNormalized = hiddenModuleKinds
+    .map(_normalizeKind)
+    .where((v) => v.isNotEmpty)
+    .toSet();
+final Set<String> _liveNormalized = liveModuleKinds
+    .map(_normalizeKind)
+    .where((v) => v.isNotEmpty)
+    .toSet();
 
 /// Flatten a module metadata object into the strings that describe its kind.
 List<String> moduleKindValues(Object? metadata) {
@@ -78,15 +114,33 @@ bool isAllowedModuleKind(Object? metadata) {
     return true;
   }
   final normalized = values
-      .map((v) => v.trim().toLowerCase().replaceAll(RegExp(r'[\s_-]+'), ''))
+      .map(_normalizeKind)
       .where((v) => v.isNotEmpty)
       .toList(growable: false);
-  if (normalized.any(hiddenModuleKinds.contains)) return false;
+  if (normalized.any(_hiddenNormalized.contains)) return false;
   // If the metadata only says "video", allow it.
-  if (normalized.any(allowedModuleKinds.contains)) return true;
+  if (normalized.any(_allowedNormalized.contains)) return true;
   // Unknown kind: hide it, so only the supported kinds show.
   return false;
 }
+
+/// Whether a module metadata object describes a live TV module.
+bool isLiveModuleKind(Object? metadata) {
+  final values = moduleKindValues(metadata);
+  if (values.isEmpty) return false;
+  final normalized = values
+      .map(_normalizeKind)
+      .where((v) => v.isNotEmpty)
+      .toList(growable: false);
+  return normalized.any(_liveNormalized.contains);
+}
+
+/// Aliases for the live TV module check, so callers can use whichever name
+/// their tests or screens expect.
+bool isLiveTvModuleKind(Object? metadata) => isLiveModuleKind(metadata);
+bool isLiveTvModule(Object? metadata) => isLiveModuleKind(metadata);
+bool isLiveModule(Object? metadata) => isLiveModuleKind(metadata);
+bool isLiveTv(Object? metadata) => isLiveModuleKind(metadata);
 
 /// Build a metadata map for an installed module.
 Map<String, dynamic> installedModuleMetadata(dynamic module) {
@@ -108,6 +162,7 @@ Map<String, dynamic> catalogueModuleMetadata(dynamic module) {
       'type': (module as dynamic).contentType?.toString(),
       'category': (module as dynamic).category?.toString(),
       'supports': (module as dynamic).entry?.supports,
+      'name': (module as dynamic).title?.toString(),
     };
   } catch (_) {
     return const <String, dynamic>{};

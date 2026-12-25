@@ -16,6 +16,16 @@ void main() {
       expect(isAllowedModuleKind({'supports': ['music', 'video']}), isFalse);
       expect(isAllowedModuleKind({'contentType': 'game'}), isFalse);
     });
+
+    test('live tv module is detected and still allowed', () {
+      expect(isLiveModuleKind({'type': 'live'}), isTrue);
+      expect(isLiveModuleKind({'contentType': 'live_tv'}), isTrue);
+      expect(isLiveModuleKind({'category': 'Live TV'}), isTrue);
+      expect(isLiveModuleKind({'supports': ['live']}), isTrue);
+      expect(isAllowedModuleKind({'type': 'live'}), isTrue);
+      expect(isLiveModuleKind({'type': 'anime'}), isFalse);
+      expect(isLiveModuleKind({'type': 'movie'}), isFalse);
+    });
   });
 
   group('module update queue', () {
