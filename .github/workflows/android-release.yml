@@ -412,10 +412,9 @@ jobs:
           print(sys.argv[2] if pub >= tag and sys.argv[2] else sys.argv[1])
           PY
           )"
-          VERSION="$HIGHER"
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            VERSION="${GITHUB_REF_NAME#v}"
-          fi
+          # The owner asked for a normal version number (0.3.1), so use the
+          # pubspec value directly instead of the repository's two-digit patch.
+          VERSION="$PUB_VER"
           BUILD_NUMBER=$((10000 + GITHUB_RUN_NUMBER))
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "build_number=$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
