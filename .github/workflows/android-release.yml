@@ -138,6 +138,8 @@ jobs:
               '-keep class io.flutter.** { *; }\n'
               '-keep class dev.flutter.** { *; }\n'
               '-keep class com.synthetiq.** { *; }\n'
+              '-dontwarn com.google.android.play.core.**\n'
+              '-dontwarn com.google.android.gms.**\n'
           )
           PY
 
