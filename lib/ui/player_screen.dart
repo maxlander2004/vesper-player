@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path/path.dart' as p;
+import 'package:file_picker/file_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -18,6 +19,7 @@ import '../core/feature_flags.dart';
 import '../core/live_favorites.dart';
 import '../core/log.dart';
 import '../core/models.dart';
+import '../core/playback/player_gestures.dart';
 import '../core/pip.dart';
 import '../core/downloads/subtitle_helpers.dart';
 import '../core/downloads/size_probe.dart';
@@ -144,8 +146,13 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _failoverScheduled = false;
   bool _locked = false;
   bool _autoplayNext = true;
+  int _nextCountdown = 0;
+  int? _pendingNextIndex;
+  Timer? _nextCountdownTimer;
   BoxFit _fit = BoxFit.contain;
   int _fitIndex = 0;
+  final TransformationController _zoomController = TransformationController();
+  bool _zoomed = false;
   final List<BoxFit> _fits = const [BoxFit.contain, BoxFit.cover, BoxFit.fill];
 
   String get _itemId => _currentEpisode == null
@@ -174,6 +181,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       ),
     );
     _controller = VideoController(_player);
+    _zoomController.addListener(_onZoomChanged);
     // Apply the network cache and header-friendly options on every open, not
     // only when the resilience flag is on, so a short dip does not stall.
     unawaited(_applyMpvOptions());
@@ -282,10 +290,25 @@ class _PlayerScreenState extends State<PlayerScreen>
       unawaited(_handlePlaybackError(m));
     }));
     _subs.add(_player.stream.completed.listen((completed) {
-      if (!_isLive && completed && mounted && _autoplayNext && _episodes.isNotEmpty) {
-        final next = _currentEpisodeIndex + 1;
-        if (next < _episodes.length) {
-          unawaited(_switchEpisode(next));
+      if (!_isLive && completed && mounted) {
+        unawaited(_saveProgress());
+      }
+      if (!_isLive &&
+          completed &&
+          mounted &&
+          PlayerGestureDecisions.shouldStartNextEpisode(
+            autoplayNext: _autoplayNext,
+            isLive: _isLive,
+            currentIndex: _currentEpisodeIndex,
+            episodeCount: _episodes.length,
+            completed: completed,
+          )) {
+        final next = PlayerGestureDecisions.nextEpisodeIndex(
+          _currentEpisodeIndex,
+          _episodes.length,
+        );
+        if (next != null) {
+          _startNextEpisodeCountdown(next);
         }
       }
     }));
@@ -930,16 +953,23 @@ class _PlayerScreenState extends State<PlayerScreen>
           ? null
           : await _state.resumeFor(widget.module.moduleId, _itemId);
       final headers = playbackHeaders(_source.headers, _source.url);
+      final resumeDuration = (resume != null && resume > 5000)
+          ? Duration(milliseconds: resume)
+          : null;
       await _player.open(
         Media(
           _source.url,
           httpHeaders: headers,
-          start: resume != null && resume > 5000
-              ? Duration(milliseconds: resume)
-              : null,
+          start: resumeDuration,
         ),
         play: true,
       );
+      if (resumeDuration != null && mounted) {
+        setState(() => _statusText = 'Resume from ${_format(resumeDuration)}');
+        Timer(const Duration(seconds: 2), () {
+          if (mounted) setState(() => _statusText = null);
+        });
+      }
       unawaited(PictureInPicture.setPlaying(true));
       _failedLiveChannels.clear();
       _startVideoWatchdog();
@@ -1104,8 +1134,25 @@ class _PlayerScreenState extends State<PlayerScreen>
         setState(() => _busy = false);
         return;
       }
-      final chosen = sources.first;
+      StreamSource chosen = sources.first;
+      for (final s in sources) {
+        if (s.serverName != null && s.serverName == _source.serverName) {
+          chosen = s;
+          break;
+        }
+      }
+      if (chosen == sources.first) {
+        for (final s in sources) {
+          if (s.quality == _source.quality) {
+            chosen = s;
+            break;
+          }
+        }
+      }
       _source = chosen;
+      _sources = sources;
+      _sourceIndex = sources.indexOf(chosen);
+      if (_sourceIndex < 0) _sourceIndex = 0;
       _failedSubtitleUrls.clear();
       _subtitleTracks
         ..clear()
@@ -1138,6 +1185,46 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   bool _busy = false;
+
+  void _startNextEpisodeCountdown(int nextIndex) {
+    _nextCountdownTimer?.cancel();
+    _pendingNextIndex = nextIndex;
+    _nextCountdown = PlayerGestureDecisions.nextEpisodeCountdownSeconds;
+    if (mounted) setState(() {});
+    _nextCountdownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      _nextCountdown--;
+      if (_nextCountdown <= 0) {
+        t.cancel();
+        final idx = _pendingNextIndex;
+        _pendingNextIndex = null;
+        _nextCountdown = 0;
+        if (mounted) setState(() {});
+        if (idx != null) unawaited(_switchEpisode(idx));
+      } else {
+        if (mounted) setState(() {});
+      }
+    });
+  }
+
+  void _cancelNextEpisode() {
+    _nextCountdownTimer?.cancel();
+    _pendingNextIndex = null;
+    _nextCountdown = 0;
+    if (mounted) setState(() {});
+  }
+
+  void _playNextNow() {
+    _nextCountdownTimer?.cancel();
+    final idx = _pendingNextIndex;
+    _pendingNextIndex = null;
+    _nextCountdown = 0;
+    if (mounted) setState(() {});
+    if (idx != null) unawaited(_switchEpisode(idx));
+  }
 
   Future<void> _saveProgress() async {
     if (!mounted || _isLive) return;
@@ -1200,6 +1287,200 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   String _shortPlaybackError(String raw) => shortPlaybackError(raw);
+
+  Future<void> _showOptionsSheet() async {
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Options',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      const Text('Server',
+                          style: TextStyle(fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 4),
+                      for (var i = 0; i < _sources.length; i++)
+                        ListTile(
+                          dense: true,
+                          leading: Icon(
+                            i == _sourceIndex
+                                ? Icons.check_circle
+                                : Icons.circle_outlined,
+                            color: i == _sourceIndex
+                                ? Colors.blueAccent
+                                : null,
+                          ),
+                          title: Text(
+                            '${_sources[i].serverName ?? _sources[i].quality}  ·  ${_sources[i].quality}',
+                          ),
+                          onTap: () {
+                            Navigator.of(ctx).pop();
+                            unawaited(_switchToSource(i));
+                          },
+                        ),
+                      const SizedBox(height: 8),
+                      const Text('Video fit',
+                          style: TextStyle(fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final entry in {
+                            'Fit': BoxFit.contain,
+                            'Fill': BoxFit.fill,
+                            'Zoom': BoxFit.cover,
+                          }.entries)
+                            ChoiceChip(
+                              label: Text(entry.key),
+                              selected: _fit == entry.value,
+                              onSelected: (_) {
+                                setState(() => _fit = entry.value);
+                                setSheetState(() {});
+                              },
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      const Text('Speed',
+                          style: TextStyle(fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 8,
+                        children: [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
+                            .map((v) {
+                          final current = _player.state.rate;
+                          return ChoiceChip(
+                            label: Text('${v}x'),
+                            selected: (v - current).abs() < 0.01,
+                            onSelected: (_) {
+                              unawaited(_player.setRate(v));
+                              setSheetState(() {});
+                            },
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text('Audio',
+                          style: TextStyle(fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 4),
+                      if (_audioTracks.isEmpty)
+                        const Text('No audio tracks'),
+                      for (var i = 0; i < _audioTracks.length; i++)
+                        ListTile(
+                          dense: true,
+                          title: Text(
+                            _audioTracks[i].language ??
+                                _audioTracks[i].title ??
+                                'Audio ${i + 1}',
+                          ),
+                          trailing: _selectedAudio == i
+                              ? const Icon(Icons.check,
+                                  color: Colors.blueAccent)
+                              : null,
+                          onTap: () {
+                            unawaited(_selectAudio(i));
+                            setSheetState(() {});
+                          },
+                        ),
+                      const SizedBox(height: 8),
+                      const Text('Subtitles',
+                          style: TextStyle(fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 4),
+                      ListTile(
+                        dense: true,
+                        title: const Text('Off'),
+                        trailing: _selectedSubtitle == -1
+                            ? const Icon(Icons.check,
+                                color: Colors.blueAccent)
+                            : null,
+                        onTap: () {
+                          setState(() => _selectedSubtitle = -1);
+                          _player.setSubtitleTrack(SubtitleTrack.no());
+                          setSheetState(() {});
+                        },
+                      ),
+                      for (var i = 0; i < _subtitleTracks.length; i++)
+                        ListTile(
+                          dense: true,
+                          title: Text(
+                            _subtitleTracks[i].title ??
+                                'Subtitle ${i + 1}',
+                          ),
+                          trailing: _selectedSubtitle == i
+                              ? const Icon(Icons.check,
+                                  color: Colors.blueAccent)
+                              : null,
+                          onTap: () {
+                            setState(() => _selectedSubtitle = i);
+                            _player.setSubtitleTrack(_subtitleTracks[i]);
+                            setSheetState(() {});
+                          },
+                        ),
+                      ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.add),
+                        title: const Text('Load subtitle file…'),
+                        onTap: () async {
+                          // reuse file picker
+                          // ignore: avoid_dynamic_calls
+                          try {
+                            final result = await FilePicker.pickFiles();
+                            if (result.isEmpty) return;
+                            final path = result.single.path;
+                            if (path == null) return;
+                            final track = SubtitleTrack.uri(
+                              path,
+                              title: path.split('/').last,
+                            );
+                            _subtitleTracks.add(track);
+                            final idx = _subtitleTracks.length - 1;
+                            setState(() => _selectedSubtitle = idx);
+                            _player.setSubtitleTrack(track);
+                            setSheetState(() {});
+                          } catch (e) {
+                            // ignore
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () => PictureInPicture.enter(),
+                              icon: const Icon(Icons.picture_in_picture_alt),
+                              label: const Text('Picture in Picture'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
 
   Future<void> _showSourcePicker() async {
     if (!mounted) return;
@@ -1325,6 +1606,12 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  void _onZoomChanged() {
+    final scale = _zoomController.value.getMaxScaleOnAxis();
+    final now = scale > 1.05;
+    if (now != _zoomed && mounted) setState(() => _zoomed = now);
+  }
+
   Future<void> _restoreSystemUi() async {
     // Leaving the player must hand orientation and system UI back to the app,
     // whether the exit came from Back, system back or Navigator.pop.
@@ -1351,6 +1638,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _nextCountdownTimer?.cancel();
     _saveTimer?.cancel();
     _firstFrameTimer?.cancel();
     unawaited(PictureInPicture.setPlaying(false));
@@ -1364,6 +1652,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     unawaited(_saveProgress());
     _player.dispose();
     unawaited(WakelockPlus.disable());
+    _zoomController.dispose();
     unawaited(_restoreSystemUi());
     try {
       unawaited(ScreenBrightness().resetApplicationScreenBrightness());
@@ -1487,7 +1776,13 @@ class _PlayerScreenState extends State<PlayerScreen>
         body: Stack(
           children: [
             Positioned.fill(
-              child: _videoBox(Video(
+              child: _videoBox(InteractiveViewer(
+                transformationController: _zoomController,
+                minScale: 1.0,
+                maxScale: 3.0,
+                panEnabled: true,
+                scaleEnabled: true,
+                child: Video(
                 controller: _controller,
                 fit: _fit,
                 controls: (vs) => SynthetiqControls(
@@ -1501,6 +1796,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                   episodeIndex: _currentEpisodeIndex,
                   onEpisodeChange: (i) => unawaited(_switchEpisode(i)),
                   onQueueTap: _showQueue,
+                  onOptionsTap: _showOptionsSheet,
                   subtitleTracks: _subtitleTracks,
                   failedSubtitleUrls: _failedSubtitleUrls,
                   selectedSubtitle: _selectedSubtitle,
@@ -1533,6 +1829,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                   onAutoplayChanged: (v) => unawaited(_setAutoplay(v)),
                   holdSpeed: _state.playerHoldSpeed,
                 ),
+              ),
               )),
             ),
             if (kPlayerOrientationV2 &&
@@ -1661,6 +1958,19 @@ class _PlayerScreenState extends State<PlayerScreen>
                 ),
               ),
             if (_buffering && _error == null)
+              const Positioned.fill(
+                child: Center(
+                  child: SizedBox(
+                    width: 48,
+                    height: 48,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 3,
+                      color: Colors.white70,
+                    ),
+                  ),
+                ),
+              ),
+            if (_buffering && _error == null)
               const Positioned(
                 bottom: 80,
                 left: 0,
@@ -1670,6 +1980,67 @@ class _PlayerScreenState extends State<PlayerScreen>
                     'Buffering...',
                     style: TextStyle(color: Colors.white70),
                   ),
+                ),
+              ),
+            if (_pendingNextIndex != null)
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: 96,
+                child: Center(
+                  child: Card(
+                    color: const Color(0xFF1A1B22),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Next episode in $_nextCountdown...',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            _pendingNextIndex! < _episodes.length
+                                ? _episodes[_pendingNextIndex!].label
+                                : '',
+                            style: const TextStyle(color: Colors.white70),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              TextButton(
+                                onPressed: _cancelNextEpisode,
+                                child: const Text('Cancel'),
+                              ),
+                              const SizedBox(width: 8),
+                              FilledButton(
+                                onPressed: _playNextNow,
+                                child: const Text('Play now'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (_zoomed)
+              Positioned(
+                top: 56,
+                right: 12,
+                child: IconButton(
+                  icon: const Icon(Icons.zoom_out_map, color: Colors.white),
+                  tooltip: 'Reset zoom',
+                  onPressed: () =>
+                      _zoomController.value = Matrix4.identity(),
                 ),
               ),
             if (_busy)

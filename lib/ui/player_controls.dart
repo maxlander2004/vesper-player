@@ -43,6 +43,7 @@ class SynthetiqControls extends StatefulWidget {
     required this.onEpisodeChange,
     this.onQueueTap,
     this.onShowQueue,
+    this.onOptionsTap,
     required this.subtitleTracks,
     this.failedSubtitleUrls = const <String>{},
     required this.selectedSubtitle,
@@ -75,6 +76,7 @@ class SynthetiqControls extends StatefulWidget {
   final ValueChanged<int> onEpisodeChange;
   final VoidCallback? onQueueTap;
   final VoidCallback? onShowQueue;
+  final VoidCallback? onOptionsTap;
   final List<SubtitleTrack> subtitleTracks;
   final Set<String> failedSubtitleUrls;
   final int selectedSubtitle;
@@ -771,7 +773,7 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
     return GestureDetector(
-      behavior: HitTestBehavior.opaque,
+      behavior: HitTestBehavior.translucent,
       onTapDown: _onTapDown,
       onDoubleTapDown: (d) => _onDoubleTap(d, size),
       onLongPressStart: _onLongPressStart,
@@ -1161,6 +1163,12 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
                     icon: const Icon(Icons.audiotrack, color: Colors.white, size: 20),
                     onPressed: () => _openAudioSheet(),
                   ),
+                  if (widget.onOptionsTap != null)
+                    IconButton(
+                      icon: const Icon(Icons.more_vert, color: Colors.white, size: 20),
+                      tooltip: 'Options',
+                      onPressed: widget.onOptionsTap,
+                    ),
                 ],
               ),
             ],
