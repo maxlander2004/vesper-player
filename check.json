@@ -1,19 +1,8 @@
 {
   "version": "0.4.1",
-  "build": 10312,
+  "build": 10343,
   "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.4.1/Vesper-Player-v0.4.1.apk",
-  "sha256": "926362fd4864472b7d80ae832ef91a2e610568b6ca26ddb3fc5da65151353953",
-  "sizeBytes": 170573453,
-  "changelog": [
-    "Fixed severe lag and ANR: Live TV no longer downloads or parses its list on the UI thread or at app start.",
-    "Live TV tab opens at once, even with no source set up; add an iptv-org country list or your own M3U URL.",
-    "Loads from the disk cache first and refreshes in the background; keeps working offline.",
-    "Online subtitle search when a video has no subtitles.",
-    "Pick quality by resolution with the real size shown.",
-    "Continue watching on Home now shows the picture of the movie or episode.",
-    "Equalizer, sleep timer, subtitle size and sync, A-B repeat, and audio with the screen off.",
-    "Only movie, anime, series and live TV modules show. \"Update all\" for module updates.",
-    "Best quality memory, season downloads, Wi-Fi-only switch.",
-    "Back up and restore your library and progress to a file."
-  ]
+  "sha256": "ee18e3ade48cc5a0d1d5eaaff5288c084a4e761131d33d400a69b7d8d77b4a04",
+  "sizeBytes": 170684070,
+  "changelog": []
 }
