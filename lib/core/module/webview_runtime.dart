@@ -909,10 +909,14 @@ class ModuleWebViewRuntime implements ModuleRuntime {
           (map['subtitle'] ?? map['year'] ?? map['type'] ?? map['category'])
               ?.toString(),
       poster: (map['image'] ??
+              map['imageUrl'] ??
+              map['image_url'] ??
               map['poster'] ??
               map['thumbnail'] ??
               map['cover'] ??
-              map['backdrop'])
+              map['backdrop'] ??
+              map['logo'] ??
+              map['icon'])
           ?.toString(),
       payload: map,
       isLive: map['isLive'] == true || map['live'] == true,

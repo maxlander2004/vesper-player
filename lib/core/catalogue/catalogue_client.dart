@@ -378,31 +378,90 @@ class CatalogueClient {
   }
 
   Future<String> _resolveBranch(String owner, String repo) async {
+    // A slow or flaky mobile connection must not be reported as "no
+    // repository.json". Try each branch a few times with a generous timeout
+    // and surface the real reason when GitHub cannot be reached.
+    Object? lastError;
+    bool sawNotFound = false;
     for (final branch in const ['main', 'master']) {
-      try {
-        final response = await _dio.get<String>(
-          'https://raw.githubusercontent.com/$owner/$repo/$branch/repository.json',
-          options: Options(
-            responseType: ResponseType.plain,
-            // Metadata only: fail quickly instead of waiting the two-minute
-            // download timeout shared with module packages.
-            connectTimeout: _metadataTimeout,
-            sendTimeout: _metadataTimeout,
-            receiveTimeout: _metadataTimeout,
-            validateStatus: (status) => status != null && status < 500,
-          ),
-        );
-        if (response.statusCode == 200 && response.data != null) return branch;
-      } on DioException {
-        // Try the next branch name.
+      for (var attempt = 0; attempt < 3; attempt++) {
+        try {
+          final response = await _dio.get<String>(
+            'https://raw.githubusercontent.com/$owner/$repo/$branch/repository.json',
+            options: Options(
+              responseType: ResponseType.plain,
+              connectTimeout: _branchTimeout,
+              sendTimeout: _branchTimeout,
+              receiveTimeout: _branchTimeout,
+              validateStatus: (status) => status != null && status < 500,
+            ),
+          );
+          if (response.statusCode == 200 && response.data != null) return branch;
+          if (response.statusCode == 404) {
+            sawNotFound = true;
+            lastError = DioException(
+              requestOptions: RequestOptions(path: response.realUri.toString()),
+              response: response,
+              type: DioExceptionType.badResponse,
+              error: 'HTTP 404',
+            );
+            break;
+          }
+          lastError = DioException(
+            requestOptions: RequestOptions(path: response.realUri.toString()),
+            response: response,
+            type: DioExceptionType.badResponse,
+            error: 'HTTP ${response.statusCode}',
+          );
+        } on DioException catch (error) {
+          lastError = error;
+          if (attempt < 2) {
+            await Future<void>.delayed(const Duration(milliseconds: 500));
+            continue;
+          }
+        } on Object catch (error) {
+          lastError = error;
+          if (attempt < 2) {
+            await Future<void>.delayed(const Duration(milliseconds: 500));
+            continue;
+          }
+        }
+        break;
       }
+      if (sawNotFound) break;
+    }
+
+    if (lastError is DioException) {
+      final type = lastError.type;
+      if (type == DioExceptionType.connectionTimeout ||
+          type == DioExceptionType.sendTimeout ||
+          type == DioExceptionType.receiveTimeout ||
+          type == DioExceptionType.connectionError) {
+        throw CatalogueException(
+          'Could not reach GitHub. Check your internet.',
+        );
+      }
+    } else if (lastError is SocketException) {
+      throw CatalogueException('Could not reach GitHub. Check your internet.');
+    }
+    if (sawNotFound) {
+      throw CatalogueException(
+        'No repository.json found on main or master for $owner/$repo',
+      );
+    }
+    final reason = lastError?.toString() ?? 'unknown error';
+    if (reason.toLowerCase().contains('timeout') ||
+        reason.toLowerCase().contains('socket') ||
+        reason.toLowerCase().contains('connection')) {
+      throw CatalogueException('Could not reach GitHub. Check your internet.');
     }
     throw CatalogueException(
       'No repository.json found on main or master for $owner/$repo',
     );
   }
 
-  static const Duration _metadataTimeout = Duration(seconds: 15);
+  static const Duration _branchTimeout = Duration(seconds: 30);
+  static const Duration _metadataTimeout = Duration(seconds: 30);
 
   Future<String> _getText(String url) async {
     final response = await _dio.get<String>(

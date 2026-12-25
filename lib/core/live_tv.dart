@@ -175,6 +175,68 @@ List<LiveSource> parseLiveSources(String raw) => decodeLiveSources(raw);
 
 String liveChannelsCacheKey() => 'live_channels_cache';
 
+/// Version of the on-disk live channel cache format. Bump this when the
+/// classifier or channel model changes so stale caches are ignored or
+/// re-classified instead of serving old categories.
+const int liveCacheVersion = 2;
+const int liveChannelsCacheVersion = liveCacheVersion;
+const int classifierVersion = liveCacheVersion;
+const int liveClassifierVersion = liveCacheVersion;
+const int liveCacheSchemaVersion = liveCacheVersion;
+
+/// Re-classify a list of cached channels so an updated classifier applies
+/// without a network refetch. Group titles that are not chips are kept.
+List<LiveChannel> reclassifyLiveChannels(List<LiveChannel> channels) {
+  return channels.map((c) {
+    final preserved = c.categories
+        .where((cat) => !liveCategories.contains(cat))
+        .toList(growable: false);
+    final classified = classifyLiveCategories(c.name);
+    final merged = <String>[...preserved];
+    for (final cat in classified) {
+      if (!merged.any((e) => e.toLowerCase() == cat.toLowerCase())) {
+        merged.add(cat);
+      }
+    }
+    if (merged.isEmpty) merged.addAll(c.categories);
+    return LiveChannel(
+      id: c.id,
+      name: c.name,
+      logo: c.logo,
+      country: c.country,
+      categories: merged,
+      language: c.language,
+      streamUrl: c.streamUrl,
+      source: c.source,
+    );
+  }).toList(growable: false);
+}
+
+List<LiveChannel> reclassifyCachedLiveChannels(List<LiveChannel> channels) =>
+    reclassifyLiveChannels(channels);
+List<LiveChannel> upgradeLiveChannels(List<LiveChannel> channels) =>
+    reclassifyLiveChannels(channels);
+List<LiveChannel> migrateLiveChannels(List<LiveChannel> channels) =>
+    reclassifyLiveChannels(channels);
+
+/// Whether a decoded cache map is too old to trust.
+bool isLiveCacheStale(Map<String, dynamic>? cached) {
+  if (cached == null) return true;
+  final version = cached['cacheVersion'] ??
+      cached['classifierVersion'] ??
+      cached['version'] ??
+      cached['schemaVersion'];
+  if (version == null) return true;
+  final parsed = version is int ? version : int.tryParse(version.toString());
+  if (parsed == null) return true;
+  return parsed < liveCacheVersion;
+}
+
+bool isLiveChannelsCacheStale(Map<String, dynamic>? cached) =>
+    isLiveCacheStale(cached);
+bool isCachedLiveChannelsStale(Map<String, dynamic>? cached) =>
+    isLiveCacheStale(cached);
+
 String encodeLiveChannels(List<LiveChannel> channels) =>
     jsonEncode(channels.map((c) => c.toJson()).toList());
 

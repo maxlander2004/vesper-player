@@ -49,13 +49,45 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
   @override
   void initState() {
     super.initState();
-    // Only read already-loaded settings here: no network, no parsing, no file
-    // reads. Everything heavy happens later, off the UI thread.
     final state = context.read<AppState>();
     _sources = decodeLiveSources(state.settings['liveSources'] ?? '');
-    // Installed live TV modules surface their channels in the Live tab
-    // automatically, without a manual M3U link.
+    _syncModuleSources(state);
+    _selectedSourceId = state.settings['liveSelectedSource'];
+    _lastWatched = decodeLastWatchedLiveChannel(
+      state.settings['liveLastWatched'] ?? state.settings['liveLastChannel'],
+    );
+    if (_sources.isNotEmpty) {
+      _selectedSourceId ??= _sources.first.id;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _load(force: false));
+    }
+    state.addListener(_onAppStateChange);
+  }
+
+  @override
+  void dispose() {
+    try {
+      context.read<AppState>().removeListener(_onAppStateChange);
+    } catch (_) {}
+    super.dispose();
+  }
+
+  void _onAppStateChange() {
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final state = context.read<AppState>();
+      _syncModuleSources(state);
+      if (_selectedSourceId == null && _sources.isNotEmpty) {
+        _selectedSourceId = _sources.first.id;
+        unawaited(_load(force: false));
+      }
+      if (mounted) setState(() {});
+    });
+  }
+
+  void _syncModuleSources(AppState state) {
     final known = _sources.map((s) => s.id).toSet();
+    var changed = false;
     for (final module in state.installed) {
       if (!module.enabled) continue;
       if (!isLiveModuleKind(installedModuleMetadata(module))) continue;
@@ -68,14 +100,18 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
         url: module.moduleId,
       )];
       known.add(id);
+      changed = true;
     }
-    _selectedSourceId = state.settings['liveSelectedSource'];
-    _lastWatched = decodeLastWatchedLiveChannel(
-      state.settings['liveLastWatched'] ?? state.settings['liveLastChannel'],
-    );
-    if (_sources.isNotEmpty) {
-      _selectedSourceId ??= _sources.first.id;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _load(force: false));
+    final installedIds = state.installed.map((m) => 'module:${m.moduleId}').toSet();
+    final filtered = _sources.where((s) =>
+        s.type != 'module' || installedIds.contains(s.id)).toList(growable: false);
+    if (filtered.length != _sources.length) {
+      _sources = filtered;
+      changed = true;
+    }
+    if (changed && _selectedSourceId != null &&
+        !_sources.any((s) => s.id == _selectedSourceId)) {
+      _selectedSourceId = _sources.isEmpty ? null : _sources.first.id;
     }
   }
 
@@ -117,8 +153,11 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
                   .map((m) => LiveChannel.fromJson(Map<String, dynamic>.from(m)))
                   .toList(growable: false)
               : const <LiveChannel>[];
-          _channels = channels;
+          // Re-classify old caches so updated categories apply at once.
+          final cacheStale = isLiveCacheStale(cached);
+          _channels = cacheStale ? reclassifyLiveChannels(channels) : channels;
           _lastFetch = DateTime.tryParse(cached['fetchedAt']?.toString() ?? '');
+          if (cacheStale) _lastFetch = null;
           if (mounted) setState(() {});
         }
       }
@@ -194,6 +233,14 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
               final s = v.toString().trim();
               if (s.isNotEmpty) groups.add(s);
             }
+          }
+        }
+        // Group module channels into the Live chips using the module section
+        // name plus the classifier on the channel name.
+        final section = groups.isNotEmpty ? groups.first : '';
+        for (final c in classifyLiveCategories(item.title, section, '')) {
+          if (!groups.any((g) => g.toLowerCase() == c.toLowerCase())) {
+            groups.add(c);
           }
         }
         channels.add(LiveChannel(
@@ -328,20 +375,20 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
         break;
       }
     }
-    if (channel == null && last.resolvedStreamUrl.isNotEmpty) {
-      channel = LiveChannel(
+    channel ??= LiveChannel(
         id: last.resolvedChannelId.isEmpty
-            ? last.resolvedStreamUrl
+            ? (last.resolvedStreamUrl.isEmpty
+                ? last.resolvedSourceId
+                : last.resolvedStreamUrl)
             : last.resolvedChannelId,
-        name: last.name.isEmpty ? last.resolvedStreamUrl : last.name,
+        name: last.name.isEmpty
+            ? (last.resolvedStreamUrl.isEmpty ? 'Channel' : last.resolvedStreamUrl)
+            : last.name,
         country: '',
-        streamUrl: last.resolvedStreamUrl,
+        streamUrl: last.resolvedStreamUrl.isEmpty ? null : last.resolvedStreamUrl,
         source: last.resolvedSourceId,
       );
-    }
-    if (channel != null) {
-      unawaited(_playChannel(context, channel));
-    }
+    unawaited(_playChannel(context, channel));
   }
 
   Future<void> _playChannel(BuildContext context, LiveChannel channel) async {
@@ -430,6 +477,21 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
       final item = MediaItem(id: channel.id, title: channel.name, isLive: true);
       final sources = await runtime.sources(item);
       if (sources.isEmpty || !mounted) return;
+      final filtered = filterLiveChannels(
+        _channels,
+        country: _country,
+        category: _category,
+        query: _query,
+      );
+      final episodes = filtered
+          .map((c) => Episode(
+                id: c.id,
+                title: c.name,
+                thumbnail: c.logo,
+                isLive: true,
+              ))
+          .toList(growable: false);
+      final idx = filtered.indexWhere((c) => c.id == channel.id);
       await navigator.push(
         MaterialPageRoute<void>(
           builder: (_) => PlayerScreen(
@@ -437,6 +499,8 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
             item: item,
             source: sources.first,
             sources: sources,
+            episodes: episodes,
+            episodeIndex: idx < 0 ? 0 : idx,
           ),
         ),
       );
@@ -868,6 +932,8 @@ Future<Map<String, dynamic>> _fetchLiveSource(Map<String, dynamic> args) async {
   final channels = parseM3uPlaylist(body, source: sourceId);
   final fetchedAt = DateTime.now().toIso8601String();
   await File(cachePath).writeAsString(jsonEncode(<String, dynamic>{
+    'cacheVersion': liveCacheVersion,
+    'classifierVersion': classifierVersion,
     'fetchedAt': fetchedAt,
     'channels': channels.map((c) => c.toJson()).toList(),
   }));
