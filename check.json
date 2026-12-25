@@ -1,13 +1,14 @@
 {
-  "version": "0.3.01",
-  "build": 10336,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.3.01/app-release.apk",
-  "sha256": "c26cd7fb55ddc36d3eba34ae170fe890a87fea7c94fdec910dcd04f33936db83",
-  "sizeBytes": 170077834,
+  "version": "0.3.02",
+  "build": 10339,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.3.02/Vesper-Player-v0.3.02.apk",
+  "sha256": "78266819448760bf60b50d77e10040d984b644934ed29d8c459383fc2eaff3c0",
+  "sizeBytes": 170077846,
   "changelog": [
+    "Bump to v0.3.1 and publish one phone APK",
     "Merge branch 'main' of https://github.com/maxlander2004/vesper-player",
-    "Make player screen feel like CloudStream",
-    "Refresh check.json for v0.3.0 [skip ci]",
-    "Refresh check.json for v0.2.27 [skip ci]"
+    "Fix subtitle and audio track selection in the player",
+    "Refresh check.json for v0.3.01 [skip ci]",
+    "Add in-app volume boost up to 200 percent"
   ]
 }
