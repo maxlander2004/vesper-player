@@ -1,13 +1,8 @@
 {
   "version": "0.4.8",
-  "build": 10353,
+  "build": 10360,
   "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.4.8/Vesper-Player-v0.4.8.apk",
   "sha256": "b9ccbb47852be9c33ae7d74324bf16cca35d5131348bc24e057f537fcc9d3d42",
   "sizeBytes": 170847925,
-  "changelog": [
-    "Live TV remembers the last channel played and shows a Last watched card to resume it.",
-    "Dead channels are skipped automatically with a Channel not working message, capped at 5 tries.",
-    "Manual channel picks reset the dead-channel counter.",
-    "Last watched is hidden when its source is removed."
-  ]
+  "changelog": []
 }
