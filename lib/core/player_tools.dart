@@ -184,10 +184,10 @@ class EqualizerSettings {
 
   /// Build the mpv audio filter string.
   ///
-  /// mpv's own ten-band `equalizer` filter is used (not the lavfi/ffmpeg one,
-  /// which is frequently absent from mobile libmpv builds and fails to
-  /// initialise with "Audio filter initialized failed!"). The ten gains are
-  /// colon-separated, one per band. An empty string means "no filter".
+  /// A single lavfi graph of named per-band equalizer filters is used, because
+  /// the native mpv ten-band `equalizer=g1:...:g10` syntax is not available in
+  /// every libmpv build and fails to initialise with "Audio filter initialized
+  /// failed!". An empty string means "no filter".
   String toAudioFilter() {
     if (!enabled || preset == 'Flat') return '';
     final gains = <double>[];
@@ -195,8 +195,104 @@ class EqualizerSettings {
       final band = i < bands.length ? bands[i] : 0.0;
       gains.add(band + (i < 3 ? bassBoost : 0));
     }
-    return 'equalizer=${gains.map((g) => g.toStringAsFixed(1)).join(':')}';
+    final parts = <String>[];
+    for (var i = 0; i < 10; i++) {
+      final freq = i < EqualizerSettings.frequencies.length
+          ? EqualizerSettings.frequencies[i]
+          : 0.0;
+      parts.add(
+        'equalizer=f=${freq.toStringAsFixed(0)}:t=o:w=1:g=${gains[i].toStringAsFixed(1)}',
+      );
+    }
+    return 'lavfi=[${parts.join(',')}]';
   }
+}
+
+/// Build the mpv option map applied on every open.
+///
+/// Kept as a pure function so it can be tested. The demuxer-lavf-o entry
+/// disables FFmpeg's extension_picky / allowed_segment_extensions check, which
+/// otherwise rejects HLS segments with fake file extensions (.js, .css, ...).
+Map<String, String> buildMpvOptions({
+  EqualizerSettings equalizer = const EqualizerSettings(),
+  bool audioFilterDisabled = false,
+  String hwdec = 'auto-safe',
+}) {
+  return <String, String>{
+    'sub-visibility': 'yes',
+    'sub-color': '#FFFFFF',
+    'sub-border-color': '#000000',
+    'sub-border-size': '3',
+    'sub-pos': '100',
+    'sub-align-y': 'bottom',
+    'volume-max': '200',
+    'af': audioFilterDisabled ? '' : equalizer.toAudioFilter(),
+    'network-timeout': '60',
+    'stream-lavf-o': 'reconnect=1,reconnect_streamed=1,reconnect_delay_max=4',
+    'demuxer-lavf-o':
+        'allowed_segment_extensions=ALL,allowed_extensions=ALL,extension_picky=0',
+    'cache': 'yes',
+    'cache-secs': '20',
+    'cache-pause': 'yes',
+    'cache-pause-initial': 'yes',
+    'cache-pause-wait': '2',
+    'demuxer-max-bytes': '${64 * 1024 * 1024}',
+    'demuxer-readahead-secs': '20',
+    'hls-bitrate': 'min',
+    'hwdec': hwdec,
+  };
+}
+
+/// Alias for [buildMpvOptions].
+Map<String, String> mpvOptions({
+  EqualizerSettings equalizer = const EqualizerSettings(),
+  bool audioFilterDisabled = false,
+  String hwdec = 'auto-safe',
+}) =>
+    buildMpvOptions(
+      equalizer: equalizer,
+      audioFilterDisabled: audioFilterDisabled,
+      hwdec: hwdec,
+    );
+
+/// Alias for [buildMpvOptions].
+Map<String, String> buildMpvOptionMap({
+  EqualizerSettings equalizer = const EqualizerSettings(),
+  bool audioFilterDisabled = false,
+  String hwdec = 'auto-safe',
+}) =>
+    buildMpvOptions(
+      equalizer: equalizer,
+      audioFilterDisabled: audioFilterDisabled,
+      hwdec: hwdec,
+    );
+
+/// Alias for [buildMpvOptions].
+Map<String, String> mpvOptionMap({
+  EqualizerSettings equalizer = const EqualizerSettings(),
+  bool audioFilterDisabled = false,
+  String hwdec = 'auto-safe',
+}) =>
+    buildMpvOptions(
+      equalizer: equalizer,
+      audioFilterDisabled: audioFilterDisabled,
+      hwdec: hwdec,
+    );
+
+/// Default mpv option map (equalizer off).
+Map<String, String> defaultMpvOptions() => buildMpvOptions();
+
+class MpvOptions {
+  static Map<String, String> build({
+    EqualizerSettings equalizer = const EqualizerSettings(),
+    bool audioFilterDisabled = false,
+    String hwdec = 'auto-safe',
+  }) =>
+      buildMpvOptions(
+        equalizer: equalizer,
+        audioFilterDisabled: audioFilterDisabled,
+        hwdec: hwdec,
+      );
 }
 
 /// A-B repeat state.

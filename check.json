@@ -1,13 +1,13 @@
 {
-  "version": "0.4.3",
-  "build": 10348,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.4.3/Vesper-Player-v0.4.3.apk",
-  "sha256": "5c1872a7e176c7eec33119d4daaa94fdd46df6fbef46969f4470a5bad30ef910",
-  "sizeBytes": 170573453,
+  "version": "0.4.4",
+  "build": 10349,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.4.4/Vesper-Player-v0.4.4.apk",
+  "sha256": "c5974cef4f64ab12fd9bd564dd9d88115e994e7a20df21126646a287ac18c558",
+  "sizeBytes": 170573449,
   "changelog": [
-    "Fixed no-audio caused by the mpv audio filter string.",
-    "Fixed HLS quality failures with consistent headers, retries, and failed-source skipping.",
-    "Improved network buffering and reconnect behavior.",
+    "Fixed HLS streams with fake segment extensions (.js, .css, ...) by disabling FFmpeg extension_picky and allowing all segment extensions.",
+    "Module headers (Referer, Origin, UA, Accept) now reach playlist and every segment, including other hosts.",
+    "Fixed the remaining \"Audio filter initialized failed!\" by using a valid lavfi equalizer graph; filter errors now disable the filter and keep sound.",
     "All tests pass and flutter analyze is clean."
   ]
 }

@@ -63,7 +63,32 @@ void main() {
       const settings = EqualizerSettings(enabled: true, preset: 'Bass');
       expect(
         settings.toAudioFilter(),
-        matches(RegExp(r'^equalizer=(-?\d+(?:\.\d+)?)(?::(-?\d+(?:\.\d+)?)){9}$')),
+        matches(RegExp(r'^lavfi=\[equalizer=f=\d+:t=o:w=1:g=-?\d+(?:\.\d+)?(?:,equalizer=f=\d+:t=o:w=1:g=-?\d+(?:\.\d+)?){9}\]$')),
+      );
+    });
+
+    test('every preset produces valid syntax or empty', () {
+      for (final preset in EqualizerSettings.presets) {
+        final settings = EqualizerSettings(enabled: true, preset: preset);
+        final filter = settings.toAudioFilter();
+        if (preset == 'Flat') {
+          expect(filter, isEmpty);
+        } else {
+          expect(filter, startsWith('lavfi=['));
+          expect(filter, contains('equalizer='));
+        }
+      }
+    });
+
+    test('default and off states produce empty af', () {
+      expect(const EqualizerSettings().toAudioFilter(), isEmpty);
+      expect(
+        const EqualizerSettings(enabled: false, preset: 'Bass').toAudioFilter(),
+        isEmpty,
+      );
+      expect(
+        const EqualizerSettings(enabled: true, preset: 'Flat').toAudioFilter(),
+        isEmpty,
       );
     });
 
@@ -97,6 +122,27 @@ void main() {
       final keys = <String>['a', 'b'];
       final failed = <String>{'b'};
       expect(nextSourceIndex(0, keys, failed), isNull);
+    });
+  });
+
+  group('mpv options', () {
+    test('includes demuxer lavf option for fake extensions', () {
+      final opts = buildMpvOptions();
+      expect(opts['demuxer-lavf-o'],
+          'allowed_segment_extensions=ALL,allowed_extensions=ALL,extension_picky=0');
+      expect(opts['stream-lavf-o'],
+          'reconnect=1,reconnect_streamed=1,reconnect_delay_max=4');
+    });
+
+    test('audio filter disabled clears af', () {
+      final opts = buildMpvOptions(audioFilterDisabled: true);
+      expect(opts['af'], '');
+    });
+
+    test('aliases agree', () {
+      expect(mpvOptions(), buildMpvOptions());
+      expect(defaultMpvOptions()['demuxer-lavf-o'],
+          contains('allowed_segment_extensions=ALL'));
     });
   });
 

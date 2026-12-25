@@ -207,9 +207,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
     _controller = VideoController(_player);
     _zoomController.addListener(_onZoomChanged);
-    // Apply the network cache and header-friendly options on every open, not
-    // only when the resilience flag is on, so a short dip does not stall.
-    unawaited(_applyMpvOptions());
+    // _applyMpvOptions() is awaited in _boot() before the first open so the
+    // demuxer/cache/header options are in place before playback starts.
     _currentItem = widget.item;
     _source = widget.source;
     _sources = widget.sources ?? <StreamSource>[_source];
@@ -325,9 +324,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         _handleSubtitleError(m);
         return;
       }
-      if (_isAudioFilterError(m) &&
-          !_audioFilterDisabled &&
-          _equalizer.toAudioFilter().isNotEmpty) {
+      if (_isAudioFilterError(m) && !_audioFilterDisabled) {
         unawaited(_handleAudioFilterFailure());
         return;
       }
@@ -371,6 +368,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (!mounted) return;
     await _applyOrientation();
     if (!mounted) return;
+    await _applyMpvOptions();
+    if (!mounted) return;
     await _open();
   }
 
@@ -412,27 +411,11 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   Future<void> _applyMpvOptions() async {
-    final opts = <String, String>{
-      'sub-visibility': 'yes',
-      'sub-color': '#FFFFFF',
-      'sub-border-color': '#000000',
-      'sub-border-size': '3',
-      'sub-pos': '100',
-      'sub-align-y': 'bottom',
-      'volume-max': '200',
-      'af': _audioFilterDisabled ? '' : _equalizer.toAudioFilter(),
-      'network-timeout': '60',
-      'stream-lavf-o': 'reconnect=1,reconnect_streamed=1,reconnect_delay_max=4',
-      'cache': 'yes',
-      'cache-secs': '20',
-      'cache-pause': 'yes',
-      'cache-pause-initial': 'yes',
-      'cache-pause-wait': '2',
-      'demuxer-max-bytes': '${64 * 1024 * 1024}',
-      'demuxer-readahead-secs': '20',
-      'hls-bitrate': 'min',
-      'hwdec': _hwdecValue,
-    };
+    final opts = buildMpvOptions(
+      equalizer: _equalizer,
+      audioFilterDisabled: _audioFilterDisabled,
+      hwdec: _hwdecValue,
+    );
     for (final entry in opts.entries) {
       try {
         await (_player.platform as dynamic)
@@ -653,9 +636,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (_handlingError) return;
     _handlingError = true;
     try {
-      if (_isAudioFilterError(message) &&
-          !_audioFilterDisabled &&
-          _equalizer.toAudioFilter().isNotEmpty) {
+      if (_isAudioFilterError(message) && !_audioFilterDisabled) {
         await _handleAudioFilterFailure();
         _handlingError = false;
         return;
@@ -737,10 +718,23 @@ class _PlayerScreenState extends State<PlayerScreen>
   Future<void> _handleAudioFilterFailure() async {
     if (_audioFilterDisabled) return;
     _audioFilterDisabled = true;
+    // Keep the equalizer off for the rest of this session and in saved
+    // settings so the next launch starts clean.
+    _equalizer = EqualizerSettings(
+      enabled: false,
+      preset: _equalizer.preset,
+      bands: _equalizer.bands,
+      bassBoost: _equalizer.bassBoost,
+    );
     try {
       await (_player.platform as dynamic)?.setProperty('af', '');
     } catch (e, s) {
       AppLog.caught('clear audio filter', e, s);
+    }
+    try {
+      await _state.setSetting('player.equalizer', _equalizer.encode());
+    } catch (e, s) {
+      AppLog.caught('save equalizer off', e, s);
     }
     if (!mounted) return;
     setState(() {
@@ -1297,9 +1291,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         context: 'live_channel',
         error: error,
       ));
-      if (_isAudioFilterError(error.toString()) &&
-          !_audioFilterDisabled &&
-          _equalizer.toAudioFilter().isNotEmpty) {
+      if (_isAudioFilterError(error.toString()) && !_audioFilterDisabled) {
         unawaited(_handleAudioFilterFailure());
       } else if (_state.playerResilience) {
         unawaited(_handlePlaybackError(error.toString()));
