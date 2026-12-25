@@ -1,4 +1,9 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+
+import 'package:vesper_player/core/app_state.dart';
+import 'package:vesper_player/ui/live_tv_screen.dart';
 
 import 'package:vesper_player/core/live_tv.dart';
 
@@ -48,4 +53,30 @@ void main() {
     expect(isLiveDuration(0), isTrue);
     expect(isLiveDuration(1000), isFalse);
   });
+  test('parses an m3u playlist', () {
+    const text = '#EXTM3U\n'
+        '#EXTINF:-1 tvg-id="abc" tvg-name="News One" tvg-logo="l.png" '
+        'group-title="News" tvg-country="US",News One\n'
+        'http://example.com/live.m3u8\n';
+    final channels = parseM3uPlaylist(text);
+    expect(channels.length, 1);
+    expect(channels.first.name, 'News One');
+    expect(channels.first.streamUrl, 'http://example.com/live.m3u8');
+    expect(channels.first.country, 'US');
+    expect(channels.first.categories, ['News']);
+  });
+
+  testWidgets('live tv shows empty state without sources', (tester) async {
+    final state = AppState();
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppState>.value(
+        value: state,
+        child: const MaterialApp(home: Scaffold(body: LiveTvScreen())),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('No live TV source yet'), findsOneWidget);
+    expect(find.text('Add source'), findsOneWidget);
+  });
+
 }

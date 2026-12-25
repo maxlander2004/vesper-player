@@ -1,14 +1,16 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_state.dart';
-import '../core/db/app_database.dart';
 import '../core/live_tv.dart';
+import '../core/db/app_database.dart';
 import '../core/models.dart';
 import 'player_screen.dart';
 
@@ -31,6 +33,8 @@ class LiveTvScreen extends StatefulWidget {
 }
 
 class _LiveTvScreenState extends State<LiveTvScreen> {
+  List<LiveSource> _sources = const <LiveSource>[];
+  String? _selectedSourceId;
   List<LiveChannel> _channels = const <LiveChannel>[];
   bool _loading = false;
   String? _error;
@@ -38,77 +42,132 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
   String? _country;
   String? _category;
   DateTime? _lastFetch;
+  int _loadToken = 0;
 
   @override
   void initState() {
     super.initState();
-    _load();
-  }
-
-  Future<File> _cacheFile() async {
-    final dir = await getApplicationDocumentsDirectory();
-    return File('${dir.path}/live_channels_cache.json');
-  }
-
-  Future<void> _load({bool force = false}) async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final file = await _cacheFile();
-      if (!force && await file.exists()) {
-        final raw = await file.readAsString();
-        final decoded = jsonDecode(raw);
-        if (decoded is Map && decoded['channels'] is List) {
-          _channels = (decoded['channels'] as List)
-              .whereType<Map>()
-              .map((m) => LiveChannel.fromJson(Map<String, dynamic>.from(m)))
-              .toList(growable: false);
-          _lastFetch = DateTime.tryParse(decoded['fetchedAt']?.toString() ?? '');
-        }
-      }
-      final stale = _lastFetch == null ||
-          DateTime.now().difference(_lastFetch!) > const Duration(days: 1);
-      if (force || stale || _channels.isEmpty) {
-        await _fetch();
-      }
-    } catch (e) {
-      if (_channels.isEmpty) {
-        _error = 'Could not load channels. Check your connection.';
-      }
-    } finally {
-      if (mounted) setState(() => _loading = false);
+    // Only read already-loaded settings here: no network, no parsing, no file
+    // reads. Everything heavy happens later, off the UI thread.
+    final state = context.read<AppState>();
+    _sources = decodeLiveSources(state.settings['liveSources'] ?? '');
+    _selectedSourceId = state.settings['liveSelectedSource'];
+    if (_sources.isNotEmpty) {
+      _selectedSourceId ??= _sources.first.id;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _load(force: false));
     }
   }
 
-  Future<void> _fetch() async {
+  LiveSource? get _selectedSource {
+    for (final s in _sources) {
+      if (s.id == _selectedSourceId) return s;
+    }
+    return _sources.isEmpty ? null : _sources.first;
+  }
+
+  Future<File> _cacheFile(String sourceId) async {
+    final dir = await getApplicationDocumentsDirectory();
+    return File('${dir.path}/live_source_$sourceId.json');
+  }
+
+  Future<void> _load({bool force = false}) async {
+    final source = _selectedSource;
+    if (source == null) return;
+    final token = ++_loadToken;
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
-      final dio = Dio();
-      final channelsResp = await dio.get(
-        'https://iptv-org.github.io/api/channels.json',
-      );
-      final streamsResp = await dio.get(
-        'https://iptv-org.github.io/api/streams.json',
-      );
-      final channels = channelsResp.data is List ? channelsResp.data as List : const [];
-      final streams = streamsResp.data is List ? streamsResp.data as List : const [];
-      final mapped = mapIptvChannels(channels, streams);
-      _channels = mapped;
-      _lastFetch = DateTime.now();
-      final file = await _cacheFile();
-      await file.writeAsString(jsonEncode({
-        'fetchedAt': _lastFetch!.toIso8601String(),
-        'channels': mapped.map((c) => c.toJson()).toList(),
-      }));
-      _error = null;
+      final file = await _cacheFile(source.id);
+      if (!force) {
+        final cached = await compute(_readLiveCache, file.path);
+        if (!mounted || token != _loadToken) return;
+        if (cached != null) {
+          final channels = (cached['channels'] is List)
+              ? (cached['channels'] as List)
+                  .whereType<Map>()
+                  .map((m) => LiveChannel.fromJson(Map<String, dynamic>.from(m)))
+                  .toList(growable: false)
+              : const <LiveChannel>[];
+          _channels = channels;
+          _lastFetch = DateTime.tryParse(cached['fetchedAt']?.toString() ?? '');
+          if (mounted) setState(() {});
+        }
+      }
+      final stale = force ||
+          _lastFetch == null ||
+          DateTime.now().difference(_lastFetch!) > const Duration(days: 1) ||
+          _channels.isEmpty;
+      if (stale) {
+        final result = await compute(_fetchLiveSource, <String, dynamic>{
+          'url': source.url,
+          'sourceId': source.id,
+          'cachePath': file.path,
+        });
+        if (!mounted || token != _loadToken) return;
+        final channels = (result['channels'] is List)
+            ? (result['channels'] as List)
+                .whereType<Map>()
+                .map((m) => LiveChannel.fromJson(Map<String, dynamic>.from(m)))
+                .toList(growable: false)
+            : const <LiveChannel>[];
+        _channels = channels;
+        _lastFetch = DateTime.tryParse(result['fetchedAt']?.toString() ?? '');
+        _error = null;
+        if (mounted) setState(() {});
+      }
     } catch (e) {
       if (_channels.isEmpty) {
         _error = 'No connection. Try again when online.';
       } else {
         _error = 'Offline. Showing saved channels.';
       }
+      if (mounted) setState(() {});
+    } finally {
+      if (mounted && token == _loadToken) {
+        setState(() => _loading = false);
+      }
     }
+  }
+
+  Future<void> _addSource() async {
+    final result = await showDialog<_NewSource>(
+      context: context,
+      builder: (ctx) => const _AddSourceDialog(),
+    );
+    if (result == null || !mounted) return;
+    final source = LiveSource(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      name: result.name.trim().isEmpty ? result.url : result.name.trim(),
+      type: result.type,
+      url: result.url.trim(),
+    );
+    _sources = <LiveSource>[..._sources, source];
+    _selectedSourceId = source.id;
+    final state = context.read<AppState>();
+    await state.setSetting('liveSources', encodeLiveSources(_sources));
+    await state.setSetting('liveSelectedSource', source.id);
+    if (mounted) setState(() {});
+    unawaited(_load(force: true));
+  }
+
+  Future<void> _removeSource(LiveSource source) async {
+    _sources = _sources.where((s) => s.id != source.id).toList();
+    if (_selectedSourceId == source.id) {
+      _selectedSourceId = _sources.isEmpty ? null : _sources.first.id;
+    }
+    _channels = const <LiveChannel>[];
+    _lastFetch = null;
+    final state = context.read<AppState>();
+    await state.setSetting('liveSources', encodeLiveSources(_sources));
+    if (_selectedSourceId != null) {
+      await state.setSetting('liveSelectedSource', _selectedSourceId!);
+    }
+    if (mounted) setState(() {});
+    if (_selectedSource != null) unawaited(_load(force: false));
   }
 
   Set<String> _favourites(BuildContext context) {
@@ -131,6 +190,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
       set.add(id);
     }
     await state.setSetting('liveFavourites', jsonEncode(set.toList()));
+    if (mounted) setState(() {});
   }
 
   Future<void> _playChannel(BuildContext context, LiveChannel channel) async {
@@ -165,7 +225,6 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
       );
       return;
     }
-    // Module-provided live channels: resolve through the module runtime.
     final module = state.installed.firstWhere(
       (m) => m.moduleId == channel.source,
       orElse: () => state.installed.isNotEmpty
@@ -215,111 +274,285 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
     final favChannels =
         _channels.where((c) => favourites.contains(c.id)).toList();
 
-    return RefreshIndicator(
-      onRefresh: () => _load(force: true),
-      child: ListView(
-        padding: const EdgeInsets.all(12),
+    if (_sources.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.live_tv_outlined, size: 56),
+              const SizedBox(height: 12),
+              const Text(
+                'No live TV source yet',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Add an iptv-org list by country or your own M3U link.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: _addSource,
+                child: const Text('Add source'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        if (_loading) const LinearProgressIndicator(minHeight: 2),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: Row(
+            children: [
+              Expanded(
+                child: DropdownButton<LiveSource>(
+                  isExpanded: true,
+                  value: _selectedSource,
+                  items: _sources
+                      .map((s) => DropdownMenuItem<LiveSource>(
+                            value: s,
+                            child: Text(s.name),
+                          ))
+                      .toList(),
+                  onChanged: (s) {
+                    if (s == null) return;
+                    setState(() => _selectedSourceId = s.id);
+                    unawaited(context
+                        .read<AppState>()
+                        .setSetting('liveSelectedSource', s.id));
+                    unawaited(_load(force: false));
+                  },
+                ),
+              ),
+              IconButton(
+                tooltip: 'Add source',
+                icon: const Icon(Icons.add),
+                onPressed: _addSource,
+              ),
+              if (_sources.length > 1)
+                IconButton(
+                  tooltip: 'Remove source',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () {
+                    final s = _selectedSource;
+                    if (s != null) unawaited(_removeSource(s));
+                  },
+                ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: () => _load(force: true),
+            child: ListView(
+              padding: const EdgeInsets.all(12),
+              children: [
+                TextField(
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: 'Search channels',
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (v) => setState(() => _query = v),
+                ),
+                const SizedBox(height: 8),
+                if (favChannels.isNotEmpty) ...[
+                  const Text('Favourites',
+                      style: TextStyle(fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 4),
+                  SizedBox(
+                    height: 90,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: favChannels.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 8),
+                      itemBuilder: (context, i) {
+                        final c = favChannels[i];
+                        return _ChannelTile(
+                          channel: c,
+                          favourite: true,
+                          onTap: () => _playChannel(context, c),
+                          onFavourite: () => _toggleFavourite(context, c.id),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    ChoiceChip(
+                      label: const Text('All countries'),
+                      selected: _country == null,
+                      onSelected: (_) => setState(() => _country = null),
+                    ),
+                    ...countries.take(30).map((c) => ChoiceChip(
+                          label: Text(c),
+                          selected: _country == c,
+                          onSelected: (_) => setState(() => _country = c),
+                        )),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    ChoiceChip(
+                      label: const Text('All'),
+                      selected: _category == null,
+                      onSelected: (_) => setState(() => _category = null),
+                    ),
+                    ..._liveCategories.map((c) => ChoiceChip(
+                          label: Text(c),
+                          selected: _category == c,
+                          onSelected: (_) => setState(() => _category = c),
+                        )),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (_loading && _channels.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else if (_error != null && _channels.isEmpty)
+                  Center(child: Text(_error!))
+                else if (filtered.isEmpty)
+                  const Center(child: Text('No channels found.'))
+                else
+                  GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      childAspectRatio: 1.4,
+                      crossAxisSpacing: 8,
+                      mainAxisSpacing: 8,
+                    ),
+                    itemCount: filtered.length,
+                    itemBuilder: (context, i) {
+                      final c = filtered[i];
+                      return _ChannelTile(
+                        channel: c,
+                        favourite: favourites.contains(c.id),
+                        onTap: () => _playChannel(context, c),
+                        onFavourite: () => _toggleFavourite(context, c.id),
+                      );
+                    },
+                  ),
+                if (_error != null && _channels.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(_error!, style: const TextStyle(color: Colors.orange)),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _NewSource {
+  const _NewSource({required this.type, required this.url, required this.name});
+  final String type;
+  final String url;
+  final String name;
+}
+
+class _AddSourceDialog extends StatefulWidget {
+  const _AddSourceDialog();
+
+  @override
+  State<_AddSourceDialog> createState() => _AddSourceDialogState();
+}
+
+class _AddSourceDialogState extends State<_AddSourceDialog> {
+  String _type = 'iptv-org';
+  final _country = TextEditingController();
+  final _url = TextEditingController();
+  final _name = TextEditingController();
+
+  @override
+  void dispose() {
+    _country.dispose();
+    _url.dispose();
+    _name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Add live TV source'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          TextField(
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search),
-              hintText: 'Search channels',
-              border: OutlineInputBorder(),
-            ),
-            onChanged: (v) => setState(() => _query = v),
-          ),
-          const SizedBox(height: 8),
-          if (favChannels.isNotEmpty) ...[
-            const Text('Favourites',
-                style: TextStyle(fontWeight: FontWeight.w600)),
-            const SizedBox(height: 4),
-            SizedBox(
-              height: 90,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: favChannels.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 8),
-                itemBuilder: (context, i) {
-                  final c = favChannels[i];
-                  return _ChannelTile(
-                    channel: c,
-                    favourite: true,
-                    onTap: () => _playChannel(context, c),
-                    onFavourite: () => _toggleFavourite(context, c.id),
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: 8),
-          ],
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              ChoiceChip(
-                label: const Text('All countries'),
-                selected: _country == null,
-                onSelected: (_) => setState(() => _country = null),
-              ),
-              ...countries.take(30).map((c) => ChoiceChip(
-                    label: Text(c),
-                    selected: _country == c,
-                    onSelected: (_) => setState(() => _country = c),
-                  )),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'iptv-org', label: Text('iptv-org')),
+              ButtonSegment(value: 'm3u', label: Text('M3U URL')),
             ],
+            selected: {_type},
+            onSelectionChanged: (s) => setState(() => _type = s.first),
           ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              ChoiceChip(
-                label: const Text('All'),
-                selected: _category == null,
-                onSelected: (_) => setState(() => _category = null),
+          const SizedBox(height: 12),
+          if (_type == 'iptv-org')
+            TextField(
+              controller: _country,
+              decoration: const InputDecoration(
+                labelText: 'Country code',
+                hintText: 'US',
               ),
-              ..._liveCategories.map((c) => ChoiceChip(
-                    label: Text(c),
-                    selected: _category == c,
-                    onSelected: (_) => setState(() => _category = c),
-                  )),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (_loading && _channels.isEmpty)
-            const Center(child: CircularProgressIndicator())
-          else if (_error != null && _channels.isEmpty)
-            Center(child: Text(_error!))
-          else if (filtered.isEmpty)
-            const Center(child: Text('No channels found.'))
+            )
           else
-            GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                childAspectRatio: 1.4,
-                crossAxisSpacing: 8,
-                mainAxisSpacing: 8,
+            TextField(
+              controller: _url,
+              decoration: const InputDecoration(
+                labelText: 'M3U URL',
+                hintText: 'https://example.com/playlist.m3u',
               ),
-              itemCount: filtered.length,
-              itemBuilder: (context, i) {
-                final c = filtered[i];
-                return _ChannelTile(
-                  channel: c,
-                  favourite: favourites.contains(c.id),
-                  onTap: () => _playChannel(context, c),
-                  onFavourite: () => _toggleFavourite(context, c.id),
-                );
-              },
             ),
-          if (_error != null && _channels.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(_error!, style: const TextStyle(color: Colors.orange)),
-            ),
+          TextField(
+            controller: _name,
+            decoration: const InputDecoration(labelText: 'Name (optional)'),
+          ),
         ],
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final url = _type == 'iptv-org'
+                ? 'https://iptv-org.github.io/iptv/countries/${_country.text.trim().toLowerCase()}.m3u'
+                : _url.text.trim();
+            if (url.trim().isEmpty) return;
+            Navigator.of(context).pop(_NewSource(
+              type: _type,
+              url: url,
+              name: _name.text.trim().isEmpty
+                  ? (_type == 'iptv-org'
+                      ? 'iptv-org ${_country.text.trim().toUpperCase()}'
+                      : url)
+                  : _name.text.trim(),
+            ));
+          },
+          child: const Text('Add'),
+        ),
+      ],
     );
   }
 }
@@ -398,4 +631,38 @@ class _ChannelTile extends StatelessWidget {
         child: Text(letter,
             style: const TextStyle(fontWeight: FontWeight.w700)),
       );
+}
+
+Future<Map<String, dynamic>?> _readLiveCache(String path) async {
+  try {
+    final file = File(path);
+    if (!await file.exists()) return null;
+    final raw = await file.readAsString();
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) return null;
+    return Map<String, dynamic>.from(decoded);
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<Map<String, dynamic>> _fetchLiveSource(Map<String, dynamic> args) async {
+  final url = args['url'] as String;
+  final sourceId = args['sourceId'] as String;
+  final cachePath = args['cachePath'] as String;
+  final dio = Dio(BaseOptions(
+    connectTimeout: const Duration(seconds: 15),
+    receiveTimeout: const Duration(seconds: 45),
+  ));
+  final resp = await dio.get(url, options: Options(responseType: ResponseType.plain));
+  final channels = parseM3uPlaylist(resp.data.toString(), source: sourceId);
+  final fetchedAt = DateTime.now().toIso8601String();
+  await File(cachePath).writeAsString(jsonEncode(<String, dynamic>{
+    'fetchedAt': fetchedAt,
+    'channels': channels.map((c) => c.toJson()).toList(),
+  }));
+  return <String, dynamic>{
+    'fetchedAt': fetchedAt,
+    'channels': channels.map((c) => c.toJson()).toList(),
+  };
 }
