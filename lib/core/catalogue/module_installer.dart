@@ -65,13 +65,12 @@ class ModuleInstaller {
         'an unverified module.',
       );
     }
-    if ((module.release.signature ?? '').trim().isEmpty) {
-      throw InstallException(
-        '${module.title} is not signed. Refusing to install an unverified '
-        'module.',
-      );
-    }
-    if (!verifyModuleSignature(module)) {
+    // A repository may publish no per-module signer. In that case the
+    // checksum still protects the download, but there is nothing to compare
+    // the file's signer against, so do not refuse it for that reason. When
+    // the index does publish a signer, it must match.
+    final publishedSignature = (module.release.signature ?? '').trim();
+    if (publishedSignature.isNotEmpty && !verifyModuleSignature(module)) {
       throw InstallException(
         'The signature of ${module.title} does not match its published '
         'release details. Refusing to install it.',

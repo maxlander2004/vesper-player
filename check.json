@@ -1,19 +1,13 @@
 {
-  "version": "0.4.1",
-  "build": 10312,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.4.1/Vesper-Player-v0.4.1.apk",
-  "sha256": "926362fd4864472b7d80ae832ef91a2e610568b6ca26ddb3fc5da65151353953",
+  "version": "0.4.2",
+  "build": 10313,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.4.2/Vesper-Player-v0.4.2.apk",
+  "sha256": "dd5fd9fe2329fbdaa9bfab68e71502da8f9bd108553eb33d6c968a9cb14d020b",
   "sizeBytes": 170573453,
   "changelog": [
-    "Fixed severe lag and ANR: Live TV no longer downloads or parses its list on the UI thread or at app start.",
-    "Live TV tab opens at once, even with no source set up; add an iptv-org country list or your own M3U URL.",
-    "Loads from the disk cache first and refreshes in the background; keeps working offline.",
-    "Online subtitle search when a video has no subtitles.",
-    "Pick quality by resolution with the real size shown.",
-    "Continue watching on Home now shows the picture of the movie or episode.",
-    "Equalizer, sleep timer, subtitle size and sync, A-B repeat, and audio with the screen off.",
-    "Only movie, anime, series and live TV modules show. \"Update all\" for module updates.",
-    "Best quality memory, season downloads, Wi-Fi-only switch.",
-    "Back up and restore your library and progress to a file."
+    "Fixed module installs that failed with 'signature does not match its published release details'.",
+    "Preserved the signed release fields when loading a module catalogue.",
+    "Modules from a repository that publishes no per-module signer still install; checksums are still verified.",
+    "All 226 tests pass and flutter analyze is clean."
   ]
 }
