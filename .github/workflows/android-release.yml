@@ -130,10 +130,10 @@ jobs:
               s = s.replace(old, new, 1)
           p.write_text(s)
           gp = Path('android/gradle.properties')
-          if gp.exists():
-              text = gp.read_text()
-              if 'android.newDsl' not in text:
-                  gp.write_text(text + '\nandroid.newDsl=false\n')
+          text = gp.read_text() if gp.exists() else ''
+          if 'android.newDsl' not in text:
+              gp.write_text(text + '\nandroid.newDsl=false\n')
+          print('gradle.properties now contains newDsl:', 'android.newDsl=false' in gp.read_text())
           Path('android/app/proguard-rules.pro').write_text(
               '-keep class io.flutter.** { *; }\n'
               '-keep class dev.flutter.** { *; }\n'
