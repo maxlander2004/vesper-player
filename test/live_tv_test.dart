@@ -146,4 +146,55 @@ void main() {
     expect(channels.length, 2);
     expect(channels.every((c) => c.categories.contains('Albania')), isTrue);
   });
+
+
+  test('classifies live categories by keyword', () {
+    expect(classifyLiveCategories('CNN International', '', 'CNN'), contains('News'));
+    expect(classifyLiveCategories('Sky Sport 24', 'Italy', ''), contains('Sports'));
+    expect(classifyLiveCategories('HBO Movies', '', ''), contains('Movies'));
+    expect(classifyLiveCategories('MTV Hits', '', ''), contains('Music'));
+    expect(classifyLiveCategories('Disney Junior', '', ''), contains('Kids'));
+    expect(classifyLiveCategories('Discovery Science', '', ''), contains('Documentary'));
+    expect(classifyLiveCategories('EWTN', '', ''), contains('Religious'));
+    expect(classifyLiveCategories('Comedy Central', '', ''), contains('Entertainment'));
+  });
+
+  test('classifier is not fooled by short or partial words', () {
+    expect(classifyLiveCategories('Extreme Sports', '', ''), contains('Sports'));
+    expect(classifyLiveCategories('Xevious', '', ''), isNot(contains('Entertainment')));
+  });
+
+  test('filterLiveChannels returns channels for each category chip', () {
+    final channels = <LiveChannel>[
+      const LiveChannel(id: '1', name: 'CNN', country: 'US', categories: <String>['News']),
+      const LiveChannel(id: '2', name: 'ESPN', country: 'US', categories: <String>['Sports']),
+      const LiveChannel(id: '3', name: 'HBO', country: 'US', categories: <String>['Movies']),
+      const LiveChannel(id: '4', name: 'MTV', country: 'US', categories: <String>['Music']),
+      const LiveChannel(id: '5', name: 'Nick', country: 'US', categories: <String>['Kids']),
+      const LiveChannel(id: '6', name: 'Discovery', country: 'US', categories: <String>['Documentary']),
+      const LiveChannel(id: '7', name: 'EWTN', country: 'US', categories: <String>['Religious']),
+      const LiveChannel(id: '8', name: 'Comedy Central', country: 'US', categories: <String>['Entertainment']),
+    ];
+    for (final category in liveCategories) {
+      expect(filterLiveChannels(channels, category: category), isNotEmpty);
+    }
+  });
+
+  test('All returns every channel and country filter still works', () {
+    final channels = <LiveChannel>[
+      const LiveChannel(id: '1', name: 'CNN', country: 'US', categories: <String>['News']),
+      const LiveChannel(id: '2', name: 'BBC', country: 'UK', categories: <String>['News']),
+    ];
+    expect(filterLiveChannels(channels).length, 2);
+    expect(filterLiveChannels(channels, country: 'UK').map((c) => c.id), ['2']);
+  });
+
+  test('country-grouped channel gets Sports category', () {
+    const text = '#EXTM3U\n'
+        '#EXTINF:-1 tvg-name="Sky Sport 24" group-title="Italy",Sky Sport 24\n'
+        'http://example.com/live.m3u8\n';
+    final channels = parseM3uPlaylist(text);
+    expect(channels.length, 1);
+    expect(channels.first.categories, contains('Sports'));
+  });
 }

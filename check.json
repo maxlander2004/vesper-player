@@ -1,13 +1,13 @@
 {
-  "version": "0.4.6",
-  "build": 10351,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.4.6/Vesper-Player-v0.4.6.apk",
-  "sha256": "d6db9c08f21f570d447037ecbc2d9aa3be2c8397b093fe3ae27e29a8ae7c86ec",
-  "sizeBytes": 171153945,
+  "version": "0.4.7",
+  "build": 10352,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.4.7/Vesper-Player-v0.4.7.apk",
+  "sha256": "ef8534d53f293604bfc4bff03178624e223dfcae3226529c0ea08d142986076f",
+  "sizeBytes": 171219481,
   "changelog": [
-    "GitHub repository links now resolve to the real raw M3U playlist.",
-    "Fetched sources are validated as M3U; HTML and other text are rejected with no channels saved.",
-    "Only channels with http(s) stream URLs are kept.",
-    "Large playlists parse off the UI thread with a loading state."
+    "Live TV category chips now classify channels by name, tvg-name and group-title.",
+    "Country-grouped playlists such as Free-TV/IPTV now show Sports, Movies, Music, Kids, Documentary, Religious and Entertainment channels.",
+    "Channels are classified once while the playlist parses, so scrolling stays smooth.",
+    "Country and category filters keep working; unmatched channels stay under All."
   ]
 }

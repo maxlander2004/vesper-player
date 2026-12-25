@@ -187,6 +187,122 @@ List<LiveChannel> decodeLiveChannels(String raw) {
       .toList(growable: false);
 }
 
+/// The category chips used by the Live tab.
+const List<String> liveCategories = <String>[
+  'News',
+  'Sports',
+  'Movies',
+  'Music',
+  'Kids',
+  'Documentary',
+  'Religious',
+  'Entertainment',
+];
+
+/// Alias kept for callers that use the shorter name.
+const List<String> liveCategoryChips = liveCategories;
+
+const Map<String, List<String>> _liveCategoryKeywords = <String, List<String>>{
+  'News': <String>[
+    'news', 'cnn', 'al jazeera', 'euronews', 'france 24', 'dw', 'cnbc',
+    'bloomberg', 'i24', 'trt world', 'wion', 'nhk world', 'arirang',
+    'sky news', 'bbc news', 'tvc', 'channels tv', 'africa news',
+  ],
+  'Sports': <String>[
+    'sport', 'sports', 'espn', 'bein', 'dazn', 'eurosport', 'nba', 'nfl',
+    'ufc', 'wwe', 'motogp', 'formula', 'f1', 'cricket', 'football',
+    'soccer', 'tennis', 'fight', 'supersport', 'arena',
+  ],
+  'Movies': <String>[
+    'movie', 'movies', 'cinema', 'film', 'tcm', 'amc', 'hbo', 'cinemax',
+    'mgm', 'syfy', 'vod', 'paramount', 'starz',
+  ],
+  'Music': <String>[
+    'music', 'mtv', 'vh1', 'trace', 'deluxe', '4music', 'hits', 'dance',
+    'stingray', 'kiss', 'radio',
+  ],
+  'Kids': <String>[
+    'kids', 'cartoon', 'nickelodeon', 'nick', 'disney', 'boomerang', 'baby',
+    'junior', 'toon', 'pogo',
+  ],
+  'Documentary': <String>[
+    'documentary', 'discovery', 'nat geo', 'national geographic', 'history',
+    'animal planet', 'science', 'investigation', 'crime', 'smithsonian',
+    'curiosity', 'viasat', 'love nature',
+  ],
+  'Religious': <String>[
+    'religious', 'gospel', 'god', 'faith', 'church', 'quran', 'islam',
+    'hindu', 'christian', 'ewtn', 'daystar', 'tbn', 'peace tv', 'almajd',
+    'resalah', 'heaven',
+  ],
+  'Entertainment': <String>[
+    'entertainment', 'variety', 'comedy', 'tlc', 'bravo', 'series', 'show',
+    'star world', 'zee', 'colors', 'general',
+  ],
+};
+
+/// Classify a live channel into zero or more Live tab category chips.
+///
+/// Matching is case-insensitive and uses whole words, so a bare letter such
+/// as "e" never matches. The channel name, tvg-name and group-title are all
+/// considered. A channel can receive more than one category.
+List<String> classifyLiveCategories(
+  String name, [
+  String groupTitle = '',
+  String tvgName = '',
+]) {
+  final cleanedName = _stripLiveMarkerSymbols(name);
+  final cleanedGroup = _stripLiveMarkerSymbols(groupTitle);
+  final cleanedTvg = _stripLiveMarkerSymbols(tvgName);
+  final haystack =
+      '$cleanedName $cleanedTvg $cleanedGroup'.toLowerCase().trim();
+  final result = <String>[];
+  for (final category in liveCategories) {
+    final keywords = _liveCategoryKeywords[category] ?? const <String>[];
+    if (keywords.any((keyword) => _liveKeywordMatch(haystack, keyword))) {
+      result.add(category);
+    }
+  }
+  return result;
+}
+
+/// Alias used by some callers and tests.
+List<String> classifyLiveCategory(
+  String name, [
+  String groupTitle = '',
+  String tvgName = '',
+]) =>
+    classifyLiveCategories(name, groupTitle, tvgName);
+
+/// Alias used by some callers and tests.
+List<String> classifyChannelCategories(
+  String name, [
+  String groupTitle = '',
+  String tvgName = '',
+]) =>
+    classifyLiveCategories(name, groupTitle, tvgName);
+
+/// Alias used by some callers and tests.
+List<String> classifyChannelCategory(
+  String name, [
+  String groupTitle = '',
+  String tvgName = '',
+]) =>
+    classifyLiveCategories(name, groupTitle, tvgName);
+
+String _stripLiveMarkerSymbols(String value) {
+  return value.replaceAll(RegExp(r'[\s\u24B6-\u24E9]+$'), '').trim();
+}
+
+bool _liveKeywordMatch(String haystack, String keyword) {
+  final needle = keyword.trim().toLowerCase();
+  if (needle.isEmpty) return false;
+  final escaped = RegExp.escape(needle);
+  return RegExp('(?<![a-z0-9])$escaped(?![a-z0-9])',
+          caseSensitive: false)
+      .hasMatch(haystack);
+}
+
 /// Parse an M3U/M3U8 playlist into live channels.
 List<LiveChannel> parseM3uPlaylist(
   String text, {
@@ -248,23 +364,25 @@ LiveChannel? _parseExtinf(String? info, String url, String source) {
   String country = '';
   String? language;
   final categories = <String>[];
+  String? parsedTvgName;
+  String? parsedGroupTitle;
   if (info != null) {
     logo = _attr(info, 'tvg-logo') ?? _attr(info, 'logo');
-    final tvgName = _attr(info, 'tvg-name');
+    parsedTvgName = _attr(info, 'tvg-name');
     final tvgCountry = _attr(info, 'tvg-country');
     final tvgLanguage = _attr(info, 'tvg-language');
-    final groupTitle = _attr(info, 'group-title');
+    parsedGroupTitle = _attr(info, 'group-title');
     if (tvgCountry != null && tvgCountry.isNotEmpty) country = tvgCountry;
     if (tvgLanguage != null && tvgLanguage.isNotEmpty) language = tvgLanguage;
-    if (groupTitle != null && groupTitle.isNotEmpty) {
-      categories.add(groupTitle);
+    if (parsedGroupTitle != null && parsedGroupTitle.isNotEmpty) {
+      categories.add(parsedGroupTitle);
     }
     // Name is after the last comma.
     final comma = info.lastIndexOf(',');
     if (comma >= 0 && comma + 1 < info.length) {
       name = info.substring(comma + 1).trim();
     }
-    if (name.isEmpty && tvgName != null) name = tvgName.trim();
+    if (name.isEmpty && parsedTvgName != null) name = parsedTvgName.trim();
   }
   if (name.isEmpty) {
     try {
@@ -274,6 +392,18 @@ LiveChannel? _parseExtinf(String? info, String url, String source) {
     }
   }
   if (name.isEmpty) return null;
+  // Classify once while parsing, so the UI never has to do it per build.
+  for (final category in classifyLiveCategories(
+    name,
+    parsedGroupTitle ?? '',
+    parsedTvgName ?? '',
+  )) {
+    if (!categories.any(
+      (existing) => existing.toLowerCase() == category.toLowerCase(),
+    )) {
+      categories.add(category);
+    }
+  }
   final id = '${source}_${url.hashCode}_${name.toLowerCase().replaceAll(RegExp(r'\\s+'), '_')}';
   return LiveChannel(
     id: id,
