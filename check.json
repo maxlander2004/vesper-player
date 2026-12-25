@@ -1,13 +1,13 @@
 {
   "version": "0.4.3",
-  "build": 10314,
+  "build": 10348,
   "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.4.3/Vesper-Player-v0.4.3.apk",
-  "sha256": "2777b1b418029aae0cf70b4ff46d9370e42bfa1dcee33999134fcb164c253637",
+  "sha256": "5c1872a7e176c7eec33119d4daaa94fdd46df6fbef46969f4470a5bad30ef910",
   "sizeBytes": 170573453,
   "changelog": [
-    "Fixed module installs that failed with 'signature does not match its published release details'.",
-    "Preserved the signed release fields when loading a module catalogue.",
-    "Modules from a repository that publishes no per-module signer still install; checksums are still verified.",
-    "All 226 tests pass and flutter analyze is clean."
+    "Fixed no-audio caused by the mpv audio filter string.",
+    "Fixed HLS quality failures with consistent headers, retries, and failed-source skipping.",
+    "Improved network buffering and reconnect behavior.",
+    "All tests pass and flutter analyze is clean."
   ]
 }
