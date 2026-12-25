@@ -1,12 +1,19 @@
 {
-  "version": "0.2.26",
-  "build": 10333,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.26/app-release.apk",
-  "sha256": "b90e138fae8b02aae270027805b07d045098704f6a57334eaebc60a7a6850c95",
-  "sizeBytes": 169799365,
+  "version": "0.2.27",
+  "build": 10334,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.27/app-release.apk",
+  "sha256": "121397e6f197b614037c0c7811ea52c69f7d08f00f3e481ac421d80fbac7861c",
+  "sizeBytes": 169897484,
   "changelog": [
-    "Merge branch 'main' of https://github.com/maxlander2004/vesper-player into freebuff/b10f0b64dc2b33d19f066d51",
-    "Harden updates and downloads, and remove dead code",
-    "Refresh check.json for v0.2.25 [skip ci]"
+    "Merge remote-tracking branch 'origin/main'",
+    "Make navigation four tabs and reach modules/settings from top bar",
+    "Stabilize playback and downloads, add tests",
+    "Remove Vega provider signature test fixture",
+    "Revert \"Add provider bundle scripts for NetMirror ports\"",
+    "Revert \"Update Vesper providers signature test for new published_at\"",
+    "Update Vesper providers signature test for new published_at",
+    "Add provider bundle scripts for NetMirror ports",
+    "Add Vesper providers repo trust key and provider signature test",
+    "Refresh check.json for v0.2.26 [skip ci]"
   ]
 }
