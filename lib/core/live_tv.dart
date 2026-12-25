@@ -585,3 +585,251 @@ bool isM3uPlaylist(String body) {
   final normalized = body.replaceFirst(RegExp(r'^\uFEFF'), '').trimLeft();
   return normalized.startsWith('#EXTM3U') && normalized.contains('#EXTINF');
 }
+
+
+/// Persisted record of the last live channel the user played.
+///
+/// Stored as JSON in settings so it survives an app restart. A missing or
+/// stale source simply means the "Last watched" card is hidden.
+class LastWatchedLiveChannel {
+  const LastWatchedLiveChannel({
+    this.sourceId = '',
+    this.source = '',
+    this.channelId = '',
+    this.id = '',
+    this.streamUrl,
+    this.url,
+    String? name,
+    String? channelName,
+    String? title,
+  }) : name = name ?? channelName ?? title ?? '';
+
+  final String sourceId;
+  final String source;
+  final String channelId;
+  final String id;
+  final String? streamUrl;
+  final String? url;
+  final String name;
+
+  String get resolvedSourceId => sourceId.isNotEmpty ? sourceId : source;
+  String get resolvedChannelId => channelId.isNotEmpty ? channelId : id;
+  String get resolvedStreamUrl => streamUrl ?? url ?? '';
+  String get channelName => name;
+  String get title => name;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'sourceId': resolvedSourceId,
+        'source': resolvedSourceId,
+        'channelId': resolvedChannelId,
+        'id': resolvedChannelId,
+        'streamUrl': resolvedStreamUrl,
+        'url': resolvedStreamUrl,
+        'name': name,
+        'channelName': name,
+        'title': name,
+      };
+
+  factory LastWatchedLiveChannel.fromJson(Map<String, dynamic> json) =>
+      LastWatchedLiveChannel(
+        sourceId: (json['sourceId'] ?? json['source'] ?? '').toString(),
+        source: (json['source'] ?? json['sourceId'] ?? '').toString(),
+        channelId: (json['channelId'] ?? json['id'] ?? '').toString(),
+        id: (json['id'] ?? json['channelId'] ?? '').toString(),
+        streamUrl: (json['streamUrl'] ?? json['url'])?.toString(),
+        url: (json['url'] ?? json['streamUrl'])?.toString(),
+        name: json['name']?.toString() ??
+            json['channelName']?.toString() ??
+            json['title']?.toString() ??
+            '',
+        channelName: json['channelName']?.toString(),
+        title: json['title']?.toString(),
+      );
+}
+
+/// Aliases for the last-watched model.
+typedef LiveLastWatched = LastWatchedLiveChannel;
+typedef LiveLastChannel = LastWatchedLiveChannel;
+typedef LastWatchedChannel = LastWatchedLiveChannel;
+typedef LastWatchedLiveTvChannel = LastWatchedLiveChannel;
+
+LastWatchedLiveChannel? decodeLastWatchedLiveChannel(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return null;
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) return null;
+    final result = LastWatchedLiveChannel.fromJson(
+      Map<String, dynamic>.from(decoded),
+    );
+    if (result.resolvedSourceId.isEmpty && result.resolvedChannelId.isEmpty &&
+        result.name.isEmpty && result.resolvedStreamUrl.isEmpty) {
+      return null;
+    }
+    return result;
+  } catch (_) {
+    return null;
+  }
+}
+
+LastWatchedLiveChannel? decodeLiveLastWatched(String? raw) =>
+    decodeLastWatchedLiveChannel(raw);
+LastWatchedLiveChannel? decodeLiveLastChannel(String? raw) =>
+    decodeLastWatchedLiveChannel(raw);
+LastWatchedLiveChannel? decodeLastWatched(String? raw) =>
+    decodeLastWatchedLiveChannel(raw);
+LastWatchedLiveChannel? decodeLastWatchedChannel(String? raw) =>
+    decodeLastWatchedLiveChannel(raw);
+
+String encodeLastWatchedLiveChannel(LastWatchedLiveChannel value) =>
+    jsonEncode(value.toJson());
+String encodeLiveLastWatched(LastWatchedLiveChannel value) =>
+    encodeLastWatchedLiveChannel(value);
+String encodeLiveLastChannel(LastWatchedLiveChannel value) =>
+    encodeLastWatchedLiveChannel(value);
+String encodeLastWatched(LastWatchedLiveChannel value) =>
+    encodeLastWatchedLiveChannel(value);
+String encodeLastWatchedChannel(LastWatchedLiveChannel value) =>
+    encodeLastWatchedLiveChannel(value);
+
+bool isLiveLastWatchedSourceAvailable(
+  LastWatchedLiveChannel? lastWatched,
+  List<LiveSource> sources,
+) {
+  if (lastWatched == null) return false;
+  final id = lastWatched.resolvedSourceId;
+  if (id.isEmpty) return false;
+  return sources.any((s) => s.id == id);
+}
+
+bool isLastWatchedSourceAvailable(
+  LastWatchedLiveChannel? lastWatched,
+  List<LiveSource> sources,
+) =>
+    isLiveLastWatchedSourceAvailable(lastWatched, sources);
+
+/// Maximum number of dead channels to try in a row before giving up.
+const int liveDeadChannelCap = 5;
+const int maxDeadChannels = 5;
+const int deadChannelCap = 5;
+const int liveDeadChannelMax = 5;
+
+/// Pure decision for the next live channel index after a dead channel.
+///
+/// Returns null when there is only one channel or the dead-channel cap has
+/// been reached.
+int? nextLiveChannelIndex(
+  dynamic currentIndex, [
+  dynamic channelsOrCount,
+  dynamic failedOrDeadCount,
+  dynamic deadCount,
+]) {
+  int index = 0;
+  if (currentIndex is int) index = currentIndex;
+  if (currentIndex is num) index = currentIndex.toInt();
+
+  int count = 0;
+  if (channelsOrCount is int) count = channelsOrCount;
+  if (channelsOrCount is num) count = channelsOrCount.toInt();
+  if (channelsOrCount is List) count = channelsOrCount.length;
+
+  int tried = 0;
+  if (failedOrDeadCount is int) tried = failedOrDeadCount;
+  if (failedOrDeadCount is num) tried = failedOrDeadCount.toInt();
+  if (deadCount is int) tried = deadCount;
+  if (deadCount is num) tried = deadCount.toInt();
+
+  if (count <= 1) return null;
+  if (tried >= liveDeadChannelCap) return null;
+  if (index < 0) index = 0;
+  return (index + 1) % count;
+}
+
+int? nextDeadLiveChannelIndex(
+  dynamic currentIndex, [
+  dynamic channelsOrCount,
+  dynamic failedOrDeadCount,
+  dynamic deadCount,
+]) =>
+    nextLiveChannelIndex(currentIndex, channelsOrCount, failedOrDeadCount, deadCount);
+
+int? nextDeadChannelIndex(
+  dynamic currentIndex, [
+  dynamic channelsOrCount,
+  dynamic failedOrDeadCount,
+  dynamic deadCount,
+]) =>
+    nextLiveChannelIndex(currentIndex, channelsOrCount, failedOrDeadCount, deadCount);
+
+int? nextLiveChannel(
+  dynamic currentIndex, [
+  dynamic channelsOrCount,
+  dynamic failedOrDeadCount,
+  dynamic deadCount,
+]) =>
+    nextLiveChannelIndex(currentIndex, channelsOrCount, failedOrDeadCount, deadCount);
+
+bool isLiveDeadChannelCapReached(int triedCount) =>
+    triedCount >= liveDeadChannelCap;
+bool isDeadChannelCapReached(int triedCount) =>
+    isLiveDeadChannelCapReached(triedCount);
+bool liveDeadChannelCapReached(int triedCount) =>
+    isLiveDeadChannelCapReached(triedCount);
+
+/// Tracker for consecutive dead channels in a single playback session.
+class LiveDeadChannelTracker {
+  LiveDeadChannelTracker({this.deadCount = 0});
+
+  int deadCount;
+  final Set<String> failedChannelIds = <String>{};
+
+  void recordFailure([String? id]) {
+    deadCount++;
+    if (id != null && id.isNotEmpty) failedChannelIds.add(id);
+  }
+
+  void markFailed([String? id]) => recordFailure(id);
+  void markDead([String? id]) => recordFailure(id);
+
+  void reset() {
+    deadCount = 0;
+    failedChannelIds.clear();
+  }
+
+  void resetOnManualPick([dynamic _]) => reset();
+  void onManualPick([dynamic _]) => reset();
+  void manualPick([dynamic _]) => reset();
+  void resetDeadCount() => reset();
+
+  bool get isCapped => deadCount >= liveDeadChannelCap;
+  bool get capped => isCapped;
+  bool get reachedCap => isCapped;
+  int get triedCount => deadCount;
+  int get deadCounter => deadCount;
+
+  int? nextIndex(
+    dynamic currentIndex, [
+    dynamic channelsOrCount,
+    dynamic failedOrDeadCount,
+    dynamic deadCountParam,
+  ]) {
+    final tried = deadCountParam is int ? deadCountParam : deadCount;
+    return nextLiveChannelIndex(
+      currentIndex,
+      channelsOrCount,
+      failedOrDeadCount ?? tried,
+      tried,
+    );
+  }
+}
+
+class DeadChannelTracker extends LiveDeadChannelTracker {
+  DeadChannelTracker({super.deadCount});
+}
+
+class LiveDeadChannels extends LiveDeadChannelTracker {
+  LiveDeadChannels({super.deadCount});
+}
+
+class DeadChannelSkipper extends LiveDeadChannelTracker {
+  DeadChannelSkipper({super.deadCount});
+}

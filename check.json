@@ -1,13 +1,13 @@
 {
-  "version": "0.4.7",
-  "build": 10352,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.4.7/Vesper-Player-v0.4.7.apk",
-  "sha256": "ef8534d53f293604bfc4bff03178624e223dfcae3226529c0ea08d142986076f",
-  "sizeBytes": 171219481,
+  "version": "0.4.8",
+  "build": 10353,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.4.8/Vesper-Player-v0.4.8.apk",
+  "sha256": "b8ee1192f3996d1bc6a427a9571f078bdc2f02841399a557f7d8fefb2057eda4",
+  "sizeBytes": 170753677,
   "changelog": [
-    "Live TV category chips now classify channels by name, tvg-name and group-title.",
-    "Country-grouped playlists such as Free-TV/IPTV now show Sports, Movies, Music, Kids, Documentary, Religious and Entertainment channels.",
-    "Channels are classified once while the playlist parses, so scrolling stays smooth.",
-    "Country and category filters keep working; unmatched channels stay under All."
+    "Live TV remembers the last channel played and shows a Last watched card to resume it.",
+    "Dead channels are skipped automatically with a Channel not working message, capped at 5 tries.",
+    "Manual channel picks reset the dead-channel counter.",
+    "Last watched is hidden when its source is removed."
   ]
 }

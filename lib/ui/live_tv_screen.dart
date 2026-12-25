@@ -44,6 +44,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
   String? _category;
   DateTime? _lastFetch;
   int _loadToken = 0;
+  LastWatchedLiveChannel? _lastWatched;
 
   @override
   void initState() {
@@ -69,6 +70,9 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
       known.add(id);
     }
     _selectedSourceId = state.settings['liveSelectedSource'];
+    _lastWatched = decodeLastWatchedLiveChannel(
+      state.settings['liveLastWatched'] ?? state.settings['liveLastChannel'],
+    );
     if (_sources.isNotEmpty) {
       _selectedSourceId ??= _sources.first.id;
       WidgetsBinding.instance.addPostFrameCallback((_) => _load(force: false));
@@ -309,8 +313,53 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _playLastWatched(BuildContext context) async {
+    final last = _lastWatched;
+    if (last == null) return;
+    if (!isLiveLastWatchedSourceAvailable(last, _sources)) {
+      setState(() => _lastWatched = null);
+      return;
+    }
+    LiveChannel? channel;
+    for (final c in _channels) {
+      if (c.id == last.resolvedChannelId ||
+          (c.streamUrl != null && c.streamUrl == last.resolvedStreamUrl)) {
+        channel = c;
+        break;
+      }
+    }
+    if (channel == null && last.resolvedStreamUrl.isNotEmpty) {
+      channel = LiveChannel(
+        id: last.resolvedChannelId.isEmpty
+            ? last.resolvedStreamUrl
+            : last.resolvedChannelId,
+        name: last.name.isEmpty ? last.resolvedStreamUrl : last.name,
+        country: '',
+        streamUrl: last.resolvedStreamUrl,
+        source: last.resolvedSourceId,
+      );
+    }
+    if (channel != null) {
+      unawaited(_playChannel(context, channel));
+    }
+  }
+
   Future<void> _playChannel(BuildContext context, LiveChannel channel) async {
     final state = context.read<AppState>();
+    // Remember this channel as the last watched one.
+    final last = LastWatchedLiveChannel(
+      sourceId: channel.source.isNotEmpty ? channel.source : (_selectedSourceId ?? ''),
+      channelId: channel.id,
+      streamUrl: channel.streamUrl,
+      name: channel.name,
+    );
+    _lastWatched = last;
+    final appState = context.read<AppState>();
+    unawaited(appState.setSetting(
+      'liveLastWatched',
+      encodeLastWatchedLiveChannel(last),
+    ));
+
     if (channel.streamUrl != null && channel.streamUrl!.isNotEmpty) {
       final module = InstalledModule(
         moduleId: 'live',
@@ -329,6 +378,25 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
         type: 'hls',
         quality: 'auto',
       );
+      final filtered = filterLiveChannels(
+        _channels,
+        country: _country,
+        category: _category,
+        query: _query,
+      );
+      final episodes = filtered
+          .map((c) => Episode(
+                id: c.id,
+                title: c.name,
+                thumbnail: c.logo,
+                isLive: true,
+              ))
+          .toList(growable: false);
+      final urlMap = <String, String>{
+        for (final c in filtered)
+          if (c.streamUrl != null && c.streamUrl!.isNotEmpty) c.id: c.streamUrl!,
+      };
+      final idx = filtered.indexWhere((c) => c.id == channel.id);
       if (!mounted) return;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
@@ -336,6 +404,9 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
             module: module,
             item: item,
             source: source,
+            episodes: episodes,
+            episodeIndex: idx < 0 ? 0 : idx,
+            liveStreamUrls: urlMap,
           ),
         ),
       );
@@ -469,6 +540,20 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
             child: ListView(
               padding: const EdgeInsets.all(12),
               children: [
+                if (_lastWatched != null &&
+                    isLiveLastWatchedSourceAvailable(_lastWatched, _sources))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Card(
+                      child: ListTile(
+                        leading: const Icon(Icons.history),
+                        title: const Text('Last watched'),
+                        subtitle: Text(_lastWatched!.name),
+                        trailing: const Icon(Icons.play_arrow),
+                        onTap: () => _playLastWatched(context),
+                      ),
+                    ),
+                  ),
                 TextField(
                   decoration: const InputDecoration(
                     prefixIcon: Icon(Icons.search),
