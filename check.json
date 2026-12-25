@@ -1,13 +1,8 @@
 {
   "version": "0.4.6",
-  "build": 10351,
+  "build": 10355,
   "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.4.6/Vesper-Player-v0.4.6.apk",
-  "sha256": "d6db9c08f21f570d447037ecbc2d9aa3be2c8397b093fe3ae27e29a8ae7c86ec",
-  "sizeBytes": 171153945,
-  "changelog": [
-    "GitHub repository links now resolve to the real raw M3U playlist.",
-    "Fetched sources are validated as M3U; HTML and other text are rejected with no channels saved.",
-    "Only channels with http(s) stream URLs are kept.",
-    "Large playlists parse off the UI thread with a loading state."
-  ]
+  "sha256": "ff52e7bf33dbd1405ebba39be2bd26758b49fbe9ed77cb2ebbf9376e1a8a2d5b",
+  "sizeBytes": 170766014,
+  "changelog": []
 }
