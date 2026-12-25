@@ -188,12 +188,13 @@ class UpdateChecker {
           continue;
         }
         if (!_isNewerVersion(version, localVersion)) continue;
-        final apkUrl = '$repositoryUrl/releases/download/$tag/app-release.apk';
+        final apkName = 'Vesper-Player-v$version.apk';
+        final apkUrl = '$repositoryUrl/releases/download/$tag/$apkName';
         return UpdateAvailable(UpdateInfo(
           version: version,
           build: localBuild + 1,
           apkUrl: apkUrl,
-          sha256: await _fetchChecksum(tag, 'app-release.apk'),
+          sha256: await _fetchChecksum(tag, apkName),
         ));
       }
       return const NoUpdate();
@@ -241,6 +242,7 @@ class UpdateChecker {
       if (!name.toLowerCase().endsWith('.apk')) continue;
       // Prefer the universal (non-split) APK.
       if (name == 'app-release.apk' ||
+          name == 'Vesper-Player-v$version.apk' ||
           (!name.contains('arm') &&
               !name.contains('x86') &&
               !name.contains('v7a') &&

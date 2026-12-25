@@ -506,36 +506,13 @@ jobs:
             exit 1
           fi
 
-          cp "$APK" dist/
+          cp "$APK" "dist/Vesper-Player-v${VERSION}.apk"
           cd dist
           sha256sum ./*.apk > SHA256SUMS
           cat SHA256SUMS
           sha256sum -c SHA256SUMS
 
-      - name: Build the emulator APK (Impeller off)
-        run: |
-          set -euo pipefail
-          # Emulators, the Windows Subsystem for Android included, draw with the
-          # CPU, and Impeller glitches there. This second APK keeps the stable
-          # Skia renderer; the main APK keeps Impeller on for real phones.
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path('android/app/src/main/AndroidManifest.xml')
-          s = p.read_text()
-          if 'EnableImpeller' not in s:
-              s = s.replace(
-                  '</application>',
-                  '    <meta-data android:name="io.flutter.embedding.android.EnableImpeller" android:value="false" />\n    </application>',
-                  1,
-              )
-          p.write_text(s)
-          PY
-          VERSION="${{ steps.version.outputs.version }}"
-          BUILD_NUMBER="${{ steps.version.outputs.build_number }}"
-          flutter build apk --release --build-number="${BUILD_NUMBER}" --build-name="${VERSION}" > build-emulator.log 2>&1 || { echo 'EMULATOR BUILD FAILED'; tail -60 build-emulator.log; exit 1; }
-          cp build/app/outputs/flutter-apk/app-release.apk dist/app-release-emulator.apk
-
-      - name: Checksums for both APKs
+      - name: Checksums for the phone APK
         run: |
           set -euo pipefail
           cd dist
@@ -581,11 +558,11 @@ jobs:
           VERSION="${{ steps.version.outputs.version }}"
           BUILD_NUMBER="${{ steps.version.outputs.build_number }}"
           PREV_TAG="${{ steps.version.outputs.previous_tag }}"
-          APK_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/v${VERSION}/app-release.apk"
-          # The in-app updater installs app-release.apk, never the emulator
-          # build, so hash that file by name instead of the first line.
-          SHA256="$(sha256sum dist/app-release.apk | awk '{print $1}')"
-          SIZE_BYTES="$(stat -c%s dist/app-release.apk)"
+          APK_NAME="Vesper-Player-v${VERSION}.apk"
+          APK_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/v${VERSION}/${APK_NAME}"
+          # The in-app updater now installs the clearly named phone APK.
+          SHA256="$(sha256sum "dist/${APK_NAME}" | awk '{print $1}')"
+          SIZE_BYTES="$(stat -c%s "dist/${APK_NAME}")"
           if [ -n "$PREV_TAG" ]; then
             CHANGELOG_JSON="$(git log "${PREV_TAG}..HEAD" --format='%s' | python3 -c 'import sys,json; print(json.dumps([l.rstrip() for l in sys.stdin if l.strip()]))')"
           else
