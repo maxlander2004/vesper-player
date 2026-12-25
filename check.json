@@ -1,8 +1,8 @@
 {
-  "version": "0.4.6",
-  "build": 10356,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.4.6/Vesper-Player-v0.4.6.apk",
-  "sha256": "0ee3cd81fd3277991e8e8df3e896b4d96a6fca2426d8215fe2adbbfd04de8430",
-  "sizeBytes": 170766020,
+  "version": "0.4.7",
+  "build": 10358,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.4.7/Vesper-Player-v0.4.7.apk",
+  "sha256": "fcc9b52525aaa076a327b4eb9421c3b2a707d2fc282dd312e1b87369c2e6ef70",
+  "sizeBytes": 170766009,
   "changelog": []
 }
