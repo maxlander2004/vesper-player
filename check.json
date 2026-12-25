@@ -1,14 +1,12 @@
 {
-  "version": "0.3.02",
-  "build": 10339,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.3.02/Vesper-Player-v0.3.02.apk",
-  "sha256": "78266819448760bf60b50d77e10040d984b644934ed29d8c459383fc2eaff3c0",
-  "sizeBytes": 170077846,
+  "version": "0.3.1",
+  "build": 10340,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.3.1/Vesper-Player-v0.3.1.apk",
+  "sha256": "1566d446d98c41f8db6f84a1e157c9539890db48b6a21d5b492a625bbe028489",
+  "sizeBytes": 170077844,
   "changelog": [
-    "Bump to v0.3.1 and publish one phone APK",
     "Merge branch 'main' of https://github.com/maxlander2004/vesper-player",
-    "Fix subtitle and audio track selection in the player",
-    "Refresh check.json for v0.3.01 [skip ci]",
-    "Add in-app volume boost up to 200 percent"
+    "Use pubspec version for the release tag",
+    "Refresh check.json for v0.3.02 [skip ci]"
   ]
 }
