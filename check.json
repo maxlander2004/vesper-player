@@ -2,8 +2,8 @@
   "version": "0.4.0",
   "build": 10311,
   "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.4.0/Vesper-Player-v0.4.0.apk",
-  "sha256": "aea32b319753ebf4fd72f71d0995c2434fe3f9635fff78add757d5776c7876b8",
-  "sizeBytes": 170442317,
+  "sha256": "7cce1eecdd1a32bc93f7d143181ba7f665f795bbc802344aacfc3d1a2ae9d4ab",
+  "sizeBytes": 170442381,
   "changelog": [
     "Online subtitle search when a video has no subtitles. Tap one result and it shows at once.",
     "Pick quality by resolution (480p, 720p, 1080p and so on) with the real size shown.",
