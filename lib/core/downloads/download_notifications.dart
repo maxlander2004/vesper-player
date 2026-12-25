@@ -66,8 +66,8 @@ class DownloadNotificationManager {
         eventAction: ForegroundTaskEventAction.nothing(),
         autoRunOnBoot: false,
         autoRunOnMyPackageReplaced: false,
-        allowWakeLock: false,
-        allowWifiLock: false,
+        allowWakeLock: true,
+        allowWifiLock: true,
       ),
     );
     _initialized = true;

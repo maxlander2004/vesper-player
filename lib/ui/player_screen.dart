@@ -169,14 +169,14 @@ class _PlayerScreenState extends State<PlayerScreen>
     _state = context.read<AppState>();
     _player = Player(
       configuration: const PlayerConfiguration(
-        bufferSize: 128 * 1024 * 1024,
+        bufferSize: 96 * 1024 * 1024,
         logLevel: MPVLogLevel.warn,
       ),
     );
     _controller = VideoController(_player);
-    if (_state.playerResilience) {
-      unawaited(_applyMpvOptions());
-    }
+    // Apply the network cache and header-friendly options on every open, not
+    // only when the resilience flag is on, so a short dip does not stall.
+    unawaited(_applyMpvOptions());
     _currentItem = widget.item;
     _source = widget.source;
     _sources = widget.sources ?? <StreamSource>[_source];
@@ -354,12 +354,12 @@ class _PlayerScreenState extends State<PlayerScreen>
       'network-timeout': '30',
       'stream-lavf-o': 'reconnect=1,reconnect_streamed=1,reconnect_delay_max=4',
       'cache': 'yes',
-      'cache-secs': '20',
+      'cache-secs': '30',
       'cache-pause': 'yes',
       'cache-pause-initial': 'yes',
       'cache-pause-wait': '2',
-      'demuxer-max-bytes': '${128 * 1024 * 1024}',
-      'demuxer-readahead-secs': '40',
+      'demuxer-max-bytes': '${96 * 1024 * 1024}',
+      'demuxer-readahead-secs': '30',
       'hls-bitrate': 'min',
       'hwdec': _hwdecValue,
     };
@@ -929,9 +929,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       final resume = _isLive
           ? null
           : await _state.resumeFor(widget.module.moduleId, _itemId);
-      final headers = _state.playerResilience
-          ? playbackHeaders(_source.headers, _source.url)
-          : mergedDownloadHeaders(_source.headers, _source.url);
+      final headers = playbackHeaders(_source.headers, _source.url);
       await _player.open(
         Media(
           _source.url,
@@ -992,10 +990,14 @@ class _PlayerScreenState extends State<PlayerScreen>
         context: 'live_channel',
         error: error,
       ));
-      setState(() {
-        _error = _shortPlaybackError(error.toString());
-        _errorDetails = _detailsText(error.toString());
-      });
+      if (_state.playerResilience) {
+        unawaited(_handlePlaybackError(error.toString()));
+      } else {
+        setState(() {
+          _error = _shortPlaybackError(error.toString());
+          _errorDetails = _detailsText(error.toString());
+        });
+      }
       if (_isLive) {
         _failedLiveChannels.add(_currentEpisode?.id ?? _currentItem.id);
         if (!_failoverScheduled) {
@@ -1117,7 +1119,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       await _player.open(
         Media(
           chosen.url,
-          httpHeaders: mergedDownloadHeaders(chosen.headers, chosen.url),
+          httpHeaders: playbackHeaders(chosen.headers, chosen.url),
           start: resume != null && resume > 5000
               ? Duration(milliseconds: resume)
               : null,

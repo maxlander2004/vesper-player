@@ -658,3 +658,25 @@ int compareVersions(String a, String b) {
   if (preA == preB) return 0;
   return preA ? -1 : 1;
 }
+
+/// Stable key for a stream source, used to track which servers have failed
+/// during playback. Matches the player's own [_sourceKey].
+String streamSourceKey(StreamSource source) =>
+    '${source.serverName ?? ''}|${source.url}';
+
+/// Returns the index of the next server that has not failed yet, or null when
+/// every other server has already been tried. Used for playback server
+/// fallback.
+int? nextServerIndex(
+  List<StreamSource> sources,
+  int current,
+  Set<String> failedKeys,
+) {
+  for (var i = 0; i < sources.length; i++) {
+    if (i == current) continue;
+    final key = streamSourceKey(sources[i]);
+    if (failedKeys.contains(key)) continue;
+    return i;
+  }
+  return null;
+}

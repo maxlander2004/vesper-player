@@ -3211,3 +3211,70 @@ class _ParsedHls {
   final String? initUri;
   final List<_HlsSegment> segments;
 }
+
+/// Parses the total file size from a Content-Range header such as
+/// `bytes 500-999/1000`. Returns null when missing or `*`.
+int? rangeTotalFromContentRange(String? value) {
+  if (value == null) return null;
+  final trimmed = value.trim();
+  if (!trimmed.contains('/')) return null;
+  final tail = trimmed.split('/').last.trim();
+  if (tail == '*' || tail.isEmpty) return null;
+  return int.tryParse(tail);
+}
+
+/// Resume point (in bytes) to keep after a Range response, so an interrupted
+/// download continues instead of restarting. A 206 keeps the partial file; a
+/// 200 means the server ignored Range and the caller must restart from zero.
+int resumeBytePositionFromRangeResponse({
+  required int statusCode,
+  String? contentRange,
+  required int existingBytes,
+}) {
+  final total = rangeTotalFromContentRange(contentRange);
+  if (statusCode == 200) return 0;
+  if (statusCode == 416) {
+    if (total != null && total > 0 && existingBytes >= total) return total;
+    return existingBytes;
+  }
+  if (statusCode == 206) {
+    if (total != null && total > 0 && existingBytes >= total) return total;
+    return existingBytes;
+  }
+  return existingBytes;
+}
+
+/// Next byte index to request after a successful 206 response, derived from
+/// the Content-Range end value (`bytes start-end/total`).
+int? nextByteAfterContentRange(String? contentRange) {
+  if (contentRange == null) return null;
+  final trimmed = contentRange.trim();
+  if (!trimmed.toLowerCase().startsWith('bytes ')) return null;
+  final body = trimmed.substring(6);
+  if (!body.contains('/')) return null;
+  final rangePart = body.split('/').first.trim();
+  if (!rangePart.contains('-')) return null;
+  final end = int.tryParse(rangePart.split('-').last.trim());
+  if (end == null || end < 0) return null;
+  return end + 1;
+}
+
+/// Moves a fully downloaded temp file into its final location. Tries a rename
+/// first and falls back to copy + delete so the move works across file systems.
+Future<File> moveTempFileToFinal(File temp, File finalFile) async {
+  if (temp.path == finalFile.path) return finalFile;
+  try {
+    if (await finalFile.exists()) await finalFile.delete();
+    await temp.rename(finalFile.path);
+    return finalFile;
+  } on Object {
+    final bytes = await temp.readAsBytes();
+    await finalFile.writeAsBytes(bytes, flush: true);
+    try {
+      await temp.delete();
+    } on Object {
+      // Best effort; the temp file may linger but the final file is complete.
+    }
+    return finalFile;
+  }
+}
