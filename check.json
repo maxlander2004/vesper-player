@@ -1,10 +1,13 @@
 {
-  "version": "0.3.0",
-  "build": 10335,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.3.0/app-release.apk",
-  "sha256": "de91b0e27c7ba84e8c4330176220053579103a121e6744077e9c8ce34a0cda34",
-  "sizeBytes": 169897500,
+  "version": "0.3.01",
+  "build": 10336,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.3.01/app-release.apk",
+  "sha256": "c26cd7fb55ddc36d3eba34ae170fe890a87fea7c94fdec910dcd04f33936db83",
+  "sizeBytes": 170077834,
   "changelog": [
-    "Bump to v0.3.0 and add wake lock permission"
+    "Merge branch 'main' of https://github.com/maxlander2004/vesper-player",
+    "Make player screen feel like CloudStream",
+    "Refresh check.json for v0.3.0 [skip ci]",
+    "Refresh check.json for v0.2.27 [skip ci]"
   ]
 }
