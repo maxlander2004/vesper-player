@@ -1,12 +1,8 @@
 {
   "version": "0.4.5",
-  "build": 10350,
+  "build": 10353,
   "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.4.5/Vesper-Player-v0.4.5.apk",
-  "sha256": "6cac62f96d61ef65a91f50895d7e149cccb302660963305e9f1580a7efcb85b1",
-  "sizeBytes": 171121177,
-  "changelog": [
-    "Live TV modules no longer appear on Home; their channels load automatically in the Live tab.",
-    "Manual M3U and iptv-org sources still work and stay out of Home.",
-    "Home now shows movies and anime series only."
-  ]
+  "sha256": "08da2d1f1a4b2bbce304ea97fdfa446f3b32f3bf40ff3e65e4e9543d17b2d666",
+  "sizeBytes": 170700467,
+  "changelog": []
 }
