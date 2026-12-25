@@ -122,8 +122,8 @@ jobs:
           old = '            signingConfig = signingConfigs.getByName("debug")'
           new = (
               '            signingConfig = signingConfigs.getByName("debug")\n'
-              '            minifyEnabled = true\n'
-              '            shrinkResources = true\n'
+              '            isMinifyEnabled = true\n'
+              '            isShrinkResources = true\n'
               '            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")'
           )
           if old in s and 'minifyEnabled' not in s:
