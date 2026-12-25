@@ -1,12 +1,12 @@
 {
-  "version": "0.2.25",
-  "build": 10332,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.25/app-release.apk",
-  "sha256": "981460f0a3289298dda0f991a19c28bd92d8ed7bbd08001855bdb17f97bd4043",
-  "sizeBytes": 169799373,
+  "version": "0.2.26",
+  "build": 10333,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.26/app-release.apk",
+  "sha256": "b90e138fae8b02aae270027805b07d045098704f6a57334eaebc60a7a6850c95",
+  "sizeBytes": 169799365,
   "changelog": [
     "Merge branch 'main' of https://github.com/maxlander2004/vesper-player into freebuff/b10f0b64dc2b33d19f066d51",
-    "Retry HLS pieces with backoff and keep pauses out of the crash log",
-    "Refresh check.json for v0.2.24 [skip ci]"
+    "Harden updates and downloads, and remove dead code",
+    "Refresh check.json for v0.2.25 [skip ci]"
   ]
 }
