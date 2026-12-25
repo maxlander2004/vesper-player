@@ -101,4 +101,49 @@ void main() {
     expect(find.text('No live TV source yet'), findsNothing);
   });
 
+
+  test('github repo link resolves to raw playlist', () {
+    expect(
+      resolvePlaylistUrl('https://github.com/Free-TV/IPTV'),
+      'https://raw.githubusercontent.com/Free-TV/IPTV/HEAD/playlist.m3u8',
+    );
+    expect(
+      resolvePlaylistUrl('https://github.com/Free-TV/IPTV.git'),
+      'https://raw.githubusercontent.com/Free-TV/IPTV/HEAD/playlist.m3u8',
+    );
+  });
+
+  test('raw github playlist url is accepted unchanged', () {
+    const url =
+        'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8';
+    expect(resolvePlaylistUrl(url), url);
+  });
+
+  test('html body is not a playlist', () {
+    const body = '<!DOCTYPE html><html><meta name="x"></html>';
+    expect(isM3uPlaylist(body), isFalse);
+    expect(parseM3uPlaylist(body), isEmpty);
+  });
+
+  test('non-http channel entries are dropped', () {
+    const text = '#EXTM3U\n'
+        '#EXTINF:-1 group-title="News",Fake\n'
+        '<meta name="x">\n'
+        '#EXTINF:-1 group-title="News",Real\n'
+        'http://example.com/live.m3u8\n';
+    final channels = parseM3uPlaylist(text);
+    expect(channels.length, 1);
+    expect(channels.first.name, 'Real');
+  });
+
+  test('group-title grouping is preserved', () {
+    const text = '#EXTM3U\n'
+        '#EXTINF:-1 group-title="Albania",One\n'
+        'http://a.m3u8\n'
+        '#EXTINF:-1 group-title="Albania",Two\n'
+        'http://b.m3u8\n';
+    final channels = parseM3uPlaylist(text);
+    expect(channels.length, 2);
+    expect(channels.every((c) => c.categories.contains('Albania')), isTrue);
+  });
 }

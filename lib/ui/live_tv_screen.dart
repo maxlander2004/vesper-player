@@ -141,7 +141,10 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
         if (mounted) setState(() {});
       }
     } catch (e) {
-      if (_channels.isEmpty) {
+      final msg = e.toString();
+      if (msg.contains('not an M3U')) {
+        _error = 'That link is not an M3U playlist';
+      } else if (_channels.isEmpty) {
         _error = 'No connection. Try again when online.';
       } else {
         _error = 'Offline. Showing saved channels.';
@@ -228,16 +231,38 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
       type: result.type,
       url: result.url.trim(),
     );
-    _sources = <LiveSource>[..._sources, source];
-    _selectedSourceId = source.id;
     final state = context.read<AppState>();
-    await state.setSetting(
-      'liveSources',
-      encodeLiveSources(_sources.where((s) => s.type != 'module').toList()),
-    );
-    await state.setSetting('liveSelectedSource', source.id);
-    if (mounted) setState(() {});
-    unawaited(_load(force: true));
+    // Validate the source before saving it: fetch and parse it, and refuse
+    // anything that is not an M3U playlist.
+    try {
+      final file = await _cacheFile(source.id);
+      final fetched = await compute(_fetchLiveSource, <String, dynamic>{
+        'url': source.url,
+        'sourceId': source.id,
+        'cachePath': file.path,
+      });
+      final channels = (fetched['channels'] is List)
+          ? (fetched['channels'] as List)
+              .whereType<Map>()
+              .map((m) => LiveChannel.fromJson(Map<String, dynamic>.from(m)))
+              .toList(growable: false)
+          : const <LiveChannel>[];
+      _sources = <LiveSource>[..._sources, source];
+      _selectedSourceId = source.id;
+      _channels = channels;
+      _lastFetch = DateTime.tryParse(fetched['fetchedAt']?.toString() ?? '');
+      await state.setSetting(
+        'liveSources',
+        encodeLiveSources(_sources.where((s) => s.type != 'module').toList()),
+      );
+      await state.setSetting('liveSelectedSource', source.id);
+      if (mounted) setState(() {});
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('That link is not an M3U playlist')),
+      );
+    }
   }
 
   Future<void> _removeSource(LiveSource source) async {
@@ -744,12 +769,18 @@ Future<Map<String, dynamic>> _fetchLiveSource(Map<String, dynamic> args) async {
   final url = args['url'] as String;
   final sourceId = args['sourceId'] as String;
   final cachePath = args['cachePath'] as String;
+  final resolved = await resolvePlaylistSource(url);
   final dio = Dio(BaseOptions(
     connectTimeout: const Duration(seconds: 15),
     receiveTimeout: const Duration(seconds: 45),
   ));
-  final resp = await dio.get(url, options: Options(responseType: ResponseType.plain));
-  final channels = parseM3uPlaylist(resp.data.toString(), source: sourceId);
+  final resp = await dio.get(resolved, options: Options(responseType: ResponseType.plain));
+  final body = resp.data.toString();
+  final normalized = body.replaceFirst(RegExp(r'^\uFEFF'), '').trimLeft();
+  if (!normalized.startsWith('#EXTM3U') || !normalized.contains('#EXTINF')) {
+    throw Exception('That link is not an M3U playlist');
+  }
+  final channels = parseM3uPlaylist(body, source: sourceId);
   final fetchedAt = DateTime.now().toIso8601String();
   await File(cachePath).writeAsString(jsonEncode(<String, dynamic>{
     'fetchedAt': fetchedAt,

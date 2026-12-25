@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:dio/dio.dart';
+
 class LiveChannel {
   const LiveChannel({
     required this.id,
@@ -207,7 +209,12 @@ List<LiveChannel> parseM3uPlaylist(
     final info = pendingExtinf;
     pendingExtinf = null;
     final parsed = _parseExtinf(info, url, source);
-    if (parsed != null) channels.add(parsed);
+    // Only real http(s) streams are channels. Anything else (HTML, text,
+    // local paths) is dropped so a bad playlist can never become a list of
+    // fake channels.
+    if (parsed != null && _isHttpUrl(parsed.streamUrl)) {
+      channels.add(parsed);
+    }
   }
   // Some playlists put the URL on the same EXTINF? No, handled above.
   return channels;
@@ -280,6 +287,13 @@ LiveChannel? _parseExtinf(String? info, String url, String source) {
   );
 }
 
+bool _isHttpUrl(String? url) {
+  if (url == null || url.trim().isEmpty) return false;
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null) return false;
+  return uri.scheme == 'http' || uri.scheme == 'https';
+}
+
 String _resolveUrl(String url, String? baseUrl) {
   final trimmed = url.trim();
   if (trimmed.isEmpty) return '';
@@ -291,4 +305,153 @@ String _resolveUrl(String url, String? baseUrl) {
   } catch (_) {
     return trimmed;
   }
+}
+
+/// Whether [url] points at a GitHub repository page rather than a file.
+bool isGitHubRepoUrl(String url) {
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null) return false;
+  if (uri.host != 'github.com') return false;
+  final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+  return segments.length >= 2;
+}
+
+/// Turn a GitHub repository page URL into a raw playlist URL.
+///
+/// This is the fast, synchronous best guess: it points at `playlist.m3u8`
+/// on the `HEAD` ref, which GitHub resolves to the repository's default
+/// branch. Use [resolvePlaylistSource] when you can await a network check.
+String resolveGitHubRepoPlaylist(String url) {
+  final trimmed = url.trim();
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null || uri.host != 'github.com') return trimmed;
+  final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+  if (segments.length < 2) return trimmed;
+
+  var owner = segments[0];
+  var repo = segments[1];
+  if (repo.endsWith('.git')) repo = repo.substring(0, repo.length - 4);
+
+  String branch = 'HEAD';
+  final pathSegments = <String>[];
+  if (segments.length >= 4 && segments[2] == 'tree') {
+    branch = segments[3];
+    pathSegments.addAll(segments.sublist(4));
+  }
+
+  final prefix = pathSegments.isEmpty ? '' : '${pathSegments.join('/')}/';
+  return 'https://raw.githubusercontent.com/$owner/$repo/$branch/'
+      '${prefix}playlist.m3u8';
+}
+
+/// Synchronous aliases for [resolveGitHubRepoPlaylist].
+String resolveGitHubRepoPlaylistUrl(String url) => resolveGitHubRepoPlaylist(url);
+String resolveGitHubPlaylist(String url) => resolveGitHubRepoPlaylist(url);
+String resolveGitHubPlaylistUrl(String url) => resolveGitHubRepoPlaylist(url);
+String resolveGithubRepoPlaylist(String url) => resolveGitHubRepoPlaylist(url);
+String resolveGithubRepoPlaylistUrl(String url) => resolveGitHubRepoPlaylist(url);
+String resolveGithubPlaylist(String url) => resolveGitHubRepoPlaylist(url);
+String resolveGithubPlaylistUrl(String url) => resolveGitHubRepoPlaylist(url);
+String githubRepoToRawPlaylist(String url) => resolveGitHubRepoPlaylist(url);
+String githubToRawPlaylist(String url) => resolveGitHubRepoPlaylist(url);
+String resolvePlaylistUrl(String url) => resolveGitHubRepoPlaylist(url);
+String resolveLiveSourceUrl(String url) => resolveGitHubRepoPlaylist(url);
+
+/// Resolve a source URL to a real playlist URL, using the network when the
+/// source is a GitHub repository page.
+Future<String> resolvePlaylistSource(String url) async {
+  final trimmed = url.trim();
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null || uri.host != 'github.com') return trimmed;
+
+  final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+  if (segments.length < 2) return trimmed;
+
+  var owner = segments[0];
+  var repo = segments[1];
+  if (repo.endsWith('.git')) repo = repo.substring(0, repo.length - 4);
+
+  String branch = 'HEAD';
+  final pathSegments = <String>[];
+  if (segments.length >= 4 && segments[2] == 'tree') {
+    branch = segments[3];
+    pathSegments.addAll(segments.sublist(4));
+  }
+  final prefix = pathSegments.isEmpty ? '' : '${pathSegments.join('/')}/';
+
+  final dio = Dio(BaseOptions(
+    connectTimeout: const Duration(seconds: 15),
+    receiveTimeout: const Duration(seconds: 30),
+    followRedirects: true,
+  ));
+
+  final candidates = <String>['playlist.m3u8', 'playlist.m3u'];
+  // Try HEAD first.
+  for (final file in candidates) {
+    final rawUrl =
+        'https://raw.githubusercontent.com/$owner/$repo/HEAD/$prefix$file';
+    try {
+      final resp = await dio.head(rawUrl);
+      if (resp.statusCode != null && resp.statusCode! >= 200 && resp.statusCode! < 300) {
+        return rawUrl;
+      }
+    } catch (_) {
+      // Try the next candidate.
+    }
+  }
+
+  // Fall back to the default branch from the GitHub API.
+  try {
+    final api = await dio.get('https://api.github.com/repos/$owner/$repo');
+    final defaultBranch = (api.data is Map)
+        ? (api.data['default_branch']?.toString() ?? '')
+        : '';
+    if (defaultBranch.isNotEmpty) {
+      branch = defaultBranch;
+      for (final file in candidates) {
+        final rawUrl =
+            'https://raw.githubusercontent.com/$owner/$repo/$branch/$prefix$file';
+        try {
+          final resp = await dio.head(rawUrl);
+          if (resp.statusCode != null && resp.statusCode! >= 200 && resp.statusCode! < 300) {
+            return rawUrl;
+          }
+        } catch (_) {
+          // Try the next candidate.
+        }
+      }
+    }
+  } catch (_) {
+    // Ignore and try contents listing below.
+  }
+
+  // Last resort: list the repository root and pick the first playlist file.
+  try {
+    final contents = await dio.get(
+      'https://api.github.com/repos/$owner/$repo/contents/$prefix',
+    );
+    if (contents.data is List) {
+      for (final item in contents.data as List) {
+        if (item is! Map) continue;
+        final name = item['name']?.toString() ?? '';
+        if (!name.toLowerCase().endsWith('.m3u') &&
+            !name.toLowerCase().endsWith('.m3u8')) {
+          continue;
+        }
+        final branchForContents = branch == 'HEAD' ? 'HEAD' : branch;
+        return 'https://raw.githubusercontent.com/$owner/$repo/'
+            '$branchForContents/$prefix$name';
+      }
+    }
+  } catch (_) {
+    // Fall through to the best guess.
+  }
+
+  return resolveGitHubRepoPlaylist(trimmed);
+}
+
+/// Whether [body] looks like an M3U playlist rather than HTML or other text.
+bool isM3uPlaylist(String body) {
+  final normalized = body.replaceFirst(RegExp(r'^\uFEFF'), '').trimLeft();
+  return normalized.startsWith('#EXTM3U') && normalized.contains('#EXTINF');
 }
