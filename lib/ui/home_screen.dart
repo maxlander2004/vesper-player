@@ -18,6 +18,7 @@ import 'floating_plugin_switcher.dart';
 import 'section_screen.dart';
 import 'search_screen.dart';
 import 'settings_screen.dart';
+import 'modules_screen.dart';
 import 'widgets.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -575,13 +576,13 @@ class _HomeScreenState extends State<HomeScreen>
       return EmptyState(
         icon: Icons.extension_outlined,
         title: 'No module installed',
-        body:             'Vesper ships no sources of its own. Open Settings, install a '
-            'model from the catalogue, and Home will fill in from it.',
+        body:             'Vesper ships no sources of its own. Open Modules, install a '
+            'module from the catalogue, and Home will fill in from it.',
         action: FilledButton(
           onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const SettingsScreen()),
+            MaterialPageRoute(builder: (_) => const ModulesScreen()),
           ),
-          child: const Text('Open Settings'),
+          child: const Text('Open Modules'),
         ),
       );
     }

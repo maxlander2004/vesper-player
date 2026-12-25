@@ -9,6 +9,7 @@ import 'search_screen.dart';
 import 'downloads_screen.dart';
 import 'home_screen.dart';
 import 'library_screen.dart';
+import 'modules_screen.dart';
 import 'settings_screen.dart';
 
 class Shell extends StatefulWidget {
@@ -49,17 +50,15 @@ class _ShellState extends State<Shell> {
 
 
   static const List<String> _titles = [
-    'Home',
+    'Vesper',
     'Search',
     'Library',
     'Downloads',
-    'Settings',
   ];
 
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
-    final update = context.watch<UpdateController>();
     final running = state.downloadList
         .where((d) => d.status == 'running' || d.status == 'queued')
         .length;
@@ -81,6 +80,26 @@ class _ShellState extends State<Shell> {
           style: const TextStyle(fontWeight: FontWeight.w700, letterSpacing: -0.3),
         ),
         actions: [
+          if (_index == 0)
+            IconButton(
+              tooltip: 'Search',
+              icon: const Icon(Icons.search),
+              onPressed: () => setState(() => _index = 1),
+            ),
+          IconButton(
+            tooltip: 'Modules',
+            icon: const Icon(Icons.extension_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const ModulesScreen()),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Settings',
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
+            ),
+          ),
           // The Downloads tab has no header of its own, so its single overflow
           // menu lives here.
           if (_index == 3)
@@ -106,7 +125,6 @@ class _ShellState extends State<Shell> {
               ),
               const LibraryScreen(),
               DownloadsScreen(onBrowse: () => setState(() => _index = 1)),
-              const SettingsScreen(embedded: true),
             ],
           ),
           // Keep the active module's WebView attached and painted: an Offstage
@@ -148,23 +166,6 @@ class _ShellState extends State<Shell> {
                 : const Icon(Icons.download_outlined),
             selectedIcon: const Icon(Icons.download),
             label: 'Downloads',
-          ),
-          NavigationDestination(
-            icon: update.state == UpdateState.downloading
-                ? const Badge(
-                    label: SizedBox(
-                      width: 8,
-                      height: 8,
-                      child: CircularProgressIndicator(strokeWidth: 1.5),
-                    ),
-                    child: Icon(Icons.settings_outlined),
-                  )
-                : (update.state == UpdateState.available ||
-                        update.state == UpdateState.ready)
-                    ? const Badge(child: Icon(Icons.settings_outlined))
-                    : const Icon(Icons.settings_outlined),
-            selectedIcon: const Icon(Icons.settings),
-            label: 'Settings',
           ),
         ],
       ),
