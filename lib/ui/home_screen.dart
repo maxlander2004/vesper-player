@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_state.dart';
+import '../core/continue_watching_card_data.dart';
 import '../core/telemetry.dart';
 import '../core/feature_flags.dart';
 import '../core/db/app_database.dart';
@@ -105,6 +106,7 @@ class _HomeScreenState extends State<HomeScreen>
     final token = ++_loadToken;
     final manager = context.read<PluginManager>();
     final state = context.read<AppState>();
+    unawaited(state.reloadContinueWatching());
     final activeId = manager.active?.id;
     var cached = activeId == null ? null : HomeCache.peek(activeId);
     if (cached == null && activeId != null && kHomeCacheV2) {
@@ -981,6 +983,39 @@ class _ContinueWatchingRow extends StatefulWidget {
 class _ContinueWatchingRowState extends State<_ContinueWatchingRow> {
   int? _busyIndex;
 
+  static Future<void> _showAll(
+    BuildContext context,
+    Future<void> Function(ContinueWatchingEntry) onOpen,
+  ) async {
+    final state = context.read<AppState>();
+    final entries = await state.allContinueWatching();
+    if (!context.mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.of(ctx).size.height * 0.7,
+          child: ListView.builder(
+            itemCount: entries.length,
+            itemBuilder: (_, i) {
+              final e = entries[i];
+              return ListTile(
+                title: Text(e.title),
+                subtitle: Text(e.subtitle ?? ''),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  onOpen(e);
+                },
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Padding(
@@ -988,7 +1023,16 @@ class _ContinueWatchingRowState extends State<_ContinueWatchingRow> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SectionHeader('Continue Watching'),
+          Row(
+            children: [
+              const Expanded(child: SectionHeader('Continue Watching')),
+              if (widget.entries.length >= 20)
+                TextButton(
+                  onPressed: () => _showAll(context, widget.onOpen),
+                  child: const Text('See all'),
+                ),
+            ],
+          ),
           SizedBox(
             height: 150,
             child: ListView.separated(
@@ -1102,6 +1146,21 @@ class _ContinueWatchingRowState extends State<_ContinueWatchingRow> {
 }
 
 class _ContinueWatchingCard extends StatelessWidget {
+  static Widget _placeholderTile(String title) {
+    final letter = title.trim().isEmpty ? '?' : title.trim()[0].toUpperCase();
+    return Container(
+      color: const Color(0xFF1a1a2e),
+      alignment: Alignment.center,
+      child: Text(
+        letter,
+        style: const TextStyle(
+          color: Colors.white70,
+          fontSize: 32,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
   const _ContinueWatchingCard({
     required this.entry,
     required this.onTap,
@@ -1117,16 +1176,17 @@ class _ContinueWatchingCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final installed = state.installed.any((m) => m.moduleId == entry.moduleId);
-    final remaining = entry.durationMs - entry.positionMs;
-    final remainingMin = (remaining / 60000).ceil();
-    final imageUrl = entry.thumbUrl ?? entry.poster;
-    final seasonLabel = entry.season != null && entry.season! > 0
-        ? 'S${entry.season}:'
-        : '';
-    final episodeLabel = entry.episodeNumber != null && entry.episodeNumber! > 0
-        ? 'E${entry.episodeNumber.toString().padLeft(2, '0')}'
-        : '';
-    final seLabel = (seasonLabel + episodeLabel).trim();
+    final cardData = continueWatchingCardData(
+      title: entry.title,
+      subtitle: entry.subtitle,
+      season: entry.season,
+      episodeNumber: entry.episodeNumber,
+      positionMs: entry.positionMs,
+      durationMs: entry.durationMs,
+      thumbUrl: entry.thumbUrl,
+      poster: entry.poster,
+    );
+    final imageUrl = cardData.imageUrl;
     return GestureDetector(
       onTap: installed && !busy ? onTap : null,
       onLongPress: onLongPress,
@@ -1149,30 +1209,12 @@ class _ContinueWatchingCard extends StatelessWidget {
                         cacheWidth: 660,
                         loadingBuilder: (context, child, progress) {
                           if (progress == null) return child;
-                          return Container(
-                            decoration: const BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [Color(0xFF1a1a2e), Color(0xFF16213e)],
-                              ),
-                            ),
-                          );
+                          return _placeholderTile(entry.title);
                         },
-                        errorBuilder: (_, __, ___) => Container(
-                          decoration: const BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [Color(0xFF1a1a2e), Color(0xFF16213e)],
-                            ),
-                          ),
-                        ),
+                        errorBuilder: (_, __, ___) => _placeholderTile(entry.title),
                       )
                     else
-                      Container(
-                        decoration: const BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [Color(0xFF1a1a2e), Color(0xFF16213e)],
-                          ),
-                        ),
-                      ),
+                      _placeholderTile(entry.title),
                     // bottom gradient
                     Container(
                       decoration: const BoxDecoration(
@@ -1203,7 +1245,7 @@ class _ContinueWatchingCard extends StatelessWidget {
                       left: 8,
                       bottom: 8,
                       child: Text(
-                        [if (seLabel.isNotEmpty) seLabel, if (remainingMin > 0) '$remainingMin min left']
+                        [if (cardData.episodeLabel.isNotEmpty) cardData.episodeLabel, cardData.timeLeft]
                             .join(' · '),
                         style: const TextStyle(color: Colors.white70, fontSize: 10),
                       ),
@@ -1225,9 +1267,7 @@ class _ContinueWatchingCard extends StatelessWidget {
                       right: 0,
                       bottom: 0,
                       child: LinearProgressIndicator(
-                        value: entry.durationMs <= 0
-                            ? 0
-                            : (entry.positionMs / entry.durationMs).clamp(0.0, 1.0),
+                        value: cardData.percent,
                         minHeight: 3,
                         backgroundColor: Colors.white24,
                       ),

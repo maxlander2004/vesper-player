@@ -10,6 +10,10 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'catalogue/catalogue_client.dart';
+import 'module/module_kind.dart';
+import 'backup/backup_format.dart';
+import 'server_preference.dart';
+import 'subtitles/online_subtitles.dart';
 import 'catalogue/repository_source.dart';
 import 'feature_flags.dart';
 import 'catalogue/module_installer.dart';
@@ -107,6 +111,10 @@ class AppState extends ChangeNotifier {
   Future<void> reloadContinueWatching() async {
     continueWatchingList = await db.continueWatching();
     notifyListeners();
+  }
+
+  Future<List<ContinueWatchingEntry>> allContinueWatching() async {
+    return db.continueWatching(limit: 100);
   }
   Map<String, String> settings = const {};
   UpdateInfo? pendingUpdate;
@@ -208,6 +216,42 @@ class AppState extends ChangeNotifier {
   String get updateUrl =>
       settings[_kUpdateUrl] ?? UpdateChecker.defaultCheckUrl;
   bool get wifiOnly => settings[_kWifiOnly] == '1';
+
+  static const String _kServerPrefs = 'serverPrefs';
+
+  Map<String, String> get serverPrefs {
+    final raw = settings[_kServerPrefs];
+    if (raw == null || raw.trim().isEmpty) return const <String, String>{};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        return decoded.map(
+          (k, v) => MapEntry(k.toString(), v.toString()),
+        );
+      }
+    } catch (_) {}
+    return const <String, String>{};
+  }
+
+  String? preferredServer(String moduleId, String itemId) =>
+      preferredServerFor(serverPrefs, moduleId, itemId);
+
+  Future<void> setPreferredServer(
+    String moduleId,
+    String itemId,
+    String? serverKey,
+  ) async {
+    final next = serverKey == null || serverKey.trim().isEmpty
+        ? Map<String, String>.from(serverPrefs)
+        : savePreferredServer(serverPrefs, moduleId, itemId, serverKey);
+    if (serverKey == null || serverKey.trim().isEmpty) {
+      next.remove('$moduleId::$itemId');
+      next.remove('$moduleId::*');
+    }
+    await db.setSetting(_kServerPrefs, jsonEncode(next));
+    settings = await db.allSettings();
+    notifyListeners();
+  }
   bool get allowIncompatible => settings[_kAllowIncompatible] == '1';
   bool get moduleNetworkEnabled =>
       settings['moduleNetworkEnabled'] != '0' &&
@@ -250,11 +294,21 @@ class AppState extends ChangeNotifier {
   /// Catalogue entries that can actually be browsed: a release joined to a
   /// presentation entry.
   List<CatalogueModule> get browseable =>
-      snapshot?.modules.where((m) => m.entry != null).toList(growable: false) ??
+      snapshot?.modules
+          .where((m) => m.entry != null)
+          .where((m) => isAllowedModuleKind(catalogueModuleMetadata(m)))
+          .toList(growable: false) ??
       const [];
 
   List<InstalledModule> get enabledModules =>
       installed.where((m) => m.enabled).toList(growable: false);
+
+  Future<void> _loadInstalledModules() async {
+    final all = await db.installedModules();
+    installed = all
+        .where((m) => isAllowedModuleKind(installedModuleMetadata(m)))
+        .toList(growable: false);
+  }
 
   Set<String> get installedIds => installed.map((m) => m.moduleId).toSet();
 
@@ -328,7 +382,7 @@ class AppState extends ChangeNotifier {
     settings = await db.allSettings();
     SizeMemory.hydrate(settings[SizeMemory.settingKey]);
     downloads.maxConcurrentDownloads = downloadConcurrency;
-    installed = await db.installedModules();
+    await _loadInstalledModules();
     library = await db.savedItems();
     downloadList = await db.downloads();
     // Rescue partials from older builds: adopt the largest stray .part file.
@@ -531,7 +585,7 @@ class AppState extends ChangeNotifier {
         await db.upsertModule(rolledBack);
       }
       await _disposeRuntimeFor(result.moduleId);
-      installed = await db.installedModules();
+      await _loadInstalledModules();
       notifyListeners();
       return installed.firstWhere(
         (m) => m.moduleId == result.moduleId,
@@ -545,13 +599,13 @@ class AppState extends ChangeNotifier {
   Future<void> uninstallModule(InstalledModule module) async {
     await _disposeRuntimeFor(module.moduleId);
     await installer.uninstall(module);
-    installed = await db.installedModules();
+    await _loadInstalledModules();
     notifyListeners();
   }
 
   Future<void> setModuleEnabled(InstalledModule module, bool enabled) async {
     await db.setModuleEnabled(module.moduleId, enabled);
-    installed = await db.installedModules();
+    await _loadInstalledModules();
     notifyListeners();
   }
 
@@ -562,7 +616,7 @@ class AppState extends ChangeNotifier {
           where: 'module_id = ?',
           whereArgs: [module.moduleId],
         ));
-    installed = await db.installedModules();
+    await _loadInstalledModules();
     notifyListeners();
   }
 
@@ -598,7 +652,7 @@ class AppState extends ChangeNotifier {
     // The cached health result belonged to the version we just rolled back
     // from; drop it so the UI does not keep showing a stale failure.
     moduleHealth.remove(module.moduleId);
-    installed = await db.installedModules();
+    await _loadInstalledModules();
     notifyListeners();
   }
 
@@ -610,14 +664,14 @@ class AppState extends ChangeNotifier {
   }) async {
     final updated = module.copyWith(pinnedVersion: version ?? module.version);
     await db.upsertModule(updated);
-    installed = await db.installedModules();
+    await _loadInstalledModules();
     notifyListeners();
   }
 
   Future<void> unpinModuleVersion(InstalledModule module) async {
     final updated = module.copyWith(clearPinnedVersion: true);
     await db.upsertModule(updated);
-    installed = await db.installedModules();
+    await _loadInstalledModules();
     notifyListeners();
   }
 
@@ -1162,6 +1216,34 @@ class AppState extends ChangeNotifier {
     return preferredSubtitleLang;
   }
 
+  Future<List<DownloadedSubtitle>> downloadedSubtitles(String key) async {
+    final raw = settings['subtitles.$key'];
+    if (raw == null || raw.trim().isEmpty) return const [];
+    try {
+      final list = jsonDecode(raw);
+      if (list is! List) return const [];
+      return list
+          .whereType<Map<String, dynamic>>()
+          .map(DownloadedSubtitle.fromJson)
+          .where((s) => File(s.path).existsSync())
+          .toList(growable: false);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> registerDownloadedSubtitle(
+    String key,
+    DownloadedSubtitle subtitle,
+  ) async {
+    final current = await downloadedSubtitles(key);
+    final next = <DownloadedSubtitle>[...current, subtitle];
+    await setSetting(
+      'subtitles.$key',
+      jsonEncode(next.map((s) => s.toJson()).toList(growable: false)),
+    );
+  }
+
   /// Landscape-on-open is the default; only an explicit '1' follows the
   /// phone. Users who already stored a value keep it.
   bool get playerAutoRotate => settings[_kPlayerAutoRotate] == '1';
@@ -1348,17 +1430,25 @@ class AppState extends ChangeNotifier {
   ///
   /// Throws [FormatException] when the file is not a valid Vesper backup so the
   /// caller can show a useful error instead of silently doing nothing.
-  Future<void> importBackup(File file) async {
+  Future<String> importBackup(File file) async {
     final raw = await file.readAsString();
     final decoded = jsonDecode(raw);
     if (decoded is! Map<String, dynamic>) {
       throw const FormatException('Backup file is not a JSON object.');
     }
     final version = decoded['version'];
-    if (version != 1 && version != 2) {
+    if (version is! int) {
+      throw FormatException('Unsupported backup version: $version');
+    }
+    if (version > backupFormatVersion) {
+      throw const FormatException('This backup is from a newer app version.');
+    }
+    if (version < 1) {
       throw FormatException('Unsupported backup version: $version');
     }
     // machine-specific: don't overwrite downloadDir with unusable path.
+    var settingsCount = 0;
+    var titlesCount = 0;
     final s = decoded['settings'];
     if (s is Map) {
       for (final entry in s.entries) {
@@ -1372,6 +1462,7 @@ class AppState extends ChangeNotifier {
         }
         if (key == 'lastBackupAt') continue;
         await db.setSetting(key, entry.value.toString());
+        settingsCount++;
       }
     }
     // apply download concurrency to live service
@@ -1386,6 +1477,7 @@ class AppState extends ChangeNotifier {
           poster: row['poster']?.toString(),
           payload: (row['payload'] ?? '{}').toString(),
         );
+        titlesCount++;
       }
     }
     final progressRows =
@@ -1456,6 +1548,7 @@ class AppState extends ChangeNotifier {
     continueWatchingList = await db.continueWatching();
     downloadList = await db.downloads();
     notifyListeners();
+    return 'Restored $titlesCount titles, $settingsCount settings';
   }
 
   /// Ensures the user has picked a download location at least once. Returns

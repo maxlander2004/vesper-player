@@ -879,6 +879,13 @@ class _DetailScreenState extends State<DetailScreen> {
 
   Future<void> _downloadAll() => _downloadBulk(_detail?.episodes ?? const []);
 
+  Future<void> _downloadSeason(int season) {
+    final episodes = (_detail?.episodes ?? const <Episode>[])
+        .where((e) => (e.season <= 0 ? 1 : e.season) == season)
+        .toList(growable: false);
+    return _downloadBulk(episodes);
+  }
+
   Future<void> _downloadSelected() {
     final detail = _detail;
     if (detail == null) return Future.value();
@@ -2005,6 +2012,11 @@ class _DetailScreenState extends State<DetailScreen> {
                         label: const Text('Download all'),
                       ),
                       OutlinedButton.icon(
+                        onPressed: _busy ? null : () => _downloadSeason(_selectedSeason),
+                        icon: const Icon(Icons.download_outlined),
+                        label: const Text('Download season'),
+                      ),
+                      OutlinedButton.icon(
                         onPressed: _toggleSelectMode,
                         icon: Icon(
                             _selectionMode ? Icons.close : Icons.checklist),
@@ -2092,6 +2104,16 @@ class _DetailScreenState extends State<DetailScreen> {
     for (final season in (groups.keys.toList()..sort())) {
       if (showSeasonHeaders) {
         widgets.add(SectionHeader('Season $season'));
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: OutlinedButton.icon(
+              onPressed: _busy ? null : () => _downloadSeason(season),
+              icon: const Icon(Icons.download_outlined),
+              label: Text('Download season $season'),
+            ),
+          ),
+        );
       }
       for (final index in groups[season]!) {
         final episode = episodes[index];

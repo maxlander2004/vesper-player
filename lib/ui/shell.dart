@@ -9,6 +9,7 @@ import 'search_screen.dart';
 import 'downloads_screen.dart';
 import 'home_screen.dart';
 import 'library_screen.dart';
+import 'live_tv_screen.dart';
 import 'modules_screen.dart';
 import 'settings_screen.dart';
 
@@ -54,6 +55,7 @@ class _ShellState extends State<Shell> {
     'Search',
     'Library',
     'Downloads',
+    'Live TV',
   ];
 
   @override
@@ -125,6 +127,7 @@ class _ShellState extends State<Shell> {
               ),
               const LibraryScreen(),
               DownloadsScreen(onBrowse: () => setState(() => _index = 1)),
+              const LiveTvScreen(),
             ],
           ),
           // Keep the active module's WebView attached and painted: an Offstage
@@ -166,6 +169,11 @@ class _ShellState extends State<Shell> {
                 : const Icon(Icons.download_outlined),
             selectedIcon: const Icon(Icons.download),
             label: 'Downloads',
+          ),
+          const NavigationDestination(
+            icon: Icon(Icons.live_tv_outlined),
+            selectedIcon: Icon(Icons.live_tv),
+            label: 'Live',
           ),
         ],
       ),

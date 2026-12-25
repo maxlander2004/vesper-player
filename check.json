@@ -1,14 +1,17 @@
 {
-  "version": "0.3.02",
-  "build": 10339,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.3.02/Vesper-Player-v0.3.02.apk",
-  "sha256": "78266819448760bf60b50d77e10040d984b644934ed29d8c459383fc2eaff3c0",
-  "sizeBytes": 170077846,
+  "version": "0.4.0",
+  "build": 10311,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.4.0/Vesper-Player-v0.4.0.apk",
+  "sha256": "aea32b319753ebf4fd72f71d0995c2434fe3f9635fff78add757d5776c7876b8",
+  "sizeBytes": 170442317,
   "changelog": [
-    "Bump to v0.3.1 and publish one phone APK",
-    "Merge branch 'main' of https://github.com/maxlander2004/vesper-player",
-    "Fix subtitle and audio track selection in the player",
-    "Refresh check.json for v0.3.01 [skip ci]",
-    "Add in-app volume boost up to 200 percent"
+    "Online subtitle search when a video has no subtitles. Tap one result and it shows at once.",
+    "Pick quality by resolution (480p, 720p, 1080p and so on) with the real size shown.",
+    "Continue watching on Home now shows the picture of the movie or episode.",
+    "Equalizer, sleep timer, subtitle size and sync, A-B repeat, and audio with the screen off.",
+    "Only movie, anime, series and live TV modules show. \"Update all\" for module updates.",
+    "Live TV tab with free public channels, by country and kind, with favourites.",
+    "Remembers the best quality, downloads a whole season, and a Wi-Fi only switch.",
+    "Back up and restore your library and progress to a file."
   ]
 }

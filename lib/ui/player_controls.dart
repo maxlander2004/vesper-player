@@ -54,6 +54,7 @@ class SynthetiqControls extends StatefulWidget {
     required this.onLockChanged,
     required this.onAspectRatioTap,
     required this.onSubtitleTap,
+    this.onSearchOnlineSubtitles,
     this.playerTrackSheet = true,
     this.isLive = false,
     required this.onSkipIntro,
@@ -89,6 +90,7 @@ class SynthetiqControls extends StatefulWidget {
   final ValueChanged<bool> onLockChanged;
   final VoidCallback onAspectRatioTap;
   final VoidCallback onSubtitleTap;
+  final VoidCallback? onSearchOnlineSubtitles;
   final bool playerTrackSheet;
   final bool isLive;
   final VoidCallback onSkipIntro;
@@ -583,6 +585,7 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
                 setState(() {});
               },
                 onAddSubtitleFile: _addSubtitleFile,
+                onSearchOnlineSubtitles: widget.onSearchOnlineSubtitles,
                 onClose: () => Navigator.of(context).pop(),
               );
                 },
@@ -649,6 +652,7 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
               setState(() {});
             },
               onAddSubtitleFile: _addSubtitleFile,
+              onSearchOnlineSubtitles: widget.onSearchOnlineSubtitles,
               onClose: () => Navigator.of(ctx).pop(),
             );
               },
@@ -1337,6 +1341,7 @@ class _TrackSheet extends StatefulWidget {
     required this.onSizeChanged,
     required this.onBgChanged,
     required this.onAddSubtitleFile,
+    this.onSearchOnlineSubtitles,
     required this.onClose,
   });
 
@@ -1356,6 +1361,7 @@ class _TrackSheet extends StatefulWidget {
   final ValueChanged<int> onSizeChanged;
   final ValueChanged<bool> onBgChanged;
   final Future<void> Function() onAddSubtitleFile;
+  final VoidCallback? onSearchOnlineSubtitles;
   final VoidCallback onClose;
 
   @override
@@ -1448,6 +1454,16 @@ class _TrackSheetState extends State<_TrackSheet> {
                               icon: const Icon(Icons.add),
                               label: const Text('Add subtitle file…'),
                             ),
+                            const SizedBox(height: 8),
+                            if (widget.onSearchOnlineSubtitles != null)
+                              FilledButton.icon(
+                                onPressed: () {
+                                  widget.onClose();
+                                  widget.onSearchOnlineSubtitles!();
+                                },
+                                icon: const Icon(Icons.search),
+                                label: const Text('Search online subtitles'),
+                              ),
                           ],
                         ),
                       )
@@ -1489,6 +1505,21 @@ class _TrackSheetState extends State<_TrackSheet> {
                           ),
                         ),
                       ),
+                      if (widget.onSearchOnlineSubtitles != null)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                          child: OutlinedButton.icon(
+                            onPressed: () {
+                              widget.onClose();
+                              widget.onSearchOnlineSubtitles!();
+                            },
+                            icon: const Icon(Icons.search, color: Colors.white),
+                            label: const Text(
+                              'Search online subtitles',
+                              style: TextStyle(color: Colors.white),
+                            ),
+                          ),
+                        ),
                     _section('Audio'),
                     if (widget.audioLabels.isEmpty)
                       const ListTile(

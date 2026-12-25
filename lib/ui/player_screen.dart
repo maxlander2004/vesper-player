@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path/path.dart' as p;
+import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:screen_brightness/screen_brightness.dart';
@@ -14,6 +16,13 @@ import 'package:volume_controller/volume_controller.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../core/app_state.dart';
+import '../core/server_preference.dart';
+import '../core/video_quality.dart';
+import '../core/downloads/stream_size.dart';
+import '../core/downloads/stream_size_probe.dart';
+import '../core/player_tools.dart';
+import '../core/subtitles/online_subtitles.dart';
+import 'online_subtitle_search_sheet.dart';
 import '../core/telemetry.dart';
 import '../core/db/app_database.dart';
 import '../core/feature_flags.dart';
@@ -119,6 +128,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _handlingError = false;
   bool _allowAutoRotate = false;
   final List<SubtitleTrack> _subtitleTracks = <SubtitleTrack>[];
+  List<DownloadedSubtitle> _downloadedSubtitles = const <DownloadedSubtitle>[];
   final Set<String> _failedSubtitleUrls = <String>{};
   int _selectedSubtitle = -1;
   final List<AudioTrack> _audioTracks = <AudioTrack>[];
@@ -149,6 +159,14 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _locked = false;
   bool _autoplayNext = true;
   double _appVolume = 100.0;
+  EqualizerSettings _equalizer = const EqualizerSettings();
+  SubtitleStyle _subtitleStyle = const SubtitleStyle();
+  double _subtitleDelay = 0.0;
+  int? _sleepTimerMinutes;
+  DateTime? _sleepTimerEnd;
+  Timer? _sleepTimerTicker;
+  ABRepeat _abRepeat = const ABRepeat();
+  bool _audioOnly = false;
   int _nextCountdown = 0;
   int? _pendingNextIndex;
   Timer? _nextCountdownTimer;
@@ -177,6 +195,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _state = context.read<AppState>();
+    _equalizer = EqualizerSettings.decode(_state.settings['player.equalizer']);
+    _subtitleStyle = SubtitleStyle.decode(_state.settings['player.subtitleStyle']);
+    _subtitleDelay = double.tryParse(_state.settings['player.subtitleDelay'] ?? '') ?? 0.0;
     _player = Player(
       configuration: const PlayerConfiguration(
         bufferSize: 96 * 1024 * 1024,
@@ -192,6 +213,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _source = widget.source;
     _sources = widget.sources ?? <StreamSource>[_source];
     if (_sources.isEmpty) _sources = <StreamSource>[_source];
+    _applyPreferredServerOrder();
     _sourceIndex =
         widget.sourceIndex ?? _sources.indexWhere((s) => s.url == _source.url);
     if (_sourceIndex < 0) _sourceIndex = 0;
@@ -200,6 +222,18 @@ class _PlayerScreenState extends State<PlayerScreen>
     _currentEpisodeIndex = widget.episodeIndex ?? 0;
     _subs.add(_player.stream.position.listen((v) {
       _position = v;
+      // A-B repeat.
+      if (_abRepeat.isActive &&
+          _abRepeat.pointB != null &&
+          v >= _abRepeat.pointB!) {
+        unawaited(_player.seek(_abRepeat.pointA!));
+      }
+      // End-of-episode sleep timer.
+      if (_sleepTimerMinutes == 0 &&
+          _player.state.duration.inMilliseconds > 0 &&
+          v >= _player.state.duration - const Duration(seconds: 2)) {
+        unawaited(_finishSleepTimer());
+      }
       if (mounted) setState(() {});
     }));
     _subs.add(_player.stream.buffering.listen((v) {
@@ -379,7 +413,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       'sub-pos': '100',
       'sub-align-y': 'bottom',
       'volume-max': '200',
-      'af': 'lavfi=[alimiter=limit=0.95:attack=5:release=50]',
+      'af': _equalizer.toAudioFilter(),
       'network-timeout': '30',
       'stream-lavf-o': 'reconnect=1,reconnect_streamed=1,reconnect_delay_max=4',
       'cache': 'yes',
@@ -580,6 +614,23 @@ class _PlayerScreenState extends State<PlayerScreen>
     } catch (e, s) {
       AppLog.caught('show subtitles', e, s);
     }
+    await _applySubtitleStyle();
+  }
+
+  Future<void> _applySubtitleStyle() async {
+    for (final entry in _subtitleStyle.toMpvProperties().entries) {
+      try {
+        await (_player.platform as dynamic)?.setProperty(entry.key, entry.value);
+      } catch (e, s) {
+        AppLog.caught('apply subtitle style ${entry.key}', e, s);
+      }
+    }
+    try {
+      await (_player.platform as dynamic)
+          ?.setProperty('sub-delay', _subtitleDelay.toString());
+    } catch (e, s) {
+      AppLog.caught('apply subtitle delay', e, s);
+    }
   }
 
   Future<void> _handlePlaybackError(String message) async {
@@ -624,7 +675,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       if (nextIndex != null) {
         // Re-resolve once before giving up? We'll try re-resolve if no next.
         setState(() => _statusText =
-            'Switching to ${_sources[nextIndex].serverName ?? _sources[nextIndex].quality}...');
+            'Trying next quality: ${qualityLabel(_sources[nextIndex], nextIndex)}...');
         await _switchToSource(nextIndex);
         setState(() => _statusText = null);
         _handlingError = false;
@@ -636,7 +687,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       final ri = _nextSourceIndex();
       if (ri != null) {
         setState(() => _statusText =
-            'Switching to ${_sources[ri].serverName ?? _sources[ri].quality}...');
+            'Trying next quality: ${qualityLabel(_sources[ri], ri)}...');
         await _switchToSource(ri);
         setState(() => _statusText = null);
         _handlingError = false;
@@ -645,7 +696,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       // All failed.
       _state.markPlaybackHostFailed(_source.url);
       setState(() {
-        _error = shortPlaybackError(message);
+        _error = _isLive
+            ? 'Channel is offline, try another'
+            : shortPlaybackError(message);
         _errorDetails = _detailsText(message);
         _statusText = null;
       });
@@ -684,6 +737,24 @@ class _PlayerScreenState extends State<PlayerScreen>
     return null;
   }
 
+  String _serverKey(StreamSource source) =>
+      serverKey(source.serverName ?? '', source.quality);
+
+  void _applyPreferredServerOrder() {
+    final preferred = _state.preferredServer(widget.module.moduleId, _itemId);
+    if (preferred == null || _sources.isEmpty) return;
+    final keys = _sources.map(_serverKey).toList(growable: false);
+    final order = preferredSourceOrder(keys, preferred);
+    if (order.isEmpty || order.first == 0) {
+      _source = _sources.first;
+      _sourceIndex = 0;
+      return;
+    }
+    _sources = order.map((i) => _sources[i]).toList(growable: false);
+    _source = _sources.first;
+    _sourceIndex = 0;
+  }
+
   Future<void> _switchToSource(int index) async {
     _sourceIndex = index;
     _source = _sources[index];
@@ -693,14 +764,23 @@ class _PlayerScreenState extends State<PlayerScreen>
     final resume =
         _position.inMilliseconds > 5000 ? _position.inMilliseconds : null;
     final headers = playbackHeaders(_source.headers, _source.url);
-    await _player.open(
-      Media(
-        _source.url,
-        httpHeaders: headers,
-        start: resume != null ? Duration(milliseconds: resume) : null,
-      ),
-      play: true,
-    );
+    try {
+      await _player.open(
+        Media(
+          _source.url,
+          httpHeaders: headers,
+          start: resume != null ? Duration(milliseconds: resume) : null,
+        ),
+        play: true,
+      );
+    } catch (e) {
+      rethrow;
+    }
+    unawaited(_state.setPreferredServer(
+      widget.module.moduleId,
+      _itemId,
+      _serverKey(_source),
+    ));
     _startVideoWatchdog();
     unawaited(_player.setVolume(appVolumeToPlayerGain(_appVolume)));
     final prevSubtitleId = (_selectedSubtitle >= 0 &&
@@ -711,6 +791,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _subtitleTracks
       ..clear()
       ..addAll(_subtitleTracksFor(_source));
+    _appendDownloadedSubtitleTracks();
     if (prevSubtitleId != null) {
       final idx =
           _subtitleTracks.indexWhere((t) => t.id == prevSubtitleId);
@@ -801,6 +882,124 @@ class _PlayerScreenState extends State<PlayerScreen>
       }
     }
     return out;
+  }
+
+  void _appendDownloadedSubtitleTracks() {
+    final seen = _subtitleTracks.map((t) => t.id).toSet();
+    for (final d in _downloadedSubtitles) {
+      if (!File(d.path).existsSync()) continue;
+      if (!seen.add(d.path)) continue;
+      _subtitleTracks.add(SubtitleTrack.uri(d.path, title: d.label));
+    }
+  }
+
+  Future<void> _searchOnlineSubtitles() async {
+    final title = _currentItem.title;
+    final year = _extractYear(_currentItem);
+    final language = OnlineSubtitleService.defaultLanguageCode(
+      phoneLanguage: PlatformDispatcher.instance.locale.languageCode,
+    );
+    final query = OnlineSubtitleQuery(
+      title: title,
+      year: year,
+      season: _currentEpisode?.season,
+      episode: _currentEpisode?.number,
+      language: language,
+      imdbId: _extractId(_currentItem, 'imdb'),
+      tmdbId: _extractId(_currentItem, 'tmdb'),
+    );
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Material(
+        type: MaterialType.transparency,
+        child: FractionallySizedBox(
+          heightFactor: 0.85,
+          child: Container(
+            decoration: const BoxDecoration(
+              color: Color(0xFF1A1B22),
+              borderRadius: BorderRadius.only(
+                topLeft: Radius.circular(16),
+                topRight: Radius.circular(16),
+              ),
+            ),
+            child: OnlineSubtitleSearchSheet(
+              query: query,
+              storageKey: _itemId,
+              onLoaded: (file, result) async {
+                final track =
+                    SubtitleTrack.uri(file.path, title: result.name);
+                if (!_subtitleTracks.any((t) => t.id == track.id)) {
+                  _subtitleTracks.add(track);
+                }
+                final idx =
+                    _subtitleTracks.indexWhere((t) => t.id == track.id);
+                if (idx >= 0) {
+                  setState(() => _selectedSubtitle = idx);
+                  try {
+                    _player.setSubtitleTrack(_subtitleTracks[idx]);
+                  } catch (e, s) {
+                    AppLog.caught('select downloaded subtitle', e, s);
+                  }
+                }
+                await _state.registerDownloadedSubtitle(
+                  _itemId,
+                  DownloadedSubtitle(
+                    path: file.path,
+                    language: result.language,
+                    label: result.name,
+                  ),
+                );
+                _downloadedSubtitles = await _state.downloadedSubtitles(_itemId);
+                if (mounted) {
+                  setState(() => _statusText = 'Subtitle loaded');
+                  Timer(const Duration(seconds: 2), () {
+                    if (mounted) setState(() => _statusText = null);
+                  });
+                }
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  int? _extractYear(MediaItem item) {
+    final sub = item.subtitle?.trim();
+    if (sub != null && sub.isNotEmpty) {
+      final y = int.tryParse(sub);
+      if (y != null && y > 1900 && y < 2100) return y;
+    }
+    final payload = item.payload;
+    for (final key in const <String>[
+      'year',
+      'release_year',
+      'releaseYear',
+      'first_air_date',
+    ]) {
+      final raw = payload[key]?.toString() ?? '';
+      final y = int.tryParse(raw.length >= 4 ? raw.substring(0, 4) : raw);
+      if (y != null && y > 1900 && y < 2100) return y;
+    }
+    return null;
+  }
+
+  String? _extractId(MediaItem item, String kind) {
+    final payload = item.payload;
+    final keys = kind == 'imdb'
+        ? const <String>['imdb', 'imdb_id', 'imdbId', 'imdbID']
+        : const <String>['tmdb', 'tmdb_id', 'tmdbId', 'tmdbID'];
+    for (final key in keys) {
+      final v = payload[key]?.toString().trim();
+      if (v != null && v.isNotEmpty) return v;
+    }
+    if (kind == 'imdb' && item.id.startsWith('tt')) {
+      return item.id;
+    }
+    return null;
   }
 
   static bool _isLocalPath(String url) =>
@@ -1020,9 +1219,15 @@ class _PlayerScreenState extends State<PlayerScreen>
       _failedLiveChannels.clear();
       _startVideoWatchdog();
       _failedSubtitleUrls.clear();
+      try {
+        _downloadedSubtitles = await _state.downloadedSubtitles(_itemId);
+      } catch (_) {
+        _downloadedSubtitles = const <DownloadedSubtitle>[];
+      }
       _subtitleTracks
         ..clear()
         ..addAll(_subtitleTracksFor(_source));
+      _appendDownloadedSubtitleTracks();
       _refreshAudioTracks(_player.state.tracks.audio
           .where((t) => t.id != 'auto' && t.id != 'no')
           .toList(growable: false));
@@ -1180,15 +1385,17 @@ class _PlayerScreenState extends State<PlayerScreen>
         setState(() => _busy = false);
         return;
       }
-      StreamSource chosen = sources.first;
-      for (final s in sources) {
+      _sources = sources;
+      _applyPreferredServerOrder();
+      StreamSource chosen = _sources.first;
+      for (final s in _sources) {
         if (s.serverName != null && s.serverName == _source.serverName) {
           chosen = s;
           break;
         }
       }
-      if (chosen == sources.first) {
-        for (final s in sources) {
+      if (chosen == _sources.first) {
+        for (final s in _sources) {
           if (s.quality == _source.quality) {
             chosen = s;
             break;
@@ -1196,8 +1403,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         }
       }
       _source = chosen;
-      _sources = sources;
-      _sourceIndex = sources.indexOf(chosen);
+      _sourceIndex = _sources.indexOf(chosen);
       if (_sourceIndex < 0) _sourceIndex = 0;
       _failedSubtitleUrls.clear();
       _subtitleTracks
@@ -1346,6 +1552,115 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  Future<void> _applyEqualizer() async {
+    try {
+      await (_player.platform as dynamic)
+          ?.setProperty('af', _equalizer.toAudioFilter());
+    } catch (e, s) {
+      AppLog.caught('apply equalizer', e, s);
+    }
+    await _state.setSetting('player.equalizer', _equalizer.encode());
+  }
+
+  void _startSleepTimer(int minutes) {
+    _cancelSleepTimer();
+    _sleepTimerMinutes = minutes;
+    if (minutes == 0) {
+      // End of this episode: no fixed wake time.
+      _sleepTimerEnd = null;
+    } else {
+      _sleepTimerEnd = SleepTimer.wakeAt(DateTime.now(),
+          SleepTimer.durationForMinutes(minutes));
+      _sleepTimerTicker = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted) return;
+        if (_sleepTimerEnd != null &&
+            DateTime.now().isAfter(_sleepTimerEnd!)) {
+          unawaited(_finishSleepTimer());
+        } else {
+          setState(() {});
+        }
+      });
+    }
+    setState(() {});
+  }
+
+  void _cancelSleepTimer() {
+    _sleepTimerTicker?.cancel();
+    _sleepTimerTicker = null;
+    _sleepTimerMinutes = null;
+    _sleepTimerEnd = null;
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _finishSleepTimer() async {
+    _cancelSleepTimer();
+    try {
+      await _player.pause();
+    } catch (e, s) {
+      AppLog.caught('sleep timer pause', e, s);
+    }
+    if (mounted) {
+      setState(() => _statusText = 'Sleep timer ended');
+      Timer(const Duration(seconds: 3), () {
+        if (mounted) setState(() => _statusText = null);
+      });
+    }
+  }
+
+  Future<void> _toggleAudioOnly() async {
+    _audioOnly = !_audioOnly;
+    if (_audioOnly) {
+      try {
+        FlutterForegroundTask.init(
+          androidNotificationOptions: AndroidNotificationOptions(
+            channelId: 'vesper_audio',
+            channelName: 'Vesper audio',
+            channelDescription: 'Audio playback',
+            channelImportance: NotificationChannelImportance.LOW,
+            priority: NotificationPriority.LOW,
+          ),
+          iosNotificationOptions: const IOSNotificationOptions(),
+          foregroundTaskOptions: ForegroundTaskOptions(
+            eventAction: ForegroundTaskEventAction.repeat(5000),
+            autoRunOnBoot: false,
+            autoRunOnMyPackageReplaced: false,
+            allowWakeLock: true,
+            allowWifiLock: false,
+          ),
+        );
+        FlutterForegroundTask.addTaskDataCallback(_onAudioOnlyData);
+        await FlutterForegroundTask.startService(
+          notificationTitle: _titleText,
+          notificationText: 'Playing audio',
+          notificationButtons: [
+            const NotificationButton(id: 'playpause', text: 'Play/Pause'),
+          ],
+          callback: vesperAudioOnlyTaskCallback,
+        );
+      } catch (e, s) {
+        AppLog.caught('start audio-only service', e, s);
+      }
+    } else {
+      try {
+        FlutterForegroundTask.removeTaskDataCallback(_onAudioOnlyData);
+        await FlutterForegroundTask.stopService();
+      } catch (e, s) {
+        AppLog.caught('stop audio-only service', e, s);
+      }
+    }
+    if (mounted) setState(() {});
+  }
+
+  void _onAudioOnlyData(Object data) {
+    if (data == 'toggle') {
+      if (_player.state.playing) {
+        unawaited(_player.pause());
+      } else {
+        unawaited(_player.play());
+      }
+    }
+  }
+
   Future<void> _showOptionsSheet() async {
     if (!mounted) return;
     await showModalBottomSheet<void>(
@@ -1356,8 +1671,21 @@ class _PlayerScreenState extends State<PlayerScreen>
         return StreamBuilder<Tracks>(
           stream: _player.stream.tracks,
           builder: (ctx, _) {
+            final sizes = <int, int?>{};
+            final probe = StreamSizeProbe();
+            var started = false;
             return StatefulBuilder(
               builder: (ctx, setSheetState) {
+            if (!started) {
+              started = true;
+              for (var i = 0; i < _sources.length; i++) {
+                probe.probe(_sources[i]).then((value) {
+                  if (mounted) {
+                    setSheetState(() => sizes[i] = value);
+                  }
+                });
+              }
+            }
             return SafeArea(
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -1374,7 +1702,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                         ),
                       ),
                       const SizedBox(height: 12),
-                      const Text('Server',
+                      const Text('Quality',
                           style: TextStyle(fontWeight: FontWeight.w600)),
                       const SizedBox(height: 4),
                       for (var i = 0; i < _sources.length; i++)
@@ -1389,7 +1717,23 @@ class _PlayerScreenState extends State<PlayerScreen>
                                 : null,
                           ),
                           title: Text(
-                            '${_sources[i].serverName ?? _sources[i].quality}  ·  ${_sources[i].quality}',
+                            '${qualityLabel(_sources[i], i)}'
+                            '${_serverKey(_sources[i]) == _state.preferredServer(widget.module.moduleId, _itemId) ? '  ·  Last good' : ''}',
+                          ),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                streamName(_sources[i]),
+                                style: const TextStyle(fontSize: 10, color: Colors.white54),
+                              ),
+                              Text(
+                                sizes.containsKey(i)
+                                    ? (sizes[i] == null ? 'Size unknown' : sizeLabel(sizes[i]))
+                                    : 'checking size…',
+                                style: const TextStyle(fontSize: 10, color: Colors.white54),
+                              ),
+                            ],
                           ),
                           onTap: () {
                             Navigator.of(ctx).pop();
@@ -1577,6 +1921,294 @@ class _PlayerScreenState extends State<PlayerScreen>
                             ),
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 8),
+                      const Text('Equalizer',
+                          style: TextStyle(fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 4),
+                      SwitchListTile(
+                        dense: true,
+                        title: const Text('Equalizer on'),
+                        value: _equalizer.enabled,
+                        onChanged: (v) {
+                          setState(() => _equalizer = EqualizerSettings(
+                                enabled: v,
+                                preset: _equalizer.preset,
+                                bands: _equalizer.bands,
+                                bassBoost: _equalizer.bassBoost,
+                              ));
+                          unawaited(_applyEqualizer());
+                          setSheetState(() {});
+                        },
+                      ),
+                      Wrap(
+                        spacing: 8,
+                        children: EqualizerSettings.presets.map((preset) {
+                          return ChoiceChip(
+                            label: Text(preset),
+                            selected: _equalizer.preset == preset,
+                            onSelected: (_) {
+                              final bands = EqualizerSettings.presetBands[preset] ??
+                                  _equalizer.bands;
+                              setState(() => _equalizer = EqualizerSettings(
+                                    enabled: _equalizer.enabled,
+                                    preset: preset,
+                                    bands: List<double>.from(bands),
+                                    bassBoost: _equalizer.bassBoost,
+                                  ));
+                              unawaited(_applyEqualizer());
+                              setSheetState(() {});
+                            },
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 4),
+                      Text('Bass boost: ${_equalizer.bassBoost.toStringAsFixed(0)}'),
+                      Slider(
+                        value: _equalizer.bassBoost.clamp(0.0, 10.0),
+                        min: 0,
+                        max: 10,
+                        divisions: 10,
+                        onChanged: (v) {
+                          setState(() => _equalizer = EqualizerSettings(
+                                enabled: _equalizer.enabled,
+                                preset: _equalizer.preset,
+                                bands: _equalizer.bands,
+                                bassBoost: v,
+                              ));
+                          unawaited(_applyEqualizer());
+                          setSheetState(() {});
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                      const Text('Sleep timer',
+                          style: TextStyle(fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 8,
+                        children: SleepTimer.options.map((m) {
+                          final label = m == 0 ? 'End of episode' : '$m min';
+                          final selected = _sleepTimerMinutes == m;
+                          return ChoiceChip(
+                            label: Text(label),
+                            selected: selected,
+                            onSelected: (_) {
+                              if (selected) {
+                                _cancelSleepTimer();
+                              } else {
+                                _startSleepTimer(m);
+                              }
+                              setSheetState(() {});
+                            },
+                          );
+                        }).toList(),
+                      ),
+                      if (_sleepTimerMinutes != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Row(
+                            children: [
+                              Text(
+                                _sleepTimerEnd == null
+                                    ? 'Ends with this episode'
+                                    : 'Time left: ${SleepTimer.formatRemaining(SleepTimer.remaining(DateTime.now(), _sleepTimerEnd!))}',
+                              ),
+                              const Spacer(),
+                              TextButton(
+                                onPressed: () {
+                                  _cancelSleepTimer();
+                                  setSheetState(() {});
+                                },
+                                child: const Text('Cancel'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      const SizedBox(height: 8),
+                      const Text('Subtitle style',
+                          style: TextStyle(fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 8,
+                        children: SubtitleStyle.sizeLabels
+                            .asMap()
+                            .entries
+                            .map((e) => ChoiceChip(
+                                  label: Text(e.value),
+                                  selected: _subtitleStyle.sizeIndex == e.key,
+                                  onSelected: (_) {
+                                    setState(() => _subtitleStyle = SubtitleStyle(
+                                          sizeIndex: e.key,
+                                          colorIndex: _subtitleStyle.colorIndex,
+                                          background: _subtitleStyle.background,
+                                          positionIndex:
+                                              _subtitleStyle.positionIndex,
+                                        ));
+                                    unawaited(_applySubtitleStyle());
+                                    unawaited(_state.setSetting(
+                                        'player.subtitleStyle',
+                                        _subtitleStyle.encode()));
+                                    setSheetState(() {});
+                                  },
+                                ))
+                            .toList(),
+                      ),
+                      Wrap(
+                        spacing: 8,
+                        children: SubtitleStyle.colorLabels
+                            .asMap()
+                            .entries
+                            .map((e) => ChoiceChip(
+                                  label: Text(e.value),
+                                  selected: _subtitleStyle.colorIndex == e.key,
+                                  onSelected: (_) {
+                                    setState(() => _subtitleStyle = SubtitleStyle(
+                                          sizeIndex: _subtitleStyle.sizeIndex,
+                                          colorIndex: e.key,
+                                          background: _subtitleStyle.background,
+                                          positionIndex:
+                                              _subtitleStyle.positionIndex,
+                                        ));
+                                    unawaited(_applySubtitleStyle());
+                                    unawaited(_state.setSetting(
+                                        'player.subtitleStyle',
+                                        _subtitleStyle.encode()));
+                                    setSheetState(() {});
+                                  },
+                                ))
+                            .toList(),
+                      ),
+                      SwitchListTile(
+                        dense: true,
+                        title: const Text('Background box'),
+                        value: _subtitleStyle.background,
+                        onChanged: (v) {
+                          setState(() => _subtitleStyle = SubtitleStyle(
+                                sizeIndex: _subtitleStyle.sizeIndex,
+                                colorIndex: _subtitleStyle.colorIndex,
+                                background: v,
+                                positionIndex: _subtitleStyle.positionIndex,
+                              ));
+                          unawaited(_applySubtitleStyle());
+                          unawaited(_state.setSetting(
+                              'player.subtitleStyle', _subtitleStyle.encode()));
+                          setSheetState(() {});
+                        },
+                      ),
+                      const SizedBox(height: 4),
+                      const Text('Subtitle position'),
+                      Wrap(
+                        spacing: 8,
+                        children: SubtitleStyle.positionLabels
+                            .asMap()
+                            .entries
+                            .map((e) => ChoiceChip(
+                                  label: Text(e.value),
+                                  selected: _subtitleStyle.positionIndex == e.key,
+                                  onSelected: (_) {
+                                    setState(() => _subtitleStyle = SubtitleStyle(
+                                          sizeIndex: _subtitleStyle.sizeIndex,
+                                          colorIndex: _subtitleStyle.colorIndex,
+                                          background: _subtitleStyle.background,
+                                          positionIndex: e.key,
+                                        ));
+                                    unawaited(_applySubtitleStyle());
+                                    unawaited(_state.setSetting(
+                                        'player.subtitleStyle',
+                                        _subtitleStyle.encode()));
+                                    setSheetState(() {});
+                                  },
+                                ))
+                            .toList(),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text('Subtitle delay',
+                          style: TextStyle(fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 4),
+                      Text('Current: ${_subtitleDelay.toStringAsFixed(1)} s'),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final d in [-1.0, -0.5, 0.5, 1.0])
+                            ActionChip(
+                              label: Text(d > 0 ? '+${d}s' : '${d}s'),
+                              onPressed: () {
+                                setState(() => _subtitleDelay =
+                                    clampSubtitleDelay(_subtitleDelay + d));
+                                unawaited(_applySubtitleStyle());
+                                unawaited(_state.setSetting(
+                                    'player.subtitleDelay',
+                                    _subtitleDelay.toString()));
+                                setSheetState(() {});
+                              },
+                            ),
+                          ActionChip(
+                            label: const Text('Reset'),
+                            onPressed: () {
+                              setState(() => _subtitleDelay = 0);
+                              unawaited(_applySubtitleStyle());
+                              unawaited(_state.setSetting(
+                                  'player.subtitleDelay', '0'));
+                              setSheetState(() {});
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      const Text('A-B repeat',
+                          style: TextStyle(fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () {
+                                setState(() => _abRepeat = ABRepeat(
+                                      pointA: _position,
+                                      pointB: _abRepeat.pointB,
+                                    ));
+                                setSheetState(() {});
+                              },
+                              child: Text(
+                                _abRepeat.pointA == null
+                                    ? 'Set A'
+                                    : 'A: ${_abRepeat.pointA!.inSeconds}s',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () {
+                                setState(() => _abRepeat = ABRepeat(
+                                      pointA: _abRepeat.pointA,
+                                      pointB: _position,
+                                    ));
+                                setSheetState(() {});
+                              },
+                              child: Text(
+                                _abRepeat.pointB == null
+                                    ? 'Set B'
+                                    : 'B: ${_abRepeat.pointB!.inSeconds}s',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton(
+                            onPressed: () {
+                              setState(() => _abRepeat = const ABRepeat());
+                              setSheetState(() {});
+                            },
+                            icon: const Icon(Icons.clear),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      SwitchListTile(
+                        dense: true,
+                        title: const Text('Play audio only (screen off)'),
+                        value: _audioOnly,
+                        onChanged: (_) => unawaited(_toggleAudioOnly()),
                       ),
                     ],
                   ),
@@ -1934,6 +2566,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                     });
                   },
                   onSubtitleTap: () {},
+                  onSearchOnlineSubtitles: _searchOnlineSubtitles,
                   playerTrackSheet: !_isLive && _state.playerTrackSheet,
                   isLive: _isLive,
                   onSkipIntro: _skipIntro,
@@ -2235,4 +2868,36 @@ class _PlayerScreenState extends State<PlayerScreen>
     final seconds = value.inSeconds.remainder(60).toString().padLeft(2, '0');
     return hours > 0 ? '$hours:$minutes:$seconds' : '$minutes:$seconds';
   }
+}
+
+@pragma('vm:entry-point')
+void vesperAudioOnlyTaskCallback() {
+  FlutterForegroundTask.setTaskHandler(_VesperAudioOnlyTaskHandler());
+}
+
+class _VesperAudioOnlyTaskHandler extends TaskHandler {
+  @override
+  Future<void> onStart(DateTime timestamp, TaskStarter starter) async {}
+
+  @override
+  void onRepeatEvent(DateTime timestamp) {}
+
+  @override
+  Future<void> onDestroy(DateTime timestamp) async {}
+
+  @override
+  void onReceiveData(Object data) {}
+
+  @override
+  void onNotificationButtonPressed(String id) {
+    if (id == 'playpause') {
+      FlutterForegroundTask.sendDataToMain('toggle');
+    }
+  }
+
+  @override
+  void onNotificationPressed() {}
+
+  @override
+  void onNotificationDismissed() {}
 }

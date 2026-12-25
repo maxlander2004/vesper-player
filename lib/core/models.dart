@@ -157,6 +157,7 @@ class CatalogueEntry {
     required this.recommended,
     required this.language,
     required this.languages,
+    this.supports = const <String>[],
     required this.iconUrl,
     required this.changelog,
   });
@@ -167,6 +168,7 @@ class CatalogueEntry {
   final bool recommended;
   final String language;
   final List<String> languages;
+  final List<String> supports;
   final String iconUrl;
   final List<String> changelog;
 
@@ -184,6 +186,11 @@ class CatalogueEntry {
       purpose: (presentation['purpose'] as String?) ?? '',
       recommended: (presentation['recommended'] as bool?) ?? false,
       language: (presentation['language'] as String?) ?? '',
+      supports: presentation['supports'] is List
+          ? (presentation['supports'] as List)
+              .map((e) => e.toString())
+              .toList(growable: false)
+          : const <String>[],
       languages: langs is List
           ? langs.map((e) => e.toString()).toList(growable: false)
           : const <String>[],
@@ -504,6 +511,8 @@ class StreamSource {
     this.streamType,
     this.contentType,
     this.serverName,
+    this.label,
+    this.height,
     this.language,
     this.requiresHeaders = false,
     this.audio = '',
@@ -518,6 +527,8 @@ class StreamSource {
   final String? streamType;
   final String? contentType;
   final String? serverName;
+  final String? label;
+  final int? height;
   final String? language;
   final bool requiresHeaders;
 
@@ -556,6 +567,9 @@ class StreamSource {
       contentType:
           json['contentType']?.toString() ?? json['content_type']?.toString(),
       serverName: json['serverName']?.toString() ?? json['server']?.toString(),
+      label: json['label']?.toString() ?? json['name']?.toString(),
+      height: (json['height'] as num?)?.toInt() ??
+          int.tryParse(json['height']?.toString() ?? ''),
       language: json['language']?.toString(),
       audio: (json['audio'] ?? '').toString().trim().toLowerCase(),
       requiresHeaders:

@@ -1271,6 +1271,18 @@ class DownloadService {
         await _db.updateDownload(current);
         _changes.add(null);
       }
+      final expectedSize = current.bytesTotal > 0 ? current.bytesTotal : null;
+      if (expectedSize != null && doneLen != expectedSize) {
+        current = current.copyWith(
+          status: 'failed',
+          error: 'Size mismatch, retry',
+          bytesDone: doneLen,
+          speedBps: 0,
+        );
+        await _db.updateDownload(current);
+        _changes.add(null);
+        return;
+      }
       current = current.copyWith(
         status: 'done',
         localPath: finalFile.path,

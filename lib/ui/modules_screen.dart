@@ -12,6 +12,7 @@ import 'widgets.dart';
 class ModulesScreen extends StatelessWidget {
   const ModulesScreen({super.key});
 
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -32,6 +33,69 @@ class ModulesPanel extends StatefulWidget {
 
 class _ModulesPanelState extends State<ModulesPanel> {
   String? _installing;
+  bool _updatingAll = false;
+  int _updateAllCurrent = 0;
+  int _updateAllTotal = 0;
+  String _updateAllName = '';
+  List<String> _updateAllFailures = const <String>[];
+  List<CatalogueModule> _failedUpdateModules = const <CatalogueModule>[];
+
+  List<CatalogueModule> _updatableModules(AppState state) {
+    final catalogue = state.browseable;
+    final out = <CatalogueModule>[];
+    for (final module in catalogue) {
+      final installed = state.installed
+          .where((m) =>
+              m.moduleId == module.installationModuleId ||
+              (m.familyId.isNotEmpty && m.familyId == module.moduleId))
+          .firstOrNull;
+      if (installed != null &&
+          installed.pinnedVersion == null &&
+          compareVersions(module.version, installed.version) > 0) {
+        out.add(module);
+      }
+    }
+    return out;
+  }
+
+  Future<void> _updateAll(AppState state, List<CatalogueModule> modules) async {
+    if (modules.isEmpty) return;
+    setState(() {
+      _updatingAll = true;
+      _updateAllTotal = modules.length;
+      _updateAllCurrent = 0;
+      _updateAllName = '';
+      _updateAllFailures = const <String>[];
+      _failedUpdateModules = const <CatalogueModule>[];
+    });
+    final failures = <String>[];
+    final failedModules = <CatalogueModule>[];
+    for (var i = 0; i < modules.length; i++) {
+      if (!mounted) return;
+      setState(() {
+        _updateAllCurrent = i + 1;
+        _updateAllName = modules[i].title;
+      });
+      try {
+        await state.installModule(modules[i]);
+      } on Object {
+        failures.add(modules[i].title);
+        failedModules.add(modules[i]);
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _updatingAll = false;
+      _updateAllFailures = failures;
+      _failedUpdateModules = failedModules;
+    });
+    if (failures.isEmpty) {
+      showSnack(context, 'All modules updated');
+    } else {
+      showSnack(context, '${failures.length} modules failed');
+    }
+  }
+
 
   Future<void> _install(AppState state, CatalogueModule module) async {
     if (module.checksum == null) {
@@ -193,7 +257,50 @@ class _ModulesPanelState extends State<ModulesPanel> {
 
     final catalogue = state.browseable;
 
+    final updatable = _updatableModules(state);
     final children = <Widget>[
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
+            child: Text(
+              'Vesper shows movies, series, anime and live TV modules only.',
+              style: TextStyle(color: Colors.white54, fontSize: 12),
+            ),
+          ),
+          if (_updatingAll)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: Text(
+                'Updating $_updateAllCurrent of $_updateAllTotal, $_updateAllName',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            )
+          else if (updatable.length >= 2)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: FilledButton.icon(
+                onPressed: () => _updateAll(state, updatable),
+                icon: const Icon(Icons.system_update_alt),
+                label: Text('Update all (${updatable.length})'),
+              ),
+            ),
+          if (!_updatingAll && _updateAllFailures.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${_updateAllFailures.length} modules failed: ${_updateAllFailures.join(', ')}',
+                    style: const TextStyle(color: Colors.redAccent),
+                  ),
+                  const SizedBox(height: 4),
+                  OutlinedButton(
+                    onPressed: () => _updateAll(state, _failedUpdateModules),
+                    child: const Text('Retry'),
+                  ),
+                ],
+              ),
+            ),
           SectionHeader(
             'Catalogue',
             trailing: Text(

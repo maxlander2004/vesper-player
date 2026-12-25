@@ -925,15 +925,27 @@ class SettingsScreen extends StatelessWidget {
             subtitle: Text(state.settings['lastBackupAt'] ?? 'Never'),
           ),
           ListTile(
-            title: const Text('Export backup'),
+            title: const Text('Back up now'),
             subtitle: const Text(
                 'Save settings, library and progress to a JSON file.'),
             trailing: const Icon(Icons.save_alt),
             onTap: () async {
               try {
                 final path = await context.read<AppState>().exportBackup();
+                final bytes = await File(path).readAsBytes();
+                final dynamic picked = await FilePicker.saveFile(
+                  dialogTitle: 'Save backup',
+                  fileName: 'vesper_backup.json',
+                  bytes: bytes,
+                );
+                final String? pickedPath = picked == null
+                    ? null
+                    : (picked is Uri ? picked.toFilePath() : picked.toString());
+                if (pickedPath != null && pickedPath.isNotEmpty) {
+                  await File(path).copy(pickedPath);
+                }
                 if (context.mounted) {
-                  showSnack(context, 'Backup saved to $path');
+                  showSnack(context, 'Backup saved to ${pickedPath ?? path}');
                 }
               } on Object catch (e) {
                 if (context.mounted) showSnack(context, e.toString());
@@ -972,8 +984,9 @@ class SettingsScreen extends StatelessWidget {
               );
               if (confirm != true || !context.mounted) return;
               try {
-                await context.read<AppState>().importBackup(File(path));
-                if (context.mounted) showSnack(context, 'Backup restored.');
+                final result =
+                    await context.read<AppState>().importBackup(File(path));
+                if (context.mounted) showSnack(context, result);
               } on Object catch (e) {
                 if (context.mounted) showSnack(context, e.toString());
               }
