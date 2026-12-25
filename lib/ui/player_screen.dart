@@ -160,6 +160,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _autoplayNext = true;
   double _appVolume = 100.0;
   EqualizerSettings _equalizer = const EqualizerSettings();
+  bool _audioFilterDisabled = false;
   SubtitleStyle _subtitleStyle = const SubtitleStyle();
   double _subtitleDelay = 0.0;
   int? _sleepTimerMinutes;
@@ -324,6 +325,12 @@ class _PlayerScreenState extends State<PlayerScreen>
         _handleSubtitleError(m);
         return;
       }
+      if (_isAudioFilterError(m) &&
+          !_audioFilterDisabled &&
+          _equalizer.toAudioFilter().isNotEmpty) {
+        unawaited(_handleAudioFilterFailure());
+        return;
+      }
       unawaited(_handlePlaybackError(m));
     }));
     _subs.add(_player.stream.completed.listen((completed) {
@@ -413,16 +420,16 @@ class _PlayerScreenState extends State<PlayerScreen>
       'sub-pos': '100',
       'sub-align-y': 'bottom',
       'volume-max': '200',
-      'af': _equalizer.toAudioFilter(),
-      'network-timeout': '30',
+      'af': _audioFilterDisabled ? '' : _equalizer.toAudioFilter(),
+      'network-timeout': '60',
       'stream-lavf-o': 'reconnect=1,reconnect_streamed=1,reconnect_delay_max=4',
       'cache': 'yes',
-      'cache-secs': '30',
+      'cache-secs': '20',
       'cache-pause': 'yes',
       'cache-pause-initial': 'yes',
       'cache-pause-wait': '2',
-      'demuxer-max-bytes': '${96 * 1024 * 1024}',
-      'demuxer-readahead-secs': '30',
+      'demuxer-max-bytes': '${64 * 1024 * 1024}',
+      'demuxer-readahead-secs': '20',
       'hls-bitrate': 'min',
       'hwdec': _hwdecValue,
     };
@@ -646,11 +653,17 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (_handlingError) return;
     _handlingError = true;
     try {
-      final networkLike = _isNetworkError(message);
-      // Retry same source up to 2 times.
-      if (networkLike && _retryAttempt < 2) {
+      if (_isAudioFilterError(message) &&
+          !_audioFilterDisabled &&
+          _equalizer.toAudioFilter().isNotEmpty) {
+        await _handleAudioFilterFailure();
+        _handlingError = false;
+        return;
+      }
+      // Retry the same source once before marking it failed.
+      if (_retryAttempt < 1) {
         _retryAttempt++;
-        final backoff = _retryAttempt == 1 ? 2 : 5;
+        final backoff = 2;
         setState(() => _statusText = 'Reconnecting... ($_retryAttempt/2)');
         await Future<void>.delayed(Duration(seconds: backoff));
         if (!mounted) return;
@@ -714,27 +727,40 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
-  bool _isNetworkError(String m) {
+  bool _isAudioFilterError(String m) {
     final l = m.toLowerCase();
-    return l.contains('-110') ||
-        l.contains('timed out') ||
-        l.contains('timeout') ||
-        l.contains('connection reset') ||
-        l.contains('input/output error') ||
-        l.contains('tcp:') ||
-        l.contains('server returned 5') ||
-        l.contains('0xffffff92');
+    return l.contains('audio filter') ||
+        l.contains('filter initialized') ||
+        l.contains('could not create audio filter');
+  }
+
+  Future<void> _handleAudioFilterFailure() async {
+    if (_audioFilterDisabled) return;
+    _audioFilterDisabled = true;
+    try {
+      await (_player.platform as dynamic)?.setProperty('af', '');
+    } catch (e, s) {
+      AppLog.caught('clear audio filter', e, s);
+    }
+    if (!mounted) return;
+    setState(() {
+      _error = null;
+      _errorDetails = null;
+      _statusText = 'Audio filter disabled; using normal sound.';
+    });
+    await _reopenCurrent();
+    if (mounted) {
+      Timer(const Duration(seconds: 2), () {
+        if (mounted) setState(() => _statusText = null);
+      });
+    }
   }
 
   String _sourceKey(StreamSource s) => '${s.serverName ?? ''}|${s.url}';
 
   int? _nextSourceIndex() {
-    for (var i = 0; i < _sources.length; i++) {
-      if (i == _sourceIndex) continue;
-      if (_failedSourceKeys.contains(_sourceKey(_sources[i]))) continue;
-      return i;
-    }
-    return null;
+    final keys = _sources.map(_sourceKey).toList(growable: false);
+    return nextSourceIndex(_sourceIndex, keys, _failedSourceKeys);
   }
 
   String _serverKey(StreamSource source) =>
@@ -1271,7 +1297,11 @@ class _PlayerScreenState extends State<PlayerScreen>
         context: 'live_channel',
         error: error,
       ));
-      if (_state.playerResilience) {
+      if (_isAudioFilterError(error.toString()) &&
+          !_audioFilterDisabled &&
+          _equalizer.toAudioFilter().isNotEmpty) {
+        unawaited(_handleAudioFilterFailure());
+      } else if (_state.playerResilience) {
         unawaited(_handlePlaybackError(error.toString()));
       } else {
         setState(() {
@@ -1553,6 +1583,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   Future<void> _applyEqualizer() async {
+    _audioFilterDisabled = false;
     try {
       await (_player.platform as dynamic)
           ?.setProperty('af', _equalizer.toAudioFilter());

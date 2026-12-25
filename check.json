@@ -1,8 +1,8 @@
 {
-  "version": "0.4.2",
-  "build": 10313,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.4.2/Vesper-Player-v0.4.2.apk",
-  "sha256": "dd5fd9fe2329fbdaa9bfab68e71502da8f9bd108553eb33d6c968a9cb14d020b",
+  "version": "0.4.3",
+  "build": 10314,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.4.3/Vesper-Player-v0.4.3.apk",
+  "sha256": "2777b1b418029aae0cf70b4ff46d9370e42bfa1dcee33999134fcb164c253637",
   "sizeBytes": 170573453,
   "changelog": [
     "Fixed module installs that failed with 'signature does not match its published release details'.",

@@ -49,6 +49,24 @@ void main() {
   });
 
   group('equalizer', () {
+    test('flat preset gives no filter', () {
+      const settings = EqualizerSettings(enabled: true, preset: 'Flat');
+      expect(settings.toAudioFilter(), isEmpty);
+    });
+
+    test('disabled gives no filter', () {
+      const settings = EqualizerSettings(enabled: false, preset: 'Bass');
+      expect(settings.toAudioFilter(), isEmpty);
+    });
+
+    test('enabled preset gives valid mpv syntax', () {
+      const settings = EqualizerSettings(enabled: true, preset: 'Bass');
+      expect(
+        settings.toAudioFilter(),
+        matches(RegExp(r'^equalizer=(-?\d+(?:\.\d+)?)(?::(-?\d+(?:\.\d+)?)){9}$')),
+      );
+    });
+
     test('flat filter has no equalizer when disabled', () {
       const settings = EqualizerSettings(enabled: false);
       expect(settings.toAudioFilter(), isNot(contains('equalizer')));
@@ -65,6 +83,20 @@ void main() {
       expect(decoded.enabled, true);
       expect(decoded.preset, 'Rock');
       expect(decoded.bassBoost, 3);
+    });
+  });
+
+  group('failed sources', () {
+    test('skips failed sources', () {
+      final keys = <String>['a', 'b', 'c'];
+      final failed = <String>{'b'};
+      expect(nextSourceIndex(0, keys, failed), 2);
+    });
+
+    test('returns null when all others failed', () {
+      final keys = <String>['a', 'b'];
+      final failed = <String>{'b'};
+      expect(nextSourceIndex(0, keys, failed), isNull);
     });
   });
 

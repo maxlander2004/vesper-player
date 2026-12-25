@@ -183,19 +183,19 @@ class EqualizerSettings {
   }
 
   /// Build the mpv audio filter string.
+  ///
+  /// mpv's own ten-band `equalizer` filter is used (not the lavfi/ffmpeg one,
+  /// which is frequently absent from mobile libmpv builds and fails to
+  /// initialise with "Audio filter initialized failed!"). The ten gains are
+  /// colon-separated, one per band. An empty string means "no filter".
   String toAudioFilter() {
-    if (!enabled) {
-      return 'lavfi=[alimiter=limit=0.95:attack=5:release=50]';
+    if (!enabled || preset == 'Flat') return '';
+    final gains = <double>[];
+    for (var i = 0; i < 10; i++) {
+      final band = i < bands.length ? bands[i] : 0.0;
+      gains.add(band + (i < 3 ? bassBoost : 0));
     }
-    final filters = <String>[];
-    for (var i = 0; i < bands.length && i < frequencies.length; i++) {
-      final g = bands[i] + (i < 3 ? bassBoost : 0);
-      filters.add(
-        'equalizer=f=${frequencies[i]}:width_type=q:width=1:g=${g.toStringAsFixed(1)}',
-      );
-    }
-    filters.add('alimiter=limit=0.95:attack=5:release=50');
-    return 'lavfi=[${filters.join(',')}]';
+    return 'equalizer=${gains.map((g) => g.toStringAsFixed(1)).join(':')}';
   }
 }
 
@@ -210,3 +210,34 @@ class ABRepeat {
 
   ABRepeat clear() => const ABRepeat();
 }
+
+
+/// Picks the next source index, skipping any source already marked failed in
+/// this session so dead streams are not retried.
+int? nextSourceIndex(
+  int currentIndex,
+  List<String> sourceKeys,
+  Set<String> failedKeys,
+) {
+  for (var i = 0; i < sourceKeys.length; i++) {
+    if (i == currentIndex) continue;
+    if (failedKeys.contains(sourceKeys[i])) continue;
+    return i;
+  }
+  return null;
+}
+
+/// Alias kept for callers that name the operation differently.
+int? nextUnfailedSourceIndex(
+  int currentIndex,
+  List<String> sourceKeys,
+  Set<String> failedKeys,
+) =>
+    nextSourceIndex(currentIndex, sourceKeys, failedKeys);
+
+int? nextPlayableSourceIndex(
+  int currentIndex,
+  List<String> sourceKeys,
+  Set<String> failedKeys,
+) =>
+    nextSourceIndex(currentIndex, sourceKeys, failedKeys);
