@@ -1,19 +1,10 @@
 {
-  "version": "0.2.27",
-  "build": 10334,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.2.27/app-release.apk",
-  "sha256": "121397e6f197b614037c0c7811ea52c69f7d08f00f3e481ac421d80fbac7861c",
-  "sizeBytes": 169897484,
+  "version": "0.3.0",
+  "build": 10335,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.3.0/app-release.apk",
+  "sha256": "de91b0e27c7ba84e8c4330176220053579103a121e6744077e9c8ce34a0cda34",
+  "sizeBytes": 169897500,
   "changelog": [
-    "Merge remote-tracking branch 'origin/main'",
-    "Make navigation four tabs and reach modules/settings from top bar",
-    "Stabilize playback and downloads, add tests",
-    "Remove Vega provider signature test fixture",
-    "Revert \"Add provider bundle scripts for NetMirror ports\"",
-    "Revert \"Update Vesper providers signature test for new published_at\"",
-    "Update Vesper providers signature test for new published_at",
-    "Add provider bundle scripts for NetMirror ports",
-    "Add Vesper providers repo trust key and provider signature test",
-    "Refresh check.json for v0.2.26 [skip ci]"
+    "Bump to v0.3.0 and add wake lock permission"
   ]
 }
