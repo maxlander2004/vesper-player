@@ -1,11 +1,12 @@
 {
-  "version": "0.5.10",
-  "build": 10384,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.10/Vesper-Player-v0.5.10.apk",
-  "sha256": "4205d0446f3dcb5ce6a2624cc84f12b6c9563e20207d607b7255936decc1835a",
-  "sizeBytes": 166100850,
+  "version": "0.5.11",
+  "build": 10386,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.11/Vesper-Player-v0.5.11.apk",
+  "sha256": "63709ecb8703b7d626088d56bf7e82aac9286cff52a4153b6a987a430e0e4ae5",
+  "sizeBytes": 166100884,
   "changelog": [
-    "v0.5.10: remove hero top-left play button, blue Watch pill and hero accents",
-    "Refresh check.json for v0.5.9 [skip ci]"
+    "Fix StrictMode compile errors in MainActivity",
+    "v0.5.11: live filters side panel, language dropdown, ANR and resume fixes",
+    "Refresh check.json for v0.5.10 [skip ci]"
   ]
 }
