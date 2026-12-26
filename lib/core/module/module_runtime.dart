@@ -30,6 +30,19 @@ abstract class ModuleRuntime {
   /// runtimes without live support keep working.
   Future<List<MediaItem>> liveChannels() async => const <MediaItem>[];
 
+  /// Section-aware live feed for a module, shown in the Live tab the way Home
+  /// shows a module feed. Defaults to wrapping [liveChannels] in one section.
+  Future<List<HomeSection>> liveSections({int page = 1}) async {
+    final items = await liveChannels();
+    if (items.isEmpty) return const <HomeSection>[];
+    return <HomeSection>[
+      HomeSection(
+        title: 'Live',
+        items: items.map(contentFromMedia).toList(growable: false),
+      ),
+    ];
+  }
+
   Future<List<MediaItem>> search(String query, {int page = 1});
   Future<MediaDetail> detail(MediaItem item);
   Future<List<StreamSource>> sources(MediaItem item, {Episode? episode});

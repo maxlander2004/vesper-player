@@ -12,6 +12,8 @@ import '../core/app_state.dart';
 import '../core/live_tv.dart';
 import '../core/module/module_kind.dart';
 import '../core/db/app_database.dart';
+import '../core/plugin/plugin.dart';
+import 'widgets.dart';
 import '../core/models.dart';
 import 'player_screen.dart';
 
@@ -37,6 +39,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
   List<LiveSource> _sources = const <LiveSource>[];
   String? _selectedSourceId;
   List<LiveChannel> _channels = const <LiveChannel>[];
+  List<HomeSection> _sections = const <HomeSection>[];
   List<String> _countries = const <String>[];
   Set<String> _favouriteIds = const <String>{};
   List<LiveChannel> _filtered = const <LiveChannel>[];
@@ -145,6 +148,8 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
       setState(() {
         _loading = true;
         _error = null;
+        _channels = const <LiveChannel>[];
+        _sections = const <HomeSection>[];
       });
     }
     try {
@@ -214,6 +219,8 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
       setState(() {
         _loading = true;
         _error = null;
+        _channels = const <LiveChannel>[];
+        _sections = const <HomeSection>[];
       });
     }
     try {
@@ -227,86 +234,13 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
       }
       if (module == null) throw StateError('Module not installed');
       final runtime = await state.runtimeFor(module);
-      final media = await runtime.liveChannels();
+      final sections = await runtime.liveSections();
       if (!mounted || token != _loadToken) return;
-      final channels = <LiveChannel>[];
-      for (final item in media) {
-        final payload = item.payload;
-        final groups = <String>[];
-        // Read the module's own section/group name from many possible keys,
-        // including nested section objects.
-        void addValue(dynamic value) {
-          if (value == null) return;
-          if (value is String) {
-            final t = value.trim();
-            if (t.isNotEmpty) groups.add(t);
-            return;
-          }
-          if (value is List) {
-            for (final v in value) { addValue(v); }
-            return;
-          }
-          if (value is Map) {
-            for (final key in const [
-              'title', 'name', 'label', 'heading', 'section', 'sectionTitle',
-              'sectionName', 'group', 'groupTitle', 'category', 'categories',
-              'genre', 'genres', 'type', 'kind', 'row', 'rowTitle', 'list',
-              'collection', 'tab', 'tabName', 'playlist', 'bucket',
-            ]) {
-              if (value.containsKey(key)) addValue(value[key]);
-            }
-            if (groups.isEmpty) {
-              for (final v in value.values) { addValue(v); }
-            }
-          }
-        }
-
-        for (final key in const [
-          'section', 'sectionTitle', 'sectionName', 'group', 'groupTitle',
-          'category', 'categories', 'genre', 'genres', 'type', 'kind', 'row',
-          'rowTitle', 'list', 'collection', 'tab', 'tabName', 'playlist',
-          'bucket', 'title', 'name', 'label', 'heading',
-        ]) {
-          if (payload.containsKey(key)) addValue(payload[key]);
-        }
-        // Group module channels into the Live chips using the module section
-        // name plus the classifier on the channel name.
-        final section = groups.join(' ');
-        for (final c in classifyLiveCategories(item.title, section, '')) {
-          if (!groups.any((g) => g.toLowerCase() == c.toLowerCase())) {
-            groups.add(c);
-          }
-        }
-        // Map any section that is itself one of the chips.
-        for (final chip in liveCategories) {
-          if (section.toLowerCase().contains(chip.toLowerCase()) &&
-              !groups.any((g) => g.toLowerCase() == chip.toLowerCase())) {
-            groups.add(chip);
-          }
-        }
-        channels.add(LiveChannel(
-          id: item.id,
-          name: item.title,
-          logo: item.poster,
-          country: '',
-          categories: groups.isEmpty ? const <String>[] : groups,
-          streamUrl: null,
-          source: module.moduleId,
-          headers: (payload['headers'] is Map)
-              ? Map<String, String>.from(
-                  (payload['headers'] as Map).map(
-                    (k, v) => MapEntry(k.toString(), v.toString()),
-                  ),
-                )
-              : const <String, String>{},
-        ));
-      }
-      _channels = channels;
-      _updateDerived();
+      _sections = sections;
       _error = null;
       if (mounted) setState(() {});
     } catch (e) {
-      if (_channels.isEmpty) {
+      if (_sections.isEmpty) {
         _error = 'No connection. Try again when online.';
       } else {
         _error = 'Offline. Showing saved channels.';
@@ -316,6 +250,167 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
       if (mounted && token == _loadToken) {
         setState(() => _loading = false);
       }
+    }
+  }
+
+  Widget _buildModuleContent() {
+    final sections = _sections;
+    return Column(
+      children: [
+        if (_loading) const LinearProgressIndicator(minHeight: 2),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: Row(
+            children: [
+              Expanded(
+                child: DropdownButton<LiveSource>(
+                  isExpanded: true,
+                  value: _selectedSource,
+                  items: _sources
+                      .map((s) => DropdownMenuItem<LiveSource>(
+                            value: s,
+                            child: Text(s.name),
+                          ))
+                      .toList(),
+                  onChanged: (s) {
+                    if (s == null) return;
+                    setState(() {
+                      _selectedSourceId = s.id;
+                      _channels = const <LiveChannel>[];
+                      _sections = const <HomeSection>[];
+                      _loading = true;
+                      _error = null;
+                      _updateDerived();
+                    });
+                    unawaited(context
+                        .read<AppState>()
+                        .setSetting('liveSelectedSource', s.id));
+                    unawaited(_load(force: false));
+                  },
+                ),
+              ),
+              IconButton(
+                tooltip: 'Add source',
+                icon: const Icon(Icons.add),
+                onPressed: _addSource,
+              ),
+              if (_sources.length > 1)
+                IconButton(
+                  tooltip: 'Remove source',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () {
+                    final s = _selectedSource;
+                    if (s != null) unawaited(_removeSource(s));
+                  },
+                ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: () => _load(force: true),
+            child: ListView(
+              children: [
+                if (sections.isEmpty && _loading)
+                  const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else if (sections.isEmpty && _error != null)
+                  Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Center(child: Text(_error!)),
+                  )
+                else if (sections.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(child: Text('Nothing on Home yet')),
+                  )
+                else
+                  for (final section in sections)
+                    _ModuleLiveRow(
+                      title: section.title,
+                      items: section.items,
+                      onItemTap: (item) =>
+                          unawaited(_openModuleLive(item)),
+                    ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _openModuleLive(ContentItem channel) async {
+    final state = context.read<AppState>();
+    final source = _selectedSource;
+    if (source == null || source.type != 'module') return;
+    InstalledModule? module;
+    for (final m in state.installed) {
+      if (m.moduleId == source.url) {
+        module = m;
+        break;
+      }
+    }
+    if (module == null) return;
+    final target = module;
+    final liveItems = <ContentItem>[
+      for (final section in _sections)
+        for (final item in section.items)
+          item,
+    ];
+    if (liveItems.isEmpty) return;
+    final item = MediaItem(
+      id: channel.id,
+      title: channel.title,
+      poster: channel.poster,
+      isLive: true,
+      payload: <String, dynamic>{
+        'href': channel.id,
+        'title': channel.title,
+        'isLive': true,
+      },
+    );
+    final episodes = liveItems
+        .map((c) => Episode(
+              id: c.id,
+              title: c.title,
+              thumbnail: c.poster,
+              isLive: true,
+            ))
+        .toList(growable: false);
+    var index = liveItems.indexWhere((c) => c.id == channel.id);
+    if (index < 0) index = 0;
+    try {
+      final sources = await state
+          .resolveStreams(target, item, null)
+          .timeout(
+            const Duration(seconds: 45),
+            onTimeout: () => const <StreamSource>[],
+          );
+      if (!mounted) return;
+      if (sources.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('No plugin returned a playable stream for ${channel.title}.')),
+        );
+        return;
+      }
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => PlayerScreen(
+            module: target,
+            item: item,
+            source: sources.first,
+            sources: sources,
+            episodes: episodes.isEmpty ? null : episodes,
+            episodeIndex: episodes.isEmpty ? null : index,
+          ),
+        ),
+      );
+    }     on Object catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
     }
   }
 
@@ -398,6 +493,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
       _selectedSourceId = _sources.isEmpty ? null : _sources.first.id;
     }
     _channels = const <LiveChannel>[];
+    _sections = const <HomeSection>[];
     _updateDerived();
     _lastFetch = null;
     final state = context.read<AppState>();
@@ -642,6 +738,8 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
           ),
         ),
       );
+    } else if (_selectedSource?.type == 'module') {
+      content = _buildModuleContent();
     } else {
       final visibleCount = _visibleCount.clamp(0, filtered.length);
       content = Column(
@@ -663,7 +761,14 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
                         .toList(),
                     onChanged: (s) {
                       if (s == null) return;
-                      setState(() => _selectedSourceId = s.id);
+                      setState(() {
+                        _selectedSourceId = s.id;
+                        _channels = const <LiveChannel>[];
+                        _sections = const <HomeSection>[];
+                        _loading = true;
+                        _error = null;
+                        _updateDerived();
+                      });
                       unawaited(context
                           .read<AppState>()
                           .setSetting('liveSelectedSource', s.id));
@@ -1088,6 +1193,57 @@ class _ChannelTile extends StatelessWidget {
         child: Text(letter,
             style: const TextStyle(fontWeight: FontWeight.w700)),
       );
+}
+
+class _ModuleLiveRow extends StatelessWidget {
+  const _ModuleLiveRow({
+    required this.title,
+    required this.items,
+    required this.onItemTap,
+  });
+
+  final String title;
+  final List<ContentItem> items;
+  final void Function(ContentItem) onItemTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
+            child: Text(
+              title,
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+          ),
+          SizedBox(
+            height: 230,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              itemCount: items.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 10),
+              itemBuilder: (context, index) {
+                final item = items[index];
+                return PosterCard(
+                  title: item.title,
+                  imageUrl: item.poster,
+                  width: 120,
+                  onTap: () => onItemTap(item),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 Future<Map<String, dynamic>?> _readLiveCache(String path) async {

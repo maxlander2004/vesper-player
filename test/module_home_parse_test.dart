@@ -120,7 +120,7 @@ void main() {
   });
 
   test('contentFromMedia still works', () {
-    final item = MediaItem(
+    const item = MediaItem(
       id: 'x',
       title: 'X',
       payload: const <String, dynamic>{'type': 'movie'},

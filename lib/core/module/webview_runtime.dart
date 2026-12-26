@@ -517,6 +517,80 @@ class ModuleWebViewRuntime implements ModuleRuntime {
   }
 
   @override
+  Future<List<HomeSection>> liveSections({int page = 1}) async {
+    if (!kLiveTvV1 || !await _has('liveHome')) {
+      return const <HomeSection>[];
+    }
+    Object? lastError;
+    try {
+      final raw = _decode(await _invoke('liveHome', const []));
+      final result = <HomeSection>[];
+      _parseHomePayload(raw, result);
+      if (result.isEmpty && !_looksEmptyFeed(raw)) {
+        throw ModuleRuntimeException(
+          '${_module?.name ?? 'This module'} returned a live feed that could not be read.',
+        );
+      }
+      // Force every item to be treated as live.
+      final liveSections = result
+          .map((s) => HomeSection(
+                title: s.title,
+                items: s.items
+                    .map((it) => ContentItem(
+                          id: it.id,
+                          title: it.title,
+                          type: it.type,
+                          poster: it.poster,
+                          backdrop: it.backdrop,
+                          genres: it.genres,
+                          rating: it.rating,
+                          year: it.year,
+                          subtitle: it.subtitle,
+                          isLive: true,
+                        ))
+                    .toList(growable: false),
+              ))
+          .toList(growable: false);
+      if (liveSections.isNotEmpty) return liveSections;
+      // Fall back to a flat collection when the payload is not sectioned.
+      final collected = <MediaItem>[];
+      _collect(raw, collected);
+      if (collected.isNotEmpty) {
+        final liveItems = collected
+            .map((m) => MediaItem(
+                  id: m.id,
+                  title: m.title,
+                  subtitle: m.subtitle,
+                  poster: m.poster,
+                  payload: m.payload,
+                  isLive: true,
+                ))
+            .map(contentFromMedia)
+            .map((it) => ContentItem(
+                  id: it.id,
+                  title: it.title,
+                  type: it.type,
+                  poster: it.poster,
+                  backdrop: it.backdrop,
+                  genres: it.genres,
+                  rating: it.rating,
+                  year: it.year,
+                  subtitle: it.subtitle,
+                  isLive: true,
+                ))
+            .toList(growable: false);
+        return <HomeSection>[
+          HomeSection(title: 'Live', items: liveItems),
+        ];
+      }
+      return const <HomeSection>[];
+    } on Object catch (e) {
+      lastError = e;
+    }
+    throw lastError;
+  }
+
+  @override
   Future<List<MediaItem>> search(String query, {int page = 1}) async {
     if (!await _has('searchResults')) {
       throw ModuleRuntimeException(
@@ -1116,3 +1190,12 @@ HomeSection? parseModuleHomeSection(Object? value) =>
 
 bool moduleHomeFeedIsEmpty(Object? raw) =>
     ModuleWebViewRuntime().looksEmptyFeed(raw);
+
+bool moduleLiveFeedIsEmpty(Object? raw) =>
+    ModuleWebViewRuntime().looksEmptyFeed(raw);
+
+void parseModuleLivePayload(Object? raw, List<HomeSection> into) =>
+    ModuleWebViewRuntime().parseHomePayload(raw, into);
+
+HomeSection? parseModuleLiveSection(Object? value) =>
+    ModuleWebViewRuntime().parseSection(value);

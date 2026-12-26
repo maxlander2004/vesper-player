@@ -116,6 +116,10 @@ class ModulePackageRuntime implements ModuleRuntime {
   Future<List<MediaItem>> liveChannels() async => const <MediaItem>[];
 
   @override
+  Future<List<HomeSection>> liveSections({int page = 1}) async =>
+      const <HomeSection>[];
+
+  @override
   Future<MediaDetail> detail(MediaItem item) async => _notRunnable('detail');
 
   @override

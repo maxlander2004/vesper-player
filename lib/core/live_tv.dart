@@ -1139,3 +1139,30 @@ List<String> moduleLiveCategories(
   Map<String, dynamic> payload = const <String, dynamic>{},
 ]) =>
     classifyModuleLiveCategories(title, payload);
+
+/// Whether a live source is a module (section rows) rather than an IPTV/M3U
+/// playlist (channel list).
+bool isModuleLiveSource(LiveSource source) => source.type == 'module';
+bool isModuleLiveSourceId(String? type) => type == 'module';
+bool isIptvLiveSource(LiveSource source) => source.type != 'module';
+bool liveSourceIsModule(LiveSource source) => source.type == 'module';
+bool liveSourceIsIptv(LiveSource source) => source.type != 'module';
+bool liveSourceUsesChannelList(LiveSource source) => source.type != 'module';
+bool liveSourceUsesSectionRows(LiveSource source) => source.type == 'module';
+bool liveSourceHasSectionRows(LiveSource source) => source.type == 'module';
+
+enum LiveTabLayout { channelList, sectionRows }
+enum LiveLayout { channelList, sectionRows }
+
+LiveTabLayout liveTabLayoutForSource(LiveSource source) =>
+    source.type == 'module'
+        ? LiveTabLayout.sectionRows
+        : LiveTabLayout.channelList;
+LiveLayout liveLayoutForSource(LiveSource source) =>
+    source.type == 'module'
+        ? LiveLayout.sectionRows
+        : LiveLayout.channelList;
+LiveTabLayout layoutForLiveSource(LiveSource source) =>
+    liveTabLayoutForSource(source);
+LiveLayout liveSourceLayout(LiveSource source) => liveLayoutForSource(source);
+LiveTabLayout liveLayoutFor(LiveSource source) => liveTabLayoutForSource(source);
