@@ -1,11 +1,11 @@
 {
-  "version": "0.5.7",
-  "build": 10381,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.7/Vesper-Player-v0.5.7.apk",
-  "sha256": "ec2dae9cd7f7ed52cf191399ea66861fc06653d7595be74ced1e9af96024ddd4",
-  "sizeBytes": 166100925,
+  "version": "0.5.8",
+  "build": 10382,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.8/Vesper-Player-v0.5.8.apk",
+  "sha256": "12b5e98b15b239c68db5f5537649abecfbedb7c910f944f226473d8d5eef7353",
+  "sizeBytes": 166100944,
   "changelog": [
-    "v0.5.7: CineVault hero and Top 10 Today row",
-    "Refresh check.json for v0.5.6 [skip ci]"
+    "v0.5.8: language filter in Live tab",
+    "Refresh check.json for v0.5.7 [skip ci]"
   ]
 }
