@@ -453,6 +453,131 @@ class ModuleWebViewRuntime implements ModuleRuntime {
     }
   }
 
+  void _parseLiveHomePayload(Object? raw, List<HomeSection> into) {
+    if (raw == null) return;
+    final parsed = <HomeSection>[];
+    _parseHomePayload(raw, parsed);
+    final hasRealSection =
+        parsed.any((s) => !_isGenericLiveSectionTitle(s.title));
+    if (hasRealSection) {
+      into.addAll(parsed);
+      return;
+    }
+    final collected = <MediaItem>[];
+    _collect(raw, collected);
+    into.addAll(_groupLiveMediaItems(collected));
+  }
+
+  List<HomeSection> _groupLiveMediaItems(List<MediaItem> items) {
+    final buckets = <String, List<MediaItem>>{};
+    final order = <String>[];
+    for (final item in items) {
+      final category = _liveCategoryForMedia(item);
+      final key = category.isEmpty ? 'Home' : category;
+      if (!buckets.containsKey(key)) {
+        buckets[key] = <MediaItem>[];
+        order.add(key);
+      }
+      buckets[key]!.add(item);
+    }
+    return [
+      for (final key in order)
+        HomeSection(
+          title: key,
+          items: buckets[key]!
+              .map(contentFromMedia)
+              .toList(growable: false),
+        ),
+    ];
+  }
+
+  String _liveCategoryForMedia(MediaItem item) {
+    final payload = item.payload;
+    for (final key in const <String>[
+      'liveCategory',
+      'liveSection',
+      'sectionTitle',
+      'sectionName',
+      'section',
+      'groupTitle',
+      'group',
+      'category',
+      'categories',
+      'genre',
+      'genres',
+      'rowTitle',
+      'row',
+      'tabTitle',
+      'tabName',
+      'tab',
+      'playlist',
+      'bucket',
+      'collectionTitle',
+      'collection',
+      'feedTitle',
+      'feed',
+    ]) {
+      if (!payload.containsKey(key)) continue;
+      final value = payload[key];
+      String? text;
+      if (value is String) {
+        text = value.trim();
+      } else if (value is List && value.isNotEmpty) {
+        final first = value.first;
+        if (first is Map) {
+          text = (first['title'] ??
+                  first['name'] ??
+                  first['label'] ??
+                  first['heading'])
+              ?.toString()
+              .trim();
+        } else {
+          text = first.toString().trim();
+        }
+      } else if (value is Map) {
+        text = (value['title'] ??
+                value['name'] ??
+                value['label'] ??
+                value['heading'])
+            ?.toString()
+            .trim();
+      }
+      if (text == null || text.isEmpty) continue;
+      final lower = text.toLowerCase();
+      if (lower == 'home' ||
+          lower == 'live' ||
+          lower == 'section' ||
+          lower == 'all') {
+        return '';
+      }
+      return text;
+    }
+    // Fall back to a section title already attached by _collect, but only when
+    // it is a real category rather than a generic bucket.
+    final section = payload['section'] ?? payload['sectionTitle'];
+    if (section is String) {
+      final t = section.trim();
+      final lower = t.toLowerCase();
+      if (t.isNotEmpty &&
+          lower != 'home' &&
+          lower != 'live' &&
+          lower != 'section' &&
+          lower != 'all') {
+        return t;
+      }
+    }
+    return '';
+  }
+
+  bool _isGenericLiveSectionTitle(String title) {
+    final t = title.trim().toLowerCase();
+    return t.isEmpty ||
+        t == 'home' ||
+        t == 'live' ||
+        t == 'section' ||
+        t == 'all';
+  }
+
   HomeSection? _parseSection(Object? value) {
     if (value is! Map) return null;
     final map = Map<String, dynamic>.from(value);
@@ -525,7 +650,7 @@ class ModuleWebViewRuntime implements ModuleRuntime {
     try {
       final raw = _decode(await _invoke('liveHome', const []));
       final result = <HomeSection>[];
-      _parseHomePayload(raw, result);
+      _parseLiveHomePayload(raw, result);
       if (result.isEmpty && !_looksEmptyFeed(raw)) {
         throw ModuleRuntimeException(
           '${_module?.name ?? 'This module'} returned a live feed that could not be read.',
@@ -580,7 +705,7 @@ class ModuleWebViewRuntime implements ModuleRuntime {
                 ))
             .toList(growable: false);
         return <HomeSection>[
-          HomeSection(title: 'Live', items: liveItems),
+          HomeSection(title: 'Home', items: liveItems),
         ];
       }
       return const <HomeSection>[];
@@ -1084,6 +1209,8 @@ class ModuleWebViewRuntime implements ModuleRuntime {
       _collect(value, into, section: section);
   void parseHomePayload(Object? raw, List<HomeSection> into) =>
       _parseHomePayload(raw, into);
+  void parseLiveHomePayload(Object? raw, List<HomeSection> into) =>
+      _parseLiveHomePayload(raw, into);
   HomeSection? parseSection(Object? value) => _parseSection(value);
   bool looksEmptyFeed(Object? raw) => _looksEmptyFeed(raw);
   Object? decode(Object? value) => _decode(value);
@@ -1097,6 +1224,8 @@ class ModuleWebViewRuntime implements ModuleRuntime {
       _collectStatic(value, into, section: section);
   static void parseHomePayloadStatic(Object? raw, List<HomeSection> into) =>
       _parseHomePayloadStatic(raw, into);
+  static void parseLiveHomePayloadStatic(Object? raw, List<HomeSection> into) =>
+      _parseLiveHomePayloadStatic(raw, into);
   static bool looksEmptyFeedStatic(Object? raw) => _looksEmptyFeedStatic(raw);
 
   // Static implementations (no instance state needed).
@@ -1107,6 +1236,9 @@ class ModuleWebViewRuntime implements ModuleRuntime {
   }
   static void _parseHomePayloadStatic(Object? raw, List<HomeSection> into) {
     ModuleWebViewRuntime()._parseHomePayload(raw, into);
+  }
+  static void _parseLiveHomePayloadStatic(Object? raw, List<HomeSection> into) {
+    ModuleWebViewRuntime()._parseLiveHomePayload(raw, into);
   }
   static bool _looksEmptyFeedStatic(Object? raw) =>
       ModuleWebViewRuntime()._looksEmptyFeed(raw);
@@ -1195,7 +1327,25 @@ bool moduleLiveFeedIsEmpty(Object? raw) =>
     ModuleWebViewRuntime().looksEmptyFeed(raw);
 
 void parseModuleLivePayload(Object? raw, List<HomeSection> into) =>
-    ModuleWebViewRuntime().parseHomePayload(raw, into);
+    ModuleWebViewRuntime().parseLiveHomePayload(raw, into);
+
+void parseModuleLiveHomePayload(Object? raw, List<HomeSection> into) =>
+    ModuleWebViewRuntime().parseLiveHomePayload(raw, into);
+
+void parseLiveHomePayload(Object? raw, List<HomeSection> into) =>
+    ModuleWebViewRuntime().parseLiveHomePayload(raw, into);
+
+List<HomeSection> groupModuleLivePayload(Object? raw) {
+  final into = <HomeSection>[];
+  ModuleWebViewRuntime().parseLiveHomePayload(raw, into);
+  return into;
+}
+
+List<HomeSection> groupModuleLiveSections(Object? raw) =>
+    groupModuleLivePayload(raw);
+
+List<HomeSection> groupModuleLiveItems(Object? raw) =>
+    groupModuleLivePayload(raw);
 
 HomeSection? parseModuleLiveSection(Object? value) =>
     ModuleWebViewRuntime().parseSection(value);

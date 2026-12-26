@@ -119,6 +119,66 @@ void main() {
     expect(sections.first.items.length, 1);
   });
 
+  test('module live payload groups items by their category into named rows', () {
+    final sections = <HomeSection>[];
+    parseModuleLivePayload(
+      <String, dynamic>{
+        'Home': <dynamic>[
+          <String, dynamic>{'title': 'BBC News UK HD', 'url': '/bbc', 'category': 'News'},
+          <String, dynamic>{'title': 'Channel 4', 'url': '/c4', 'category': 'News'},
+          <String, dynamic>{'title': 'Top Gear', 'url': '/tg', 'category': 'Movies'},
+        ],
+      },
+      sections,
+    );
+    expect(sections.length, 2);
+    expect(sections.map((s) => s.title).toList(), containsAll(<String>['News', 'Movies']));
+    expect(
+      sections.firstWhere((s) => s.title == 'News').items.length,
+      2,
+    );
+  });
+
+  test('module live payload keeps an item with no category in a Home row', () {
+    final sections = <HomeSection>[];
+    parseModuleLivePayload(
+      <String, dynamic>{
+        'items': <dynamic>[
+          <String, dynamic>{'title': 'Mystery Channel', 'url': '/m'},
+        ],
+      },
+      sections,
+    );
+    expect(sections, hasLength(1));
+    expect(sections.first.title, 'Home');
+    expect(sections.first.items, hasLength(1));
+    expect(sections.first.items.first.title, 'Mystery Channel');
+  });
+
+  test('module live payload preserves explicit live sections', () {
+    final sections = <HomeSection>[];
+    parseModuleLivePayload(
+      <String, dynamic>{
+        'sections': <dynamic>[
+          <String, dynamic>{
+            'title': 'News',
+            'items': <dynamic>[
+              <String, dynamic>{'title': 'BBC News UK HD', 'url': '/bbc'},
+            ],
+          },
+          <String, dynamic>{
+            'title': 'Sports',
+            'items': <dynamic>[
+              <String, dynamic>{'title': 'Match', 'url': '/m'},
+            ],
+          },
+        ],
+      },
+      sections,
+    );
+    expect(sections.map((s) => s.title).toList(), <String>['News', 'Sports']);
+  });
+
   test('contentFromMedia still works', () {
     const item = MediaItem(
       id: 'x',
