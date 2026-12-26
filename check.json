@@ -1,12 +1,11 @@
 {
-  "version": "0.5.11",
-  "build": 10386,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.11/Vesper-Player-v0.5.11.apk",
-  "sha256": "63709ecb8703b7d626088d56bf7e82aac9286cff52a4153b6a987a430e0e4ae5",
-  "sizeBytes": 166100884,
+  "version": "0.5.12",
+  "build": 10387,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.12/Vesper-Player-v0.5.12.apk",
+  "sha256": "c326953fd04731fa15c60b83068d1d06a5cf178b16b863dee343797fdc62abae",
+  "sizeBytes": 166100889,
   "changelog": [
-    "Fix StrictMode compile errors in MainActivity",
-    "v0.5.11: live filters side panel, language dropdown, ANR and resume fixes",
-    "Refresh check.json for v0.5.10 [skip ci]"
+    "v0.5.12: download resolution, quality picker, live stream headers, search overlap",
+    "Refresh check.json for v0.5.11 [skip ci]"
   ]
 }
