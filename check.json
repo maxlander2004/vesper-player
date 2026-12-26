@@ -1,8 +1,12 @@
 {
-  "version": "0.5.1",
-  "build": 10374,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.1/Vesper-Player-v0.5.1.apk",
-  "sha256": "22478ee5a814d1dae25c3b0c4cada70b26688e5f8b50bd85f20cf4a4af0fe943",
-  "sizeBytes": 166051585,
-  "changelog": []
+  "version": "0.5.2",
+  "build": 10375,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.2/Vesper-Player-v0.5.2.apk",
+  "sha256": "62f4832d148d85965b88ba838cca328a2eb011cd12f102d66967dc6a83296c51",
+  "sizeBytes": 166067967,
+  "changelog": [
+    "v0.5.2: fix live TV offline, seek errors, module categories",
+    "Refresh check.json for v0.5.1 [skip ci]",
+    "Refresh check.json for v0.5.1 [skip ci]"
+  ]
 }
