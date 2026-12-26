@@ -118,37 +118,13 @@ Map<String, String> playbackHeaders(Map<String, String> pluginHeaders, String ur
         '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
   );
 
-  if (!pluginHadReferer &&
-      !result.keys.any((k) => k.toLowerCase() == 'referer')) {
-    final uri = Uri.tryParse(url);
-    if (uri != null && uri.host.isNotEmpty) {
-      result['Referer'] = '${uri.scheme}://${uri.host}/';
-    }
+  // Only keep Referer/Origin that the plugin actually supplied. Synthesizing
+  // them from the stream URL sends the wrong host to AES-128 key servers and
+  // to other hosts in the playlist.
+  if (!pluginHadReferer) {
+    result.removeWhere((k, _) => k.toLowerCase() == 'referer');
   }
-
-  // Only send Origin when the plugin supplied it or a Referer exists.
-  final refererExists = result.keys.any((k) => k.toLowerCase() == 'referer');
-  if (pluginHadOrigin || refererExists) {
-    if (!result.keys.any((k) => k.toLowerCase() == 'origin')) {
-      String? origin;
-      if (pluginHadReferer) {
-        final ref = pluginHeaders.entries
-            .firstWhere((e) => e.key.toLowerCase() == 'referer')
-            .value;
-        final ru = Uri.tryParse(ref);
-        if (ru != null && ru.host.isNotEmpty) {
-          origin = '${ru.scheme}://${ru.host}';
-        }
-      }
-      origin ??= (Uri.tryParse(url)?.host.isNotEmpty == true)
-          ? '${Uri.parse(url).scheme}://${Uri.parse(url).host}'
-          : null;
-      if (origin != null) result['Origin'] = origin;
-    }
-  }
-  // If plugin did not supply Origin and no Referer existed originally, ensure
-  // we did not synthesize an Origin from a defaulted Referer.
-  if (!pluginHadOrigin && !pluginHadReferer) {
+  if (!pluginHadOrigin) {
     result.removeWhere((k, _) => k.toLowerCase() == 'origin');
   }
   return result;

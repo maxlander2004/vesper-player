@@ -64,14 +64,11 @@ String shortPlaybackError(String raw) {
       lower.contains('handshake')) {
     return 'Secure connection failed.';
   }
-  if (lower.contains('403')) {
-    return 'The server refused this stream (403).';
-  }
-  if (lower.contains('401')) {
-    return 'The server requires authentication (401).';
+  if (lower.contains('403') || lower.contains('401')) {
+    return 'This channel is blocked';
   }
   if (lower.contains('404') || lower.contains('410')) {
-    return 'This stream link expired. Try another source.';
+    return 'This link is dead';
   }
   if (lower.contains('connection reset') ||
       lower.contains('input/output error') ||

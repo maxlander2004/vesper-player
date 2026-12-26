@@ -526,10 +526,10 @@ class SearchScreenState extends State<SearchScreen> {
           else
             SliverToBoxAdapter(
               child: SizedBox(
-                height: 170,
+                height: 196,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                   itemCount: blocks[id]!.items.length > 6
                       ? 7
                       : blocks[id]!.items.length,
@@ -1733,7 +1733,7 @@ class _PluginRowHeader extends StatelessWidget {
     return InkWell(
       onTap: (loading || error != null) ? null : onTap,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 12, 6),
+        padding: const EdgeInsets.fromLTRB(16, 16, 12, 8),
         child: Row(
           children: [
             Expanded(

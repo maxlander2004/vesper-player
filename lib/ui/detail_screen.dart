@@ -610,6 +610,7 @@ class _DetailScreenState extends State<DetailScreen> {
         pageUrl: widget.item.id,
         episodeId: episodeId,
         episodeLabel: episodeLabel,
+        autoPopSingleQuality: false,
       ),
     );
   }
@@ -791,37 +792,23 @@ class _DetailScreenState extends State<DetailScreen> {
       setState(() => _busy = false);
       if (sources.isEmpty) {
         final reasons = (routed?.attempts ?? const <PluginAttempt>[])
-            .where((a) => !a.ok)
+            .where((a) => !a.ok && a.reason != 'no close match')
             .map((a) => '${a.label}: ${a.reason}')
             .toList(growable: false);
         showSnack(
           context,
           reasons.isEmpty
-              ? 'No downloadable source for this episode.'
+              ? 'No downloadable source for this episode in ${widget.module.name}.'
               : 'No plugin returned a source:\n${reasons.join('\n')}',
         );
         return;
       }
       _SourceChoice? choice;
-      if (kDirectQualityPicker &&
-          sources.length == 1 &&
-          !sources.first.isHls) {
-        final source = sources.first;
-        final probe = await _probeSource(source, episodeId: episode.id);
-        if (!mounted) return;
-        choice = _SourceChoice(
-          source: source,
-          probe: probe,
-          alternates: const <StreamSource>[],
-          variant: null,
-        );
-      } else {
-        choice = await _pickSource(
-          sources,
-          episodeLabel: episode.title,
-          episodeId: episode.id,
-        );
-      }
+      choice = await _pickSource(
+        sources,
+        episodeLabel: episode.title,
+        episodeId: episode.id,
+      );
       if (choice == null || !mounted) return;
       final reason = choice.variant?.reason ?? '';
       if (reason.isNotEmpty) {
@@ -1013,6 +1000,7 @@ class _DetailScreenState extends State<DetailScreen> {
     List<Episode> episodes,
     int limit,
   ) async {
+    final state = context.read<AppState>();
     final results = List<(Episode, List<StreamSource>)>.generate(
       episodes.length,
       (i) => (episodes[i], const <StreamSource>[]),
@@ -1024,7 +1012,17 @@ class _DetailScreenState extends State<DetailScreen> {
         final index = next++;
         if (index >= episodes.length) return;
         final episode = episodes[index];
-        final sources = await _sourcesWithRetry(widget.item, episode);
+        var sources = await _sourcesWithRetry(widget.item, episode);
+        if (sources.isEmpty && state.backupPlugins) {
+          final routed = await state.router.routeSources(
+            _detail?.title ?? widget.item.title,
+            episodeNumber: episode.number,
+            scope: state.downloadPluginScope,
+          );
+          if (routed != null && routed.sources.isNotEmpty) {
+            sources = routed.sources;
+          }
+        }
         results[index] = (episode, sources);
       }
     }
@@ -2262,7 +2260,7 @@ class SourcePickerSheet extends StatefulWidget {
     this.episodeId,
     this.episodeLabel,
     this.directQualityPicker = kDirectQualityPicker,
-    this.autoPopSingleQuality = true,
+    this.autoPopSingleQuality = false,
   });
 
   final List<StreamSource> sources;
@@ -2675,10 +2673,13 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
   }
 
   String _sizesSubtitle(List<_QualityEntry> entries) {
-    if (entries.any((e) => !e.loading && (!e.available || e.total <= 0))) {
+    if (entries.any((e) => e.loading)) {
+      return 'Sizes load as each quality answers.';
+    }
+    if (entries.any((e) => !e.available || e.total <= 0)) {
       return 'Some sizes are unknown.';
     }
-    if (entries.any((e) => e.available && e.isEstimate)) {
+    if (entries.any((e) => e.isEstimate)) {
       return 'Sizes are estimates until the download starts.';
     }
     return 'Sizes are final.';
@@ -2926,7 +2927,7 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
       final row = _bestRowIn(matches, q);
       final probe = row.resultFor(q);
       var loading = row.loading && probe == null;
-      var available = probe?.ok == true;
+      var available = probe == null || probe.ok == true;
       var total = probe?.hasSize == true ? probe!.total : 0;
       var estimate = probe?.isEstimate ?? false;
       String? audioTag;
@@ -2936,7 +2937,8 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
           final dub = _rowForAudio(rows, q, 'dub');
           final subProbe = sub?.resultFor(q);
           final dubProbe = dub?.resultFor(q);
-          available = subProbe?.ok == true || dubProbe?.ok == true;
+          available = (subProbe == null || subProbe.ok == true) ||
+              (dubProbe == null || dubProbe.ok == true);
           loading = (sub?.loading ?? false) || (dub?.loading ?? false);
           total = (subProbe?.hasSize == true ? subProbe!.total : 0) +
               (dubProbe?.hasSize == true ? dubProbe!.total : 0);
