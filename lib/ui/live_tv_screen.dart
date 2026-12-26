@@ -42,6 +42,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
   List<HomeSection> _sections = const <HomeSection>[];
   List<String> _countries = const <String>[];
   List<String> _languages = const <String>[];
+  Map<String, int> _languageCounts = const <String, int>{};
   Set<String> _favouriteIds = const <String>{};
   List<LiveChannel> _filtered = const <LiveChannel>[];
   int _visibleCount = 300;
@@ -130,6 +131,11 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
       _selectedSourceId = _sources.isEmpty ? null : _sources.first.id;
     }
   }
+
+  int get _activeFilterCount =>
+      (_country != null ? 1 : 0) +
+      (_language != null ? 1 : 0) +
+      (_category != null ? 1 : 0);
 
   LiveSource? get _selectedSource {
     for (final s in _sources) {
@@ -530,6 +536,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
         counts[l] = (counts[l] ?? 0) + 1;
       }
     }
+    _languageCounts = Map<String, int>.unmodifiable(counts);
     _languages = counts.keys.toList(growable: false)
       ..sort((a, b) => (counts[b] ?? 0).compareTo(counts[a] ?? 0));
     if (_language != null && !_languages.contains(_language)) {
@@ -564,6 +571,171 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
       );
     }
     _visibleCount = 300;
+  }
+
+  void _openFilters() {
+    String? draftCountry = _country;
+    String? draftLanguage = _language;
+    String? draftCategory = _category;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final draftFiltered = filterLiveChannels(
+              _channels,
+              country: draftCountry,
+              category: draftCategory,
+              language: draftLanguage,
+              query: _query,
+            );
+            return SafeArea(
+              child: Padding(
+                padding: EdgeInsets.only(
+                  bottom: MediaQuery.of(ctx).viewInsets.bottom,
+                ),
+                child: SizedBox(
+                  height: MediaQuery.of(ctx).size.height * 0.75,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                        child: Text(
+                          'Filters',
+                          style: Theme.of(ctx).textTheme.titleLarge,
+                        ),
+                      ),
+                      Expanded(
+                        child: ListView(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                          children: [
+                            const Text('Country',
+                                style: TextStyle(fontWeight: FontWeight.w600)),
+                            const SizedBox(height: 4),
+                            DropdownButtonFormField<String?>(
+                              // ignore: deprecated_member_use
+                              value: draftCountry,
+                              decoration: const InputDecoration(
+                                labelText: 'Country',
+                                border: OutlineInputBorder(),
+                              ),
+                              items: <DropdownMenuItem<String?>>[
+                                const DropdownMenuItem<String?>(
+                                  value: null,
+                                  child: Text('All countries'),
+                                ),
+                                ..._countries.map(
+                                  (c) => DropdownMenuItem<String?>(
+                                    value: c,
+                                    child: Text(c),
+                                  ),
+                                ),
+                              ],
+                              onChanged: (v) =>
+                                  setSheetState(() => draftCountry = v),
+                            ),
+                            const SizedBox(height: 16),
+                            const Text('Language',
+                                style: TextStyle(fontWeight: FontWeight.w600)),
+                            const SizedBox(height: 4),
+                            DropdownButtonFormField<String?>(
+                              // ignore: deprecated_member_use
+                              value: draftLanguage,
+                              decoration: const InputDecoration(
+                                labelText: 'Language',
+                                border: OutlineInputBorder(),
+                              ),
+                              items: <DropdownMenuItem<String?>>[
+                                const DropdownMenuItem<String?>(
+                                  value: null,
+                                  child: Text('All languages'),
+                                ),
+                                ..._languages.map(
+                                  (l) => DropdownMenuItem<String?>(
+                                    value: l,
+                                    child: Text(
+                                      '$l (${_languageCounts[l] ?? 0})',
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              onChanged: (v) =>
+                                  setSheetState(() => draftLanguage = v),
+                            ),
+                            const SizedBox(height: 16),
+                            const Text('Category',
+                                style: TextStyle(fontWeight: FontWeight.w600)),
+                            const SizedBox(height: 4),
+                            DropdownButtonFormField<String?>(
+                              // ignore: deprecated_member_use
+                              value: draftCategory,
+                              decoration: const InputDecoration(
+                                labelText: 'Category',
+                                border: OutlineInputBorder(),
+                              ),
+                              items: <DropdownMenuItem<String?>>[
+                                const DropdownMenuItem<String?>(
+                                  value: null,
+                                  child: Text('All'),
+                                ),
+                                ..._liveCategories.map(
+                                  (c) => DropdownMenuItem<String?>(
+                                    value: c,
+                                    child: Text(c),
+                                  ),
+                                ),
+                              ],
+                              onChanged: (v) =>
+                                  setSheetState(() => draftCategory = v),
+                            ),
+                            const SizedBox(height: 12),
+                            Text('${draftFiltered.length} matches'),
+                          ],
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                        child: Row(
+                          children: [
+                            TextButton(
+                              onPressed: () {
+                                setState(() {
+                                  _country = null;
+                                  _language = null;
+                                  _category = null;
+                                  _updateDerived();
+                                });
+                                Navigator.of(ctx).pop();
+                              },
+                              child: const Text('Clear'),
+                            ),
+                            const Spacer(),
+                            FilledButton(
+                              onPressed: () {
+                                setState(() {
+                                  _country = draftCountry;
+                                  _language = draftLanguage;
+                                  _category = draftCategory;
+                                  _updateDerived();
+                                });
+                                Navigator.of(ctx).pop();
+                              },
+                              child: const Text('Apply'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   Future<void> _addSource() async {
@@ -825,9 +997,6 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
     if (_favouriteIds != favourites) {
       _favouriteIds = favourites;
     }
-    if (_countries.isEmpty && _channels.isNotEmpty) {
-      _updateDerived();
-    }
     final filtered = _filtered.isEmpty && _channels.isNotEmpty
         ? filterLiveChannels(_channels,
             country: _country, category: _category, query: _query)
@@ -1005,126 +1174,21 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
                   SliverToBoxAdapter(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                      child: SizedBox(
-                        height: 40,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: _countries.length + 1,
-                          separatorBuilder: (_, __) =>
-                              const SizedBox(width: 6),
-                          itemBuilder: (context, i) {
-                            if (i == 0) {
-                              return ChoiceChip(
-                                label: const Text('All countries'),
-                                selected: _country == null,
-                                onSelected: (_) {
-                                  setState(() {
-                                    _country = null;
-                                    _updateDerived();
-                                  });
-                                },
-                              );
-                            }
-                            final c = _countries[i - 1];
-                            return ChoiceChip(
-                              label: Text(c),
-                              selected: _country == c,
-                              onSelected: (_) {
-                                setState(() {
-                                  _country = c;
-                                  _updateDerived();
-                                });
-                              },
-                            );
-                          },
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (_languages.isNotEmpty)
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                        child: Row(
-                          children: [
-                            const Text('Language',
-                                style: TextStyle(fontWeight: FontWeight.w600)),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: SizedBox(
-                                height: 40,
-                                child: ListView.separated(
-                                  scrollDirection: Axis.horizontal,
-                                  itemCount: _languages.length + 1,
-                                  separatorBuilder: (_, __) =>
-                                      const SizedBox(width: 6),
-                                  itemBuilder: (context, i) {
-                                    if (i == 0) {
-                                      return ChoiceChip(
-                                        label: const Text('All languages'),
-                                        selected: _language == null,
-                                        onSelected: (_) {
-                                          setState(() {
-                                            _language = null;
-                                            _updateDerived();
-                                          });
-                                        },
-                                      );
-                                    }
-                                    final l = _languages[i - 1];
-                                    return ChoiceChip(
-                                      label: Text(l),
-                                      selected: _language == l,
-                                      onSelected: (_) {
-                                        setState(() {
-                                          _language = l;
-                                          _updateDerived();
-                                        });
-                                      },
-                                    );
-                                  },
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                      child: Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
+                      child: Row(
                         children: [
-                          ChoiceChip(
-                            label: const Text('All'),
-                            selected: _category == null,
-                            onSelected: (_) {
-                              setState(() {
-                                _category = null;
-                                _updateDerived();
-                              });
-                            },
+                          Badge.count(
+                            count: _activeFilterCount,
+                            isLabelVisible: _activeFilterCount > 0,
+                            child: FilledButton.tonalIcon(
+                              onPressed: _openFilters,
+                              icon: const Icon(Icons.filter_list),
+                              label: const Text('Filters'),
+                            ),
                           ),
-                          ..._liveCategories.map((c) => ChoiceChip(
-                                label: Text(c),
-                                selected: _category == c,
-                                onSelected: (_) {
-                                  setState(() {
-                                    _category = c;
-                                    _updateDerived();
-                                  });
-                                },
-                              )),
+                          const SizedBox(width: 12),
+                          Text('${filtered.length} matches'),
                         ],
                       ),
-                    ),
-                  ),
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                      child: Text('${filtered.length} matches'),
                     ),
                   ),
                   if (_loading && _channels.isEmpty)
