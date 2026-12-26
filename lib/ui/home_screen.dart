@@ -499,51 +499,6 @@ class _HomeScreenState extends State<HomeScreen>
   List<ContentItem> get _allItems =>
       _sections.expand((s) => s.items).toList(growable: false);
 
-  /// Netflix-style rows derived from everything the plugin returned, so Home
-  /// keeps its shape (Top 10, Movies, TV Shows, genre rows) even when the
-  /// plugin only sends a flat feed.
-  List<HomeSection> get _derivedSections {
-    final all = _allItems;
-    if (all.isEmpty) return const <HomeSection>[];
-    final out = <HomeSection>[];
-    final top10 = (List<ContentItem>.from(all)
-          ..sort((a, b) => (b.rating ?? 0).compareTo(a.rating ?? 0)))
-        .take(10)
-        .toList(growable: false);
-    if (top10.length >= 3) {
-      out.add(HomeSection(title: 'Top 10', items: top10));
-    }
-    final movies = all.where((i) => i.type == 'movie').toList(growable: false);
-    if (movies.length >= 3) {
-      out.add(HomeSection(title: 'Movies', items: movies));
-    }
-    final shows = all.where((i) => i.isSeries).toList(growable: false);
-    if (shows.length >= 3) {
-      out.add(HomeSection(title: 'TV Shows', items: shows));
-    }
-    final genres = <String>{};
-    for (final i in all) {
-      genres.addAll(i.genres);
-    }
-    for (final genre in genres) {
-      final items =
-          all.where((i) => i.genres.contains(genre)).toList(growable: false);
-      if (items.length >= 3) {
-        out.add(HomeSection(title: genre, items: items));
-      }
-    }
-    return out;
-  }
-
-  /// Plugin rows plus any derived rows whose title is not already present.
-  List<HomeSection> get _displaySections {
-    final existing = _sections.map((s) => s.title.toLowerCase()).toSet();
-    final extra = _derivedSections
-        .where((s) => !existing.contains(s.title.toLowerCase()))
-        .toList(growable: false);
-    return <HomeSection>[..._sections, ...extra];
-  }
-
   void _openSettings() {
     Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const SettingsScreen()),
@@ -590,9 +545,12 @@ class _HomeScreenState extends State<HomeScreen>
     }
 
     final active = manager.active;
-    final hasSections = _displaySections.isNotEmpty;
+    final moduleId = active?.id;
+    final hasSections = _sections.isNotEmpty;
 
-    return Stack(
+    return Container(
+      color: const Color(0xFF0B0C10),
+      child: Stack(
       children: [
         FadeTransition(
           opacity: _opacity,
@@ -646,13 +604,16 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
                 )
               else ...[
-                for (final section in _displaySections)
+                for (final section in _sections)
                   SliverToBoxAdapter(
                     child: _ContentRow(
                       title: section.title,
                       items: section.items,
                       onOpenFull: () => _openSection(section),
                       onItemTap: _openDetail,
+                      isSaved: (item) =>
+                          moduleId != null && state.isSaved(moduleId, item.id),
+                      onSave: _saveItem,
                     ),
                   ),
               ],
@@ -661,6 +622,44 @@ class _HomeScreenState extends State<HomeScreen>
           ),
         ),
         ),
+        if (hasSections)
+          Positioned(
+            top: 8,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: Material(
+                color: const Color(0xFFFF8C00),
+                borderRadius: BorderRadius.circular(24),
+                child: InkWell(
+                  onTap: () => _scrollController.animateTo(
+                    0,
+                    duration: const Duration(milliseconds: 300),
+                    curve: Curves.easeOut,
+                  ),
+                  borderRadius: BorderRadius.circular(24),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.arrow_upward, color: Colors.white, size: 16),
+                        SizedBox(width: 6),
+                        Text(
+                          'Back to top',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         if (widget.isActive)
           Positioned(
             right: 16,
@@ -671,6 +670,7 @@ class _HomeScreenState extends State<HomeScreen>
             ),
           ),
       ],
+    ),
     );
   }
 }
@@ -1298,12 +1298,16 @@ class _ContentRow extends StatelessWidget {
     required this.items,
     required this.onOpenFull,
     required this.onItemTap,
+    this.isSaved,
+    this.onSave,
   });
 
   final String title;
   final List<ContentItem> items;
   final VoidCallback onOpenFull;
   final void Function(ContentItem) onItemTap;
+  final bool Function(ContentItem)? isSaved;
+  final void Function(ContentItem)? onSave;
 
   @override
   Widget build(BuildContext context) {
@@ -1319,26 +1323,24 @@ class _ContentRow extends StatelessWidget {
                 Expanded(
                   child: Text(
                     title,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
-                TextButton.icon(
+                IconButton(
+                  tooltip: 'See all',
+                  icon: const Icon(Icons.chevron_right,
+                      color: Color(0xFFFF8C00), size: 22),
                   onPressed: onOpenFull,
-                  icon: const Icon(Icons.chevron_right, size: 18),
-                  iconAlignment: IconAlignment.end,
-                  label: const Text('See all'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: Colors.white70,
-                    textStyle: const TextStyle(fontSize: 12.5),
-                  ),
                 ),
               ],
             ),
           ),
           SizedBox(
-            height: 230,
+            height: 260,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -1346,11 +1348,95 @@ class _ContentRow extends StatelessWidget {
               separatorBuilder: (_, __) => const SizedBox(width: 10),
               itemBuilder: (context, index) {
                 final item = items[index];
-                return PosterCard(
-                  title: item.title,
-                  imageUrl: item.poster,
+                final saved = isSaved?.call(item) ?? false;
+                return SizedBox(
                   width: 120,
-                  onTap: () => onItemTap(item),
+                  child: GestureDetector(
+                    onTap: () => onItemTap(item),
+                    child: Stack(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: AspectRatio(
+                            aspectRatio: 2 / 3,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                if (item.poster != null &&
+                                    item.poster!.isNotEmpty)
+                                  Image.network(
+                                    item.poster!,
+                                    fit: BoxFit.cover,
+                                    cacheWidth: 360,
+                                    errorBuilder: (_, __, ___) =>
+                                        Container(
+                                          color: const Color(0xFF1C1E27),
+                                        ),
+                                  )
+                                else
+                                  Container(
+                                    color: const Color(0xFF1C1E27),
+                                  ),
+                                Container(
+                                  decoration: const BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: [
+                                        Colors.transparent,
+                                        Colors.black87,
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  left: 8,
+                                  right: 8,
+                                  bottom: 8,
+                                  child: Text(
+                                    item.title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 12,
+                                      shadows: [
+                                        Shadow(
+                                            blurRadius: 4,
+                                            color: Colors.black),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          right: 6,
+                          bottom: 34,
+                          child: Material(
+                            color: Colors.black54,
+                            shape: const CircleBorder(),
+                            child: IconButton(
+                              tooltip: 'Add to Library',
+                              iconSize: 16,
+                              icon: Icon(
+                                saved ? Icons.favorite : Icons.favorite_border,
+                                color: saved
+                                    ? const Color(0xFFFF8C00)
+                                    : Colors.white,
+                              ),
+                              onPressed: onSave == null
+                                  ? null
+                                  : () => onSave!(item),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 );
               },
             ),

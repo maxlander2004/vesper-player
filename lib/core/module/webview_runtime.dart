@@ -585,7 +585,7 @@ class ModuleWebViewRuntime implements ModuleRuntime {
             map['name'] ??
             map['label'] ??
             map['heading'] ??
-            'Section')
+            'Latest')
         .toString();
     final rawItems = map['items'] ??
         map['results'] ??

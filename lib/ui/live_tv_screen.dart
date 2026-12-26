@@ -53,6 +53,10 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
   DateTime? _lastFetch;
   int _loadToken = 0;
   LastWatchedLiveChannel? _lastWatched;
+  String _moduleQuery = '';
+  List<ContentItem> _moduleSearchResults = const <ContentItem>[];
+  Timer? _moduleSearchDebounce;
+  bool _moduleSearching = false;
 
   @override
   void initState() {
@@ -74,6 +78,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
   @override
   void dispose() {
     _searchDebounce?.cancel();
+    _moduleSearchDebounce?.cancel();
     try {
       context.read<AppState>().removeListener(_onAppStateChange);
     } catch (_) {}
@@ -255,6 +260,8 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
 
   Widget _buildModuleContent() {
     final sections = _sections;
+    final searching = _moduleQuery.trim().isNotEmpty;
+    final results = searching ? _moduleSearchResults : const <ContentItem>[];
     return Column(
       children: [
         if (_loading) const LinearProgressIndicator(minHeight: 2),
@@ -280,6 +287,8 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
                       _sections = const <HomeSection>[];
                       _loading = true;
                       _error = null;
+                      _moduleQuery = '';
+                      _moduleSearchResults = const <ContentItem>[];
                       _updateDerived();
                     });
                     unawaited(context
@@ -306,12 +315,40 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
             ],
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: TextField(
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.search),
+              hintText: 'Search channels',
+              border: OutlineInputBorder(),
+            ),
+            onChanged: _onModuleSearchChanged,
+          ),
+        ),
         Expanded(
           child: RefreshIndicator(
             onRefresh: () => _load(force: true),
             child: ListView(
               children: [
-                if (sections.isEmpty && _loading)
+                if (_moduleSearching)
+                  const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else if (searching) ...[
+                  if (results.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Center(child: Text('No channels found.')),
+                    )
+                  else
+                    for (final item in results)
+                      ListTile(
+                        title: Text(item.title),
+                        onTap: () => unawaited(_openModuleLive(item)),
+                      ),
+                ] else if (sections.isEmpty && _loading)
                   const Padding(
                     padding: EdgeInsets.all(24),
                     child: Center(child: CircularProgressIndicator()),
@@ -340,6 +377,69 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
         ),
       ],
     );
+  }
+
+  void _onModuleSearchChanged(String v) {
+    _moduleSearchDebounce?.cancel();
+    _moduleSearchDebounce = Timer(
+      const Duration(milliseconds: 250),
+      () async {
+        if (!mounted) return;
+        final q = v.trim().toLowerCase();
+        setState(() {
+          _moduleQuery = v;
+          _moduleSearching = false;
+        });
+        final liveItems = <ContentItem>[
+          for (final section in _sections)
+            for (final item in section.items)
+              item,
+        ];
+        List<ContentItem> filtered = q.isEmpty
+            ? liveItems
+            : liveItems
+                .where((it) => it.title.toLowerCase().contains(q))
+                .toList(growable: false);
+        // Try the module's own search when it covers live items.
+        if (q.isNotEmpty) {
+          final source = _selectedSource;
+          if (source != null && source.type == 'module') {
+            try {
+              final state = context.read<AppState>();
+              InstalledModule? module;
+              for (final m in state.installed) {
+                if (m.moduleId == source.url) {
+                  module = m;
+                  break;
+                }
+              }
+              if (module != null) {
+                final runtime = await state.runtimeFor(module);
+                try {
+                  final found = await runtime.search(v);
+                  final liveFound = found
+                      .map(contentFromMedia)
+                      .toList(growable: false);
+                  if (liveFound.isNotEmpty) filtered = liveFound;
+                } catch (_) {
+                  // Module has no search; keep local filter.
+                }
+              }
+            } catch (_) {
+              // Fall back to local filtering.
+            }
+          }
+        }
+        if (!mounted) return;
+        setState(() {
+          _moduleSearchResults = filtered;
+        });
+      },
+    );
+    // Show searching state immediately for responsiveness.
+    if (v.trim().isNotEmpty) {
+      setState(() => _moduleSearching = false);
+    }
   }
 
   Future<void> _openModuleLive(ContentItem channel) async {

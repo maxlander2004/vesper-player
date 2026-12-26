@@ -183,7 +183,7 @@ void main() {
     const item = MediaItem(
       id: 'x',
       title: 'X',
-      payload: const <String, dynamic>{'type': 'movie'},
+      payload: <String, dynamic>{'type': 'movie'},
     );
     final c = contentFromMedia(item);
     expect(c.title, 'X');
