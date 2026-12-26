@@ -1,11 +1,11 @@
 {
-  "version": "0.5.9",
-  "build": 10383,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.9/Vesper-Player-v0.5.9.apk",
-  "sha256": "72043f8e076fdab61b79c4c4087bf10ea5a1d799d352fa9291fbe0d6d3fc7bf8",
-  "sizeBytes": 166100864,
+  "version": "0.5.10",
+  "build": 10384,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.10/Vesper-Player-v0.5.10.apk",
+  "sha256": "4205d0446f3dcb5ce6a2624cc84f12b6c9563e20207d607b7255936decc1835a",
+  "sizeBytes": 166100850,
   "changelog": [
-    "v0.5.9: CineVault Home rows and startup ANR fixes",
-    "Refresh check.json for v0.5.8 [skip ci]"
+    "v0.5.10: remove hero top-left play button, blue Watch pill and hero accents",
+    "Refresh check.json for v0.5.9 [skip ci]"
   ]
 }
