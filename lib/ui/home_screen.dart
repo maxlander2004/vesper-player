@@ -505,62 +505,42 @@ class _HomeScreenState extends State<HomeScreen>
     return all.take(10).toList(growable: false);
   }
 
-  Future<void> _openSourcePicker() async {
-    final manager = context.read<PluginManager>();
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: const Color(0xFF1A1A1A),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 12),
-                  decoration: BoxDecoration(
-                    color: Colors.white24,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const Text(
-                'Installed plugins',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
-              ),
-              const SizedBox(height: 8),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 320),
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    for (final plugin in manager.plugins)
-                      ListTile(
-                        leading: Icon(plugin.icon, color: Colors.white70),
-                        title: Text(plugin.name),
-                        trailing: plugin.id == manager.active?.id
-                            ? const Icon(Icons.check, color: Color(0xFF2979FF))
-                            : null,
-                        onTap: () {
-                          Navigator.of(ctx).pop();
-                          unawaited(manager.select(plugin.id));
-                        },
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+  List<({String title, List<ContentItem> items, bool numbered})>
+      get _derivedRows {
+    final all = _allItems;
+    final rows = <({String title, List<ContentItem> items, bool numbered})>[];
+    final movies = all.where((i) => i.type == 'movie').toList();
+    if (movies.isNotEmpty) {
+      rows.add((
+        title: 'Top 10 Movies Today',
+        items: movies.take(10).toList(growable: false),
+        numbered: true,
+      ));
+    }
+    final best2026 =
+        all.where((i) => i.type == 'movie' && i.year == 2026).toList();
+    if (best2026.isNotEmpty) {
+      rows.add((
+        title: 'Best 2026 Movies',
+        items: best2026,
+        numbered: false,
+      ));
+    }
+    for (final genre in const <String>[
+      'Horror',
+      'Sci-Fi',
+      'Adventure',
+      'Action',
+    ]) {
+      final items = all
+          .where((i) => i.genres
+              .any((g) => g.toLowerCase() == genre.toLowerCase()))
+          .toList();
+      if (items.isNotEmpty) {
+        rows.add((title: genre, items: items, numbered: false));
+      }
+    }
+    return rows;
   }
 
   void _openSettings() {
@@ -627,13 +607,10 @@ class _HomeScreenState extends State<HomeScreen>
                 SliverToBoxAdapter(
                   child: _Hero(
                     items: _featuredItems,
-                    active: active,
-                    manager: manager,
                     state: state,
                     moduleId: moduleId,
                     onOpen: _openDetail,
                     onSave: _saveItem,
-                    onOpenSourcePicker: _openSourcePicker,
                   ),
                 ),
               if (_topTenItems.isNotEmpty)
@@ -652,6 +629,29 @@ class _HomeScreenState extends State<HomeScreen>
                     entries: state.continueWatching,
                     onOpen: _openContinueWatching,
                   ),
+                ),
+              for (final row in _derivedRows)
+                SliverToBoxAdapter(
+                  child: row.numbered
+                      ? _TopTenRow(
+                          items: row.items,
+                          title: row.title,
+                          onItemTap: _openDetail,
+                          isSaved: (item) =>
+                              moduleId != null && state.isSaved(moduleId, item.id),
+                          onSave: _saveItem,
+                        )
+                      : _ContentRow(
+                          title: row.title,
+                          items: row.items,
+                          onOpenFull: () => _openSection(
+                            HomeSection(title: row.title, items: row.items),
+                          ),
+                          onItemTap: _openDetail,
+                          isSaved: (item) =>
+                              moduleId != null && state.isSaved(moduleId, item.id),
+                          onSave: _saveItem,
+                        ),
                 ),
               if (_loading && !hasSections)
                 const SliverToBoxAdapter(child: _SkeletonRows())
@@ -701,44 +701,6 @@ class _HomeScreenState extends State<HomeScreen>
           ),
         ),
         ),
-        if (hasSections)
-          Positioned(
-            top: 8,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: Material(
-                color: const Color(0xFFFF8C00),
-                borderRadius: BorderRadius.circular(24),
-                child: InkWell(
-                  onTap: () => _scrollController.animateTo(
-                    0,
-                    duration: const Duration(milliseconds: 300),
-                    curve: Curves.easeOut,
-                  ),
-                  borderRadius: BorderRadius.circular(24),
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.arrow_upward, color: Colors.white, size: 16),
-                        SizedBox(width: 6),
-                        Text(
-                          'Back to top',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
         if (widget.isActive)
           Positioned(
             right: 16,
@@ -1529,23 +1491,17 @@ class _ContentRow extends StatelessWidget {
 class _Hero extends StatefulWidget {
   const _Hero({
     required this.items,
-    required this.active,
-    required this.manager,
     required this.state,
     required this.moduleId,
     required this.onOpen,
     required this.onSave,
-    required this.onOpenSourcePicker,
   });
 
   final List<ContentItem> items;
-  final Plugin? active;
-  final PluginManager manager;
   final AppState state;
   final String? moduleId;
   final void Function(ContentItem) onOpen;
   final void Function(ContentItem) onSave;
-  final VoidCallback onOpenSourcePicker;
 
   @override
   State<_Hero> createState() => _HeroState();
@@ -1559,20 +1515,6 @@ class _HeroState extends State<_Hero> {
   void dispose() {
     _controller.dispose();
     super.dispose();
-  }
-
-  String _kind() {
-    // Derive from module contentType via AppState.
-    if (widget.moduleId == null) return 'Movies & TV';
-    for (final m in widget.state.installed) {
-      if (m.moduleId == widget.moduleId) {
-        final c = m.contentType.toLowerCase();
-        if (c == 'anime') return 'Anime';
-        if (c == 'image') return 'Comics';
-        return 'Movies & TV';
-      }
-    }
-    return 'Movies & TV';
   }
 
   @override
@@ -1631,48 +1573,6 @@ class _HeroState extends State<_Hero> {
                       child: IconButton(
                         icon: const Icon(Icons.play_arrow, color: Colors.white),
                         onPressed: () => widget.onOpen(item),
-                      ),
-                    ),
-                  ),
-                  // Top-centre source pill
-                  Positioned(
-                    top: 12,
-                    left: 0,
-                    right: 0,
-                    child: Center(
-                      child: GestureDetector(
-                        onTap: widget.onOpenSourcePicker,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: Colors.black45,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: Colors.white24),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                widget.active?.icon ?? Icons.extension,
-                                size: 16,
-                                color: Colors.white,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                '${widget.active?.name ?? 'Module'} (${_kind()})',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 12,
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                              const Icon(Icons.keyboard_arrow_down,
-                                  size: 16, color: Colors.white),
-                            ],
-                          ),
-                        ),
                       ),
                     ),
                   ),
@@ -1814,12 +1714,14 @@ class _HeroState extends State<_Hero> {
 class _TopTenRow extends StatelessWidget {
   const _TopTenRow({
     required this.items,
+    this.title = 'Top 10 Today',
     required this.onItemTap,
     required this.isSaved,
     required this.onSave,
   });
 
   final List<ContentItem> items;
+  final String title;
   final void Function(ContentItem) onItemTap;
   final bool Function(ContentItem) isSaved;
   final void Function(ContentItem) onSave;
@@ -1844,9 +1746,9 @@ class _TopTenRow extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                const Text(
-                  'Top 10 Today',
-                  style: TextStyle(
+                Text(
+                  title,
+                  style: const TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w800,
                     color: Colors.white,

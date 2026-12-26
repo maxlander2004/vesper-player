@@ -752,6 +752,8 @@ class AppState extends ChangeNotifier {
   /// pay the load cost. Failures are ignored on purpose: warming is optional and
   /// the real call will surface its own reason.
   Future<void> prewarmPlugin(String moduleId) async {
+    // Defer so the first frame is not blocked by WebView creation.
+    await Future<void>.delayed(const Duration(milliseconds: 500));
     InstalledModule? module;
     for (final m in installed) {
       if (m.moduleId == moduleId) {

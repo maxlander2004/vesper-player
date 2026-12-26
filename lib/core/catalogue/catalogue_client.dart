@@ -57,7 +57,7 @@ class CatalogueClient {
       : _dio = dio ??
             Dio(BaseOptions(
               connectTimeout: const Duration(seconds: 20),
-              receiveTimeout: const Duration(minutes: 2),
+              receiveTimeout: const Duration(seconds: 30),
               headers: const {'User-Agent': 'VesperPlayer/0.1'},
             ));
 
