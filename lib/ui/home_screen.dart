@@ -485,19 +485,83 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  /// The banner rotates through the highest-rated titles on Home, so the hero
-  /// always has something to show even when the first plugin row is empty.
-  List<ContentItem> get _heroItems {
-    final all = _allItems;
-    if (all.isEmpty) return const <ContentItem>[];
-    final sorted = List<ContentItem>.from(all)
-      ..sort((a, b) => (b.rating ?? 0).compareTo(a.rating ?? 0));
-    final picked = sorted.take(6).toList(growable: false);
-    return picked.isEmpty ? all.take(6).toList(growable: false) : picked;
-  }
-
   List<ContentItem> get _allItems =>
       _sections.expand((s) => s.items).toList(growable: false);
+
+  List<ContentItem> get _featuredItems {
+    if (_sections.isEmpty) return const <ContentItem>[];
+    final out = <ContentItem>[];
+    for (final item in _sections.first.items) {
+      if (out.length >= 5) break;
+      if (item.poster == null && item.backdrop == null) continue;
+      out.add(item);
+    }
+    return out;
+  }
+
+  List<ContentItem> get _topTenItems {
+    final all = _allItems;
+    if (all.isEmpty) return const <ContentItem>[];
+    return all.take(10).toList(growable: false);
+  }
+
+  Future<void> _openSourcePicker() async {
+    final manager = context.read<PluginManager>();
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF1A1A1A),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.white24,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const Text(
+                'Installed plugins',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+              ),
+              const SizedBox(height: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 320),
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final plugin in manager.plugins)
+                      ListTile(
+                        leading: Icon(plugin.icon, color: Colors.white70),
+                        title: Text(plugin.name),
+                        trailing: plugin.id == manager.active?.id
+                            ? const Icon(Icons.check, color: Color(0xFF2979FF))
+                            : null,
+                        onTap: () {
+                          Navigator.of(ctx).pop();
+                          unawaited(manager.select(plugin.id));
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   void _openSettings() {
     Navigator.of(context).push(
@@ -559,11 +623,26 @@ class _HomeScreenState extends State<HomeScreen>
           child: CustomScrollView(
             controller: _scrollController,
             slivers: [
-              if (active != null && _heroItems.isNotEmpty)
+              if (_featuredItems.isNotEmpty)
                 SliverToBoxAdapter(
-                  child: _HeroCarousel(
-                    items: _heroItems,
+                  child: _Hero(
+                    items: _featuredItems,
+                    active: active,
+                    manager: manager,
+                    state: state,
+                    moduleId: moduleId,
                     onOpen: _openDetail,
+                    onSave: _saveItem,
+                    onOpenSourcePicker: _openSourcePicker,
+                  ),
+                ),
+              if (_topTenItems.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: _TopTenRow(
+                    items: _topTenItems,
+                    onItemTap: _openDetail,
+                    isSaved: (item) =>
+                        moduleId != null && state.isSaved(moduleId, item.id),
                     onSave: _saveItem,
                   ),
                 ),
@@ -1431,6 +1510,457 @@ class _ContentRow extends StatelessWidget {
                               onPressed: onSave == null
                                   ? null
                                   : () => onSave!(item),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Hero extends StatefulWidget {
+  const _Hero({
+    required this.items,
+    required this.active,
+    required this.manager,
+    required this.state,
+    required this.moduleId,
+    required this.onOpen,
+    required this.onSave,
+    required this.onOpenSourcePicker,
+  });
+
+  final List<ContentItem> items;
+  final Plugin? active;
+  final PluginManager manager;
+  final AppState state;
+  final String? moduleId;
+  final void Function(ContentItem) onOpen;
+  final void Function(ContentItem) onSave;
+  final VoidCallback onOpenSourcePicker;
+
+  @override
+  State<_Hero> createState() => _HeroState();
+}
+
+class _HeroState extends State<_Hero> {
+  final PageController _controller = PageController();
+  int _index = 0;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  String _kind() {
+    // Derive from module contentType via AppState.
+    if (widget.moduleId == null) return 'Movies & TV';
+    for (final m in widget.state.installed) {
+      if (m.moduleId == widget.moduleId) {
+        final c = m.contentType.toLowerCase();
+        if (c == 'anime') return 'Anime';
+        if (c == 'image') return 'Comics';
+        return 'Movies & TV';
+      }
+    }
+    return 'Movies & TV';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = widget.items;
+    final height = MediaQuery.sizeOf(context).height * 0.6;
+    return SizedBox(
+      height: height,
+      width: double.infinity,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          PageView.builder(
+            controller: _controller,
+            itemCount: items.length,
+            onPageChanged: (v) => setState(() => _index = v),
+            itemBuilder: (context, i) {
+              final item = items[i];
+              final image = item.backdrop ?? item.poster;
+              final saved = widget.moduleId != null &&
+                  widget.state.isSaved(widget.moduleId!, item.id);
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (image != null && image.isNotEmpty)
+                    Image.network(
+                      image,
+                      fit: BoxFit.cover,
+                      cacheWidth: 1080,
+                      errorBuilder: (_, __, ___) =>
+                          Container(color: const Color(0xFF1C1E27)),
+                    )
+                  else
+                    Container(color: const Color(0xFF1C1E27)),
+                  Container(
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Color(0x66000000),
+                          Color(0xCC000000),
+                          Color(0xFF0B0C10),
+                        ],
+                        stops: [0.0, 0.6, 1.0],
+                      ),
+                    ),
+                  ),
+                  // Top-left play button
+                  Positioned(
+                    top: 12,
+                    left: 12,
+                    child: Material(
+                      color: Colors.black45,
+                      shape: const CircleBorder(),
+                      child: IconButton(
+                        icon: const Icon(Icons.play_arrow, color: Colors.white),
+                        onPressed: () => widget.onOpen(item),
+                      ),
+                    ),
+                  ),
+                  // Top-centre source pill
+                  Positioned(
+                    top: 12,
+                    left: 0,
+                    right: 0,
+                    child: Center(
+                      child: GestureDetector(
+                        onTap: widget.onOpenSourcePicker,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: Colors.black45,
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: Colors.white24),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                widget.active?.icon ?? Icons.extension,
+                                size: 16,
+                                color: Colors.white,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                '${widget.active?.name ?? 'Module'} (${_kind()})',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 12,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              const Icon(Icons.keyboard_arrow_down,
+                                  size: 16, color: Colors.white),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  // Title, chips, description, buttons
+                  Positioned(
+                    left: 16,
+                    right: 16,
+                    bottom: 16,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          item.year != null
+                              ? '${item.title} (${item.year})'
+                              : item.title,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (item.genres.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            height: 32,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              shrinkWrap: true,
+                              itemCount: item.genres.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(width: 6),
+                              itemBuilder: (context, g) {
+                                return Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black45,
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(
+                                        color: Colors.white54, width: 1),
+                                  ),
+                                  child: Text(
+                                    item.genres[g],
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                        if (item.subtitle != null &&
+                            item.subtitle!.trim().isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            item.subtitle!,
+                            textAlign: TextAlign.center,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 10),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            FilledButton.icon(
+                              onPressed: () => widget.onOpen(item),
+                              icon: const Icon(Icons.play_arrow),
+                              label: const Text('Watch'),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: Colors.white,
+                                foregroundColor: Colors.black,
+                                shape: const StadiumBorder(),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Material(
+                              color: Colors.black45,
+                              shape: const CircleBorder(),
+                              child: IconButton(
+                                icon: Icon(
+                                  saved
+                                      ? Icons.bookmark
+                                      : Icons.bookmark_border,
+                                  color: Colors.white,
+                                ),
+                                onPressed: () => widget.onSave(item),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+          if (items.length > 1)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 4,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  for (var i = 0; i < items.length; i++)
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 250),
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      height: 6,
+                      width: i == _index ? 18 : 6,
+                      decoration: BoxDecoration(
+                        color: i == _index
+                            ? const Color(0xFFFF8C00)
+                            : Colors.white38,
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TopTenRow extends StatelessWidget {
+  const _TopTenRow({
+    required this.items,
+    required this.onItemTap,
+    required this.isSaved,
+    required this.onSave,
+  });
+
+  final List<ContentItem> items;
+  final void Function(ContentItem) onItemTap;
+  final bool Function(ContentItem) isSaved;
+  final void Function(ContentItem) onSave;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            child: Row(
+              children: [
+                Container(
+                  width: 4,
+                  height: 20,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFF8C00),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Text(
+                  'Top 10 Today',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(
+            height: 260,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              itemCount: items.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 10),
+              itemBuilder: (context, index) {
+                final item = items[index];
+                final saved = isSaved(item);
+                final number = index + 1;
+                return SizedBox(
+                  width: 120,
+                  child: GestureDetector(
+                    onTap: () => onItemTap(item),
+                    child: Stack(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: AspectRatio(
+                            aspectRatio: 2 / 3,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                if (item.poster != null &&
+                                    item.poster!.isNotEmpty)
+                                  Image.network(
+                                    item.poster!,
+                                    fit: BoxFit.cover,
+                                    cacheWidth: 360,
+                                    errorBuilder: (_, __, ___) =>
+                                        Container(
+                                          color: const Color(0xFF1C1E27),
+                                        ),
+                                  )
+                                else
+                                  Container(
+                                    color: const Color(0xFF1C1E27),
+                                  ),
+                                Container(
+                                  decoration: const BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: [
+                                        Colors.transparent,
+                                        Colors.black87,
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  left: 8,
+                                  right: 8,
+                                  bottom: 8,
+                                  child: Text(
+                                    item.title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 12,
+                                      shadows: [
+                                        Shadow(
+                                            blurRadius: 4,
+                                            color: Colors.black),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: 4,
+                          bottom: 4,
+                          child: Text(
+                            '$number',
+                            style: TextStyle(
+                              fontSize: 64,
+                              fontWeight: FontWeight.w900,
+                              foreground: Paint()
+                                ..style = PaintingStyle.stroke
+                                ..strokeWidth = 3
+                                ..color = Colors.yellow,
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          right: 6,
+                          bottom: 34,
+                          child: Material(
+                            color: Colors.black54,
+                            shape: const CircleBorder(),
+                            child: IconButton(
+                              tooltip: 'Add to Library',
+                              iconSize: 16,
+                              icon: Icon(
+                                saved ? Icons.favorite : Icons.favorite_border,
+                                color: saved
+                                    ? const Color(0xFFFF8C00)
+                                    : Colors.white,
+                              ),
+                              onPressed: () => onSave(item),
                             ),
                           ),
                         ),
