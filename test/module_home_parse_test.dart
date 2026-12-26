@@ -1,0 +1,131 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:vesper_player/core/models.dart';
+import 'package:vesper_player/core/module/webview_runtime.dart';
+import 'package:vesper_player/core/plugin/plugin.dart';
+
+void main() {
+  test('collect maps section titles onto items', () {
+    final items = <MediaItem>[];
+    ModuleWebViewRuntime().collect(
+      [
+        {
+          'title': 'Movies',
+          'items': [
+            {'title': 'A', 'url': '/a'},
+          ],
+        },
+      ],
+      items,
+    );
+    expect(items.length, 1);
+    expect(items.first.title, 'A');
+    expect(items.first.payload['section'], 'Movies');
+    expect(items.first.payload['sectionTitle'], 'Movies');
+  });
+
+  test('collect does not drop an item that carries an empty data list', () {
+    final items = <MediaItem>[];
+    ModuleWebViewRuntime().collect(
+      [
+        {'title': 'Movie X', 'url': '/x', 'data': <dynamic>[]},
+      ],
+      items,
+    );
+    expect(items.length, 1);
+    expect(items.first.title, 'Movie X');
+  });
+
+  test('collect does not misread an item as a section container', () {
+    final items = <MediaItem>[];
+    ModuleWebViewRuntime().collect(
+      [
+        {
+          'title': 'Movie Y',
+          'url': '/y',
+          'items': [
+            {'title': 'nested', 'url': '/n'},
+          ],
+        },
+      ],
+      items,
+    );
+    // The item itself must survive; nested list must not replace it.
+    expect(items.any((m) => m.title == 'Movie Y'), isTrue);
+  });
+
+  test('collect handles a flat search payload', () {
+    final items = <MediaItem>[];
+    ModuleWebViewRuntime().collect(
+      {
+        'results': [
+          {'title': 'Result 1', 'url': '/r1'},
+        ],
+      },
+      items,
+    );
+    expect(items.length, 1);
+    expect(items.first.title, 'Result 1');
+  });
+
+  test('looksEmptyFeed recognises genuinely empty feeds', () {
+    final rt = ModuleWebViewRuntime();
+    expect(rt.looksEmptyFeed(null), isTrue);
+    expect(rt.looksEmptyFeed(<dynamic>[]), isTrue);
+    expect(rt.looksEmptyFeed(<String, dynamic>{}), isTrue);
+    expect(
+      rt.looksEmptyFeed(<String, dynamic>{'items': <dynamic>[]}),
+      isTrue,
+    );
+  });
+
+  test('looksEmptyFeed rejects a non-empty payload with no items', () {
+    final rt = ModuleWebViewRuntime();
+    expect(
+      rt.looksEmptyFeed(<String, dynamic>{
+        'items': <dynamic>[
+          {'title': 'A', 'url': '/a'},
+        ],
+      }),
+      isFalse,
+    );
+    expect(
+      rt.looksEmptyFeed(<String, dynamic>{'title': 'Home', 'url': '/h'}),
+      isFalse,
+    );
+  });
+
+  test('parseHomePayload leaves an empty feed empty', () {
+    final sections = <HomeSection>[];
+    ModuleWebViewRuntime().parseHomePayload(<dynamic>[], sections);
+    expect(sections, isEmpty);
+  });
+
+  test('parseHomePayload parses a real sectioned feed', () {
+    final sections = <HomeSection>[];
+    ModuleWebViewRuntime().parseHomePayload(
+      [
+        {
+          'title': 'Popular',
+          'items': [
+            {'title': 'A', 'url': '/a'},
+          ],
+        },
+      ],
+      sections,
+    );
+    expect(sections.length, 1);
+    expect(sections.first.title, 'Popular');
+    expect(sections.first.items.length, 1);
+  });
+
+  test('contentFromMedia still works', () {
+    final item = MediaItem(
+      id: 'x',
+      title: 'X',
+      payload: const <String, dynamic>{'type': 'movie'},
+    );
+    final c = contentFromMedia(item);
+    expect(c.title, 'X');
+  });
+}

@@ -257,6 +257,11 @@ class ModuleWebViewRuntime implements ModuleRuntime {
       try {
         final raw = _decode(await _invoke(homeFn, const []));
         _parseHomePayload(raw, result);
+        if (result.isEmpty && !_looksEmptyFeed(raw)) {
+          throw ModuleRuntimeException(
+            '${_module?.name ?? 'This module'} returned a home feed that could not be read.',
+          );
+        }
       } on Object catch (e) {
         lastError = e;
         // Fall through to feed fallback below.
@@ -327,6 +332,27 @@ class ModuleWebViewRuntime implements ModuleRuntime {
       }
     }
     return value;
+  }
+
+  /// True when [raw] is genuinely an empty feed (null, an empty list/map, or
+  /// a map whose every value is empty), so an empty result is expected rather
+  /// than a parse failure.
+  bool _looksEmptyFeed(Object? raw) {
+    if (raw == null) return true;
+    if (raw is List) return raw.isEmpty;
+    if (raw is Map) {
+      final map = Map<String, dynamic>.from(raw);
+      if (map.isEmpty) return true;
+      for (final v in map.values) {
+        if (v is List && v.isNotEmpty) return false;
+        if (v is Map && v.isNotEmpty) return false;
+        if (v is String && v.trim().isNotEmpty) return false;
+        if (v is num || v is bool) return false;
+      }
+      return true;
+    }
+    // A bare primitive is not a normal empty feed.
+    return false;
   }
 
   void _parseHomePayload(Object? raw, List<HomeSection> into) {
@@ -842,31 +868,49 @@ class ModuleWebViewRuntime implements ModuleRuntime {
       }
       return;
     }
-    if (value is Map) {
-      final map = Map<String, dynamic>.from(value);
-      // Section title for children, if this map describes a section.
-      String? currentSection = section;
-      final titleCandidate = (map['title'] ??
-              map['name'] ??
-              map['heading'] ??
-              map['label'])
-          ?.toString()
-          .trim();
-      if (titleCandidate != null && titleCandidate.isNotEmpty) {
-        // Only treat as a section title when the map also carries items or is
-        // used as a container; otherwise it is the item's own title.
-        if (map.containsKey('items') ||
-            map.containsKey('results') ||
-            map.containsKey('data') ||
-            map.containsKey('list') ||
-            map.containsKey('entries') ||
-            map.containsKey('sections') ||
-            map.containsKey('rows') ||
-            map.containsKey('groups')) {
-          currentSection = titleCandidate;
-        }
-      }
+    if (value is! Map) return;
+    final map = Map<String, dynamic>.from(value);
 
+    // Does this map describe a navigable item (a title with a link/id to open)?
+    // Items must never be mistaken for section containers, even when they
+    // happen to carry a list-valued field such as data, images or episodes.
+    final hasNavIdentity = map['href'] != null ||
+        map['url'] != null ||
+        map['link'] != null ||
+        map['path'] != null ||
+        map['slug'] != null;
+
+    // Is this map a container/section rather than a single item? A container
+    // has a list of children under one of the known keys and no navigation
+    // identity of its own.
+    final hasCommonContainer = const <String>[
+      'items',
+      'results',
+      'data',
+      'list',
+      'entries'
+    ].any((k) => map[k] is List);
+    final hasSectionContainer = map['sections'] is List ||
+        map['rows'] is List ||
+        map['groups'] is List;
+    final isContainer = (hasCommonContainer || hasSectionContainer) &&
+        !hasNavIdentity;
+
+    // Section title for children, taken only from genuine containers.
+    String? currentSection = section;
+    final titleCandidate = (map['title'] ??
+            map['name'] ??
+            map['heading'] ??
+            map['label'])
+        ?.toString()
+        .trim();
+    if (isContainer &&
+        titleCandidate != null &&
+        titleCandidate.isNotEmpty) {
+      currentSection = titleCandidate;
+    }
+
+    if (isContainer) {
       // Common item containers.
       for (final key in const <String>[
         'items',
@@ -892,19 +936,29 @@ class ModuleWebViewRuntime implements ModuleRuntime {
         _collect(map['rows'] ?? map['groups'], into, section: currentSection);
         return;
       }
-      // If none of the known containers exist, walk every value.
-      var walked = false;
-      for (final v in map.values) {
-        if (v is List || v is Map) {
-          _collect(v, into, section: currentSection);
-          walked = true;
-        }
-      }
-      if (walked && into.isNotEmpty) return;
-      // A single item object handed back on its own.
-      final item = _item(map, section: currentSection);
-      if (item != null) into.add(item);
+      // A container with no recognised children: nothing to collect.
+      return;
     }
+
+    // A navigable item is added as itself; never walk its nested lists,
+    // which are details (episodes, servers, images) not home entries.
+    if (hasNavIdentity) {
+      final item = _item(map, section: section);
+      if (item != null) into.add(item);
+      return;
+    }
+
+    // Otherwise walk any nested lists/maps, then fall back to a single item.
+    var walked = false;
+    for (final v in map.values) {
+      if (v is List || v is Map) {
+        _collect(v, into, section: section);
+        walked = true;
+      }
+    }
+    if (walked && into.isNotEmpty) return;
+    final item = _item(map, section: section);
+    if (item != null) into.add(item);
   }
 
   MediaItem? _item(Object? value, {String? section}) {
@@ -950,6 +1004,38 @@ class ModuleWebViewRuntime implements ModuleRuntime {
       isLive: map['isLive'] == true || map['live'] == true,
     );
   }
+
+  // ── public test/parse hooks ──────────────────────────────────────────────
+  void collect(Object? value, List<MediaItem> into, {String? section}) =>
+      _collect(value, into, section: section);
+  void parseHomePayload(Object? raw, List<HomeSection> into) =>
+      _parseHomePayload(raw, into);
+  HomeSection? parseSection(Object? value) => _parseSection(value);
+  bool looksEmptyFeed(Object? raw) => _looksEmptyFeed(raw);
+  Object? decode(Object? value) => _decode(value);
+  MediaItem? item(Object? value, {String? section}) =>
+      _item(value, section: section);
+
+  static void collectItems(Object? value, List<MediaItem> into,
+          {String? section}) =>
+      // Delegate through a throwaway instance-free call by invoking the
+      // private static implementation below.
+      _collectStatic(value, into, section: section);
+  static void parseHomePayloadStatic(Object? raw, List<HomeSection> into) =>
+      _parseHomePayloadStatic(raw, into);
+  static bool looksEmptyFeedStatic(Object? raw) => _looksEmptyFeedStatic(raw);
+
+  // Static implementations (no instance state needed).
+  static void _collectStatic(Object? value, List<MediaItem> into,
+      {String? section}) {
+    // Reuse logic by constructing nothing; replicate via a helper instance.
+    ModuleWebViewRuntime()._collect(value, into, section: section);
+  }
+  static void _parseHomePayloadStatic(Object? raw, List<HomeSection> into) {
+    ModuleWebViewRuntime()._parseHomePayload(raw, into);
+  }
+  static bool _looksEmptyFeedStatic(Object? raw) =>
+      ModuleWebViewRuntime()._looksEmptyFeed(raw);
 
   List<Object?> _list(Object? value) => value is List ? value : const [];
 
@@ -1017,3 +1103,16 @@ class ModuleWebViewRuntime implements ModuleRuntime {
     return 'index.js';
   }
 }
+
+// ── Top-level parse helpers (aliases) ────────────────────────────────────────
+void collectModuleItems(Object? value, List<MediaItem> into, {String? section}) =>
+    ModuleWebViewRuntime().collect(value, into, section: section);
+
+void parseModuleHomePayload(Object? raw, List<HomeSection> into) =>
+    ModuleWebViewRuntime().parseHomePayload(raw, into);
+
+HomeSection? parseModuleHomeSection(Object? value) =>
+    ModuleWebViewRuntime().parseSection(value);
+
+bool moduleHomeFeedIsEmpty(Object? raw) =>
+    ModuleWebViewRuntime().looksEmptyFeed(raw);
