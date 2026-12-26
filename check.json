@@ -1,11 +1,11 @@
 {
-  "version": "0.5.4",
-  "build": 10377,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.4/Vesper-Player-v0.5.4.apk",
-  "sha256": "55825040e8226eae40e3cb9b9f02cb79c4d21b24789e8a535c96b926764ad4fb",
+  "version": "0.5.5",
+  "build": 10378,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.5/Vesper-Player-v0.5.5.apk",
+  "sha256": "5899bf69a62fa728b052cf83649bbb2322debc57e9518ada75e49f846569a53b",
   "sizeBytes": 166067975,
   "changelog": [
-    "v0.5.4: Live area changes with chosen source",
-    "Refresh check.json for v0.5.3 [skip ci]"
+    "v0.5.5: group module live items by category and fix live playback",
+    "Refresh check.json for v0.5.4 [skip ci]"
   ]
 }
