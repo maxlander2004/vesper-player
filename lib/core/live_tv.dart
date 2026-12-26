@@ -9,18 +9,24 @@ class LiveChannel {
     this.logo,
     required this.country,
     this.categories = const <String>[],
-    this.language,
+    List<String> languages = const <String>[],
+    List<String> language = const <String>[],
     this.streamUrl,
     this.source = 'iptv-org',
     this.headers = const <String, String>{},
-  });
+  }) : _languages = languages,
+       _languageAliases = language;
 
   final String id;
   final String name;
   final String? logo;
   final String country;
   final List<String> categories;
-  final String? language;
+  final List<String> _languages;
+  final List<String> _languageAliases;
+  List<String> get languages =>
+      _languages.isNotEmpty ? _languages : _languageAliases;
+  List<String> get language => languages;
   final String? streamUrl;
   final String source;
   final Map<String, String> headers;
@@ -31,7 +37,7 @@ class LiveChannel {
         'logo': logo,
         'country': country,
         'categories': categories,
-        'language': language,
+        'languages': languages,
         'streamUrl': streamUrl,
         'source': source,
         'headers': headers,
@@ -45,7 +51,18 @@ class LiveChannel {
         categories: (json['categories'] is List)
             ? (json['categories'] as List).map((e) => e.toString()).toList()
             : const <String>[],
-        language: json['language']?.toString(),
+        languages: (json['languages'] is List)
+            ? (json['languages'] as List).map((e) => e.toString()).toList()
+            : (json['language'] is List)
+                ? (json['language'] as List).map((e) => e.toString()).toList()
+                : (json['language'] is String &&
+                        (json['language'] as String).trim().isNotEmpty)
+                    ? (json['language'] as String)
+                        .split(RegExp(r'[;,/]'))
+                        .map((e) => e.trim())
+                        .where((e) => e.isNotEmpty)
+                        .toList()
+                    : const <String>[],
         streamUrl: json['streamUrl']?.toString(),
         source: (json['source'] ?? 'iptv-org').toString(),
         headers: (json['headers'] is Map)
@@ -88,9 +105,9 @@ List<LiveChannel> mapIptvChannels(
       logo: raw['logo']?.toString(),
       country: country,
       categories: categories,
-      language: raw['languages'] is List && (raw['languages'] as List).isNotEmpty
-          ? (raw['languages'] as List).first.toString()
-          : null,
+      languages: (raw['languages'] is List)
+          ? (raw['languages'] as List).map((e) => e.toString()).toList()
+          : const <String>[],
       streamUrl: streamByChannel[id],
     ));
   }
@@ -102,6 +119,7 @@ List<LiveChannel> filterLiveChannels(
   List<LiveChannel> channels, {
   String? country,
   String? category,
+  String? language,
   String query = '',
 }) {
   final q = query.trim().toLowerCase();
@@ -113,6 +131,13 @@ List<LiveChannel> filterLiveChannels(
       if (!c.categories
           .map((e) => e.toLowerCase())
           .contains(category.toLowerCase())) {
+        return false;
+      }
+    }
+    if (language != null && language.isNotEmpty) {
+      if (!c.languages
+          .map((e) => e.toLowerCase())
+          .contains(language.toLowerCase())) {
         return false;
       }
     }
@@ -215,7 +240,7 @@ List<LiveChannel> reclassifyLiveChannels(List<LiveChannel> channels) {
       logo: c.logo,
       country: c.country,
       categories: merged,
-      language: c.language,
+      languages: c.languages,
       streamUrl: c.streamUrl,
       source: c.source,
     );
@@ -563,7 +588,7 @@ LiveChannel? _parseExtinf(String? info, String url, String source, {List<String>
   String name = '';
   String? logo;
   String country = '';
-  String? language;
+  final languages = <String>[];
   final categories = <String>[];
   String? parsedTvgName;
   String? parsedGroupTitle;
@@ -574,7 +599,14 @@ LiveChannel? _parseExtinf(String? info, String url, String source, {List<String>
     final tvgLanguage = _attr(info, 'tvg-language');
     parsedGroupTitle = _attr(info, 'group-title');
     if (tvgCountry != null && tvgCountry.isNotEmpty) country = tvgCountry;
-    if (tvgLanguage != null && tvgLanguage.isNotEmpty) language = tvgLanguage;
+    if (tvgLanguage != null && tvgLanguage.isNotEmpty) {
+      languages.addAll(
+        tvgLanguage
+            .split(RegExp(r'[;,/]'))
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty),
+      );
+    }
     if (parsedGroupTitle != null && parsedGroupTitle.isNotEmpty) {
       categories.add(parsedGroupTitle);
     }
@@ -621,7 +653,7 @@ LiveChannel? _parseExtinf(String? info, String url, String source, {List<String>
     logo: (logo == null || logo.isEmpty) ? null : logo,
     country: country,
     categories: categories,
-    language: language,
+    languages: languages,
     streamUrl: url,
     source: source,
     headers: headers,

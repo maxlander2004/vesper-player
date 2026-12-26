@@ -41,6 +41,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
   List<LiveChannel> _channels = const <LiveChannel>[];
   List<HomeSection> _sections = const <HomeSection>[];
   List<String> _countries = const <String>[];
+  List<String> _languages = const <String>[];
   Set<String> _favouriteIds = const <String>{};
   List<LiveChannel> _filtered = const <LiveChannel>[];
   int _visibleCount = 300;
@@ -50,6 +51,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
   String _query = '';
   String? _country;
   String? _category;
+  String? _language;
   DateTime? _lastFetch;
   int _loadToken = 0;
   LastWatchedLiveChannel? _lastWatched;
@@ -521,10 +523,23 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
         .toSet()
         .toList(growable: false)
       ..sort();
+    final counts = <String, int>{};
+    for (final c in _channels) {
+      for (final l in c.languages) {
+        if (l.trim().isEmpty) continue;
+        counts[l] = (counts[l] ?? 0) + 1;
+      }
+    }
+    _languages = counts.keys.toList(growable: false)
+      ..sort((a, b) => (counts[b] ?? 0).compareTo(counts[a] ?? 0));
+    if (_language != null && !_languages.contains(_language)) {
+      _language = null;
+    }
     _filtered = filterLiveChannels(
       _channels,
       country: _country,
       category: _category,
+      language: _language,
       query: _query,
     );
     // Do not keep a chip selected that has no channels for this source.
@@ -534,6 +549,17 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
         _channels,
         country: _country,
         category: null,
+        language: _language,
+        query: _query,
+      );
+    }
+    if (_language != null && _filtered.isEmpty && _channels.isNotEmpty) {
+      _language = null;
+      _filtered = filterLiveChannels(
+        _channels,
+        country: _country,
+        category: _category,
+        language: null,
         query: _query,
       );
     }
@@ -867,6 +893,10 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
                         _sections = const <HomeSection>[];
                         _loading = true;
                         _error = null;
+                        _country = null;
+                        _category = null;
+                        _language = null;
+                        _query = '';
                         _updateDerived();
                       });
                       unawaited(context
@@ -1011,6 +1041,55 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
                       ),
                     ),
                   ),
+                  if (_languages.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                        child: Row(
+                          children: [
+                            const Text('Language',
+                                style: TextStyle(fontWeight: FontWeight.w600)),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: SizedBox(
+                                height: 40,
+                                child: ListView.separated(
+                                  scrollDirection: Axis.horizontal,
+                                  itemCount: _languages.length + 1,
+                                  separatorBuilder: (_, __) =>
+                                      const SizedBox(width: 6),
+                                  itemBuilder: (context, i) {
+                                    if (i == 0) {
+                                      return ChoiceChip(
+                                        label: const Text('All languages'),
+                                        selected: _language == null,
+                                        onSelected: (_) {
+                                          setState(() {
+                                            _language = null;
+                                            _updateDerived();
+                                          });
+                                        },
+                                      );
+                                    }
+                                    final l = _languages[i - 1];
+                                    return ChoiceChip(
+                                      label: Text(l),
+                                      selected: _language == l,
+                                      onSelected: (_) {
+                                        setState(() {
+                                          _language = l;
+                                          _updateDerived();
+                                        });
+                                      },
+                                    );
+                                  },
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   SliverToBoxAdapter(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
