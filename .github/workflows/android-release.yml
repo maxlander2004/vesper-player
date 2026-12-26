@@ -227,23 +227,22 @@ jobs:
 
               override fun onCreate(savedInstanceState: Bundle?) {
                   installCrashHandler()
-                  if (BuildConfig.DEBUG) {
-                      StrictMode.setThreadPolicy(
-                          StrictMode.ThreadPolicy.Builder()
-                              .detectDiskReads()
-                              .detectDiskWrites()
-                              .detectNetwork()
-                              .penaltyLog()
-                              .build()
-                      )
-                      StrictMode.setVmPolicy(
-                          StrictMode.VmPolicy.Builder()
-                              .detectLeakedSqliteObjects()
-                              .detectLeakedClosableObjects()
-                              .penaltyLog()
-                              .build()
-                      )
-                  }
+                  // StrictMode surfaces disk reads, writes, network calls and
+                  // leaked resources on the main thread during development.
+                  StrictMode.setThreadPolicy(
+                      StrictMode.ThreadPolicy.Builder()
+                          .detectDiskReads()
+                          .detectDiskWrites()
+                          .detectNetwork()
+                          .penaltyLog()
+                          .build()
+                  )
+                  StrictMode.setVmPolicy(
+                      StrictMode.VmPolicy.Builder()
+                          .detectLeakedClosableObjects()
+                          .penaltyLog()
+                          .build()
+                  )
                   super.onCreate(savedInstanceState)
               }
 
