@@ -211,14 +211,41 @@ void main() {
   });
 
   test('live first-frame timeout decision', () {
-    expect(liveFirstFrameTimedOut(sawVideo: false, isLive: true, elapsedSeconds: 12), isTrue);
-    expect(liveFirstFrameTimedOut(sawVideo: true, isLive: true, elapsedSeconds: 20), isFalse);
-    expect(liveFirstFrameTimedOut(sawVideo: false, isLive: false, elapsedSeconds: 20), isFalse);
+    // A slow start on mobile data must not mark the channel dead too early.
+    expect(liveFirstFrameTimedOut(sawVideo: false, isLive: true, elapsedSeconds: 12), isFalse);
+    expect(liveFirstFrameTimedOut(sawVideo: false, isLive: true, elapsedSeconds: 20), isFalse);
+    expect(liveFirstFrameTimedOut(sawVideo: false, isLive: true, elapsedSeconds: 30), isTrue);
+    expect(liveFirstFrameTimedOut(sawVideo: true, isLive: true, elapsedSeconds: 40), isFalse);
+    expect(liveFirstFrameTimedOut(sawVideo: false, isLive: false, elapsedSeconds: 40), isFalse);
   });
 
   test('show more logic', () {
     expect(shouldShowMoreLiveChannels(300, 500), isTrue);
     expect(shouldShowMoreLiveChannels(500, 500), isFalse);
     expect(nextLiveVisibleChannelCount(300), 600);
+  });
+test('module channel section maps to Movies chip', () {
+    final cats = classifyModuleLiveCategories(
+      'Great Movie Channel',
+      <String, dynamic>{'section': 'Movies'},
+    );
+    expect(cats, contains('Movies'));
+  });
+
+  test('module channel reads section from groupTitle', () {
+    final cats = liveCategoriesForModuleChannel(
+      'Some Channel',
+      <String, dynamic>{'groupTitle': 'Sports'},
+    );
+    expect(cats, contains('Sports'));
+  });
+
+  test('module section extraction joins nested values', () {
+    expect(
+      moduleLiveSectionName(<String, dynamic>{
+        'section': <String, dynamic>{'title': 'News'},
+      }),
+      contains('News'),
+    );
   });
 }

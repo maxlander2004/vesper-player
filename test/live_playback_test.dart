@@ -11,4 +11,18 @@ void main() {
     expect(shouldAutoplayNext(true), isFalse);
     expect(shouldAutoplayNext(false), isTrue);
   });
+
+  test('live channels cannot seek', () {
+    expect(canSeek(true), isFalse);
+    expect(canSeek(false), isTrue);
+    expect(showSeekBar(true), isFalse);
+  });
+
+  test('seek errors are detected', () {
+    expect(isSeekError('mpv: cannot seek in this stream'), isTrue);
+    expect(isSeekError('Seeking is not possible'), isTrue);
+    expect(isSeekError('Connection refused'), isFalse);
+    expect(isLiveSeekError('not seekable'), isTrue);
+    expect(liveCannotSeekMessage, 'Live channel, cannot seek');
+  });
 }

@@ -262,7 +262,7 @@ bool liveFirstFrameTimedOut({
   required bool sawVideo,
   required bool isLive,
   required int elapsedSeconds,
-  int timeoutSeconds = 12,
+  int timeoutSeconds = 30,
 }) =>
     isLive && !sawVideo && elapsedSeconds >= timeoutSeconds;
 
@@ -270,7 +270,7 @@ bool isLiveFirstFrameTimedOut({
   required bool sawVideo,
   required bool isLive,
   required int elapsedSeconds,
-  int timeoutSeconds = 12,
+  int timeoutSeconds = 30,
 }) =>
     liveFirstFrameTimedOut(
       sawVideo: sawVideo,
@@ -283,7 +283,7 @@ bool shouldSkipDeadLiveChannelOnFirstFrame({
   required bool sawVideo,
   required bool isLive,
   required int elapsedSeconds,
-  int timeoutSeconds = 12,
+  int timeoutSeconds = 30,
 }) =>
     liveFirstFrameTimedOut(
       sawVideo: sawVideo,
@@ -1044,3 +1044,98 @@ class LiveDeadChannels extends LiveDeadChannelTracker {
 class DeadChannelSkipper extends LiveDeadChannelTracker {
   DeadChannelSkipper({super.deadCount});
 }
+
+
+/// Extract a section/group name from a module channel payload.
+///
+/// Modules send the section under many different keys. This collects every
+/// candidate string so the classifier can map it to a Live tab chip.
+String moduleLiveSectionName(Map<String, dynamic> payload) {
+  final candidates = <String>[];
+  void add(dynamic value) {
+    if (value == null) return;
+    if (value is String) {
+      final t = value.trim();
+      if (t.isNotEmpty) candidates.add(t);
+      return;
+    }
+    if (value is List) {
+      for (final v in value) { add(v); }
+      return;
+    }
+    if (value is Map) {
+      for (final key in const <String>[
+        'title', 'name', 'label', 'heading', 'section', 'sectionTitle',
+        'sectionName', 'group', 'groupTitle', 'category', 'categories', 'genre',
+        'genres', 'type', 'kind', 'row', 'rowTitle', 'list', 'collection',
+        'tab', 'tabName', 'playlist', 'bucket',
+      ]) {
+        if (value.containsKey(key)) add(value[key]);
+      }
+      // Fall back to walking every value when nothing matched.
+      if (candidates.isEmpty) {
+        for (final v in value.values) { add(v); }
+      }
+    }
+  }
+
+  for (final key in const <String>[
+    'section', 'sectionTitle', 'sectionName', 'group', 'groupTitle', 'category',
+    'categories', 'genre', 'genres', 'type', 'kind', 'row', 'rowTitle', 'list',
+    'collection', 'tab', 'tabName', 'playlist', 'bucket', 'title', 'name',
+    'label', 'heading',
+  ]) {
+    if (payload.containsKey(key)) add(payload[key]);
+  }
+  return candidates.join(' ');
+}
+
+/// All candidate section/group strings from a module channel payload.
+List<String> moduleLiveSectionNames(Map<String, dynamic> payload) {
+  final text = moduleLiveSectionName(payload);
+  if (text.trim().isEmpty) return const <String>[];
+  return text.split(RegExp(r'\s+')).where((s) => s.isNotEmpty).toList(growable: false);
+}
+
+/// Classify a module live channel into Live tab chips.
+///
+/// Reads the module's own section/group name from [payload] and maps it by
+/// keywords, exactly like M3U channels.
+List<String> classifyModuleLiveCategories(
+  String title, [
+  Map<String, dynamic> payload = const <String, dynamic>{},
+]) {
+  final section = moduleLiveSectionName(payload);
+  final result = <String>[...classifyLiveCategories(title, section, '')];
+  // Also accept a payload section that is itself one of the chips.
+  for (final candidate in <String>[section, title]) {
+    for (final chip in liveCategories) {
+      if (candidate.toLowerCase().contains(chip.toLowerCase()) &&
+          !result.any((c) => c.toLowerCase() == chip.toLowerCase())) {
+        result.add(chip);
+      }
+    }
+  }
+  return result;
+}
+
+/// Alias used by callers and tests.
+List<String> liveCategoriesForModuleChannel(
+  String title, [
+  Map<String, dynamic> payload = const <String, dynamic>{},
+]) =>
+    classifyModuleLiveCategories(title, payload);
+
+/// Alias used by callers and tests.
+List<String> moduleLiveChannelCategories(
+  String title, [
+  Map<String, dynamic> payload = const <String, dynamic>{},
+]) =>
+    classifyModuleLiveCategories(title, payload);
+
+/// Alias used by callers and tests.
+List<String> moduleLiveCategories(
+  String title, [
+  Map<String, dynamic> payload = const <String, dynamic>{},
+]) =>
+    classifyModuleLiveCategories(title, payload);

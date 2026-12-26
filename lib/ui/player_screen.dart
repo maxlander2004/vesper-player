@@ -16,6 +16,7 @@ import 'package:volume_controller/volume_controller.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../core/app_state.dart';
+import '../core/live_playback.dart';
 import '../core/server_preference.dart';
 import '../core/video_quality.dart';
 import '../core/downloads/stream_size.dart';
@@ -232,7 +233,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     _subs.add(_player.stream.position.listen((v) {
       _position = v;
       // A-B repeat.
-      if (_abRepeat.isActive &&
+      if (!_isLive &&
+          _abRepeat.isActive &&
           _abRepeat.pointB != null &&
           v >= _abRepeat.pointB!) {
         unawaited(_player.seek(_abRepeat.pointA!));
@@ -461,9 +463,9 @@ class _PlayerScreenState extends State<PlayerScreen>
   void _startLiveFirstFrameTimeout() {
     if (!_isLive || _sawVideo) return;
     _liveFirstFrameTimer?.cancel();
-    _liveFirstFrameTimer = Timer(const Duration(seconds: 12), () {
+    _liveFirstFrameTimer = Timer(const Duration(seconds: 30), () {
       if (!mounted || _sawVideo || !_isLive) return;
-      unawaited(_handleDeadLiveChannel('No video frame within 12s'));
+      unawaited(_handleDeadLiveChannel('No video frame within 30s'));
     });
   }
 
@@ -509,7 +511,9 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   Future<void> _reopenCurrent() async {
     try {
-      final resume = _position.inMilliseconds > 2000 ? _position : null;
+      final resume = _isLive
+          ? null
+          : (_position.inMilliseconds > 2000 ? _position : null);
       final headers = playbackHeaders(_source.headers, _source.url);
       await _player.open(
         Media(
@@ -645,6 +649,15 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   Future<void> _handlePlaybackError(String message) async {
+    if (_isLive && isSeekError(message)) {
+      if (mounted) {
+        setState(() => _statusText = liveCannotSeekMessage);
+        Timer(const Duration(seconds: 2), () {
+          if (mounted) setState(() => _statusText = null);
+        });
+      }
+      return;
+    }
     _lastMpvError = message;
     if (!mounted) return;
     if (!_state.playerResilience) {
@@ -669,8 +682,11 @@ class _PlayerScreenState extends State<PlayerScreen>
         setState(() => _statusText = 'Reconnecting... ($_retryAttempt/2)');
         await Future<void>.delayed(Duration(seconds: backoff));
         if (!mounted) return;
-        final resume =
-            _position.inMilliseconds > 5000 ? _position.inMilliseconds : null;
+        final resume = _isLive
+            ? null
+            : (_position.inMilliseconds > 5000
+                ? _position.inMilliseconds
+                : null);
         final headers = playbackHeaders(_source.headers, _source.url);
         await _player.open(
           Media(
@@ -1202,7 +1218,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     try {
       await _player.setAudioTrack(track);
       await Future<void>.delayed(const Duration(milliseconds: 400));
-      if (resume.inMilliseconds > 0) await _player.seek(resume);
+      if (!_isLive && resume.inMilliseconds > 0) await _player.seek(resume);
     } catch (e, s) {
       AppLog.caught('switch to an external audio file', e, s);
     }
@@ -1325,7 +1341,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           _errorDetails = _detailsText(error.toString());
         });
       }
-      if (_isLive) {
+      if (_isLive && !isSeekError(error.toString())) {
         unawaited(_handleDeadLiveChannel(error.toString()));
       }
     }
@@ -2449,6 +2465,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   void _skipIntro() {
+    if (_isLive) return;
     final pos = _position + Duration(seconds: _skipIntroSeconds);
     unawaited(_player.seek(pos));
   }
@@ -2557,29 +2574,30 @@ class _PlayerScreenState extends State<PlayerScreen>
               style: const TextStyle(color: Colors.white, fontSize: 14),
             ),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Text(_format(_position),
-                    style:
-                        const TextStyle(color: Colors.white54, fontSize: 11)),
-                Expanded(
-                  child: Slider(
-                    value: duration <= 0
-                        ? 0
-                        : (_position.inMilliseconds / duration).clamp(0.0, 1.0),
-                    onChanged: (v) => setState(() => _position =
-                        Duration(milliseconds: (v * duration).round())),
-                    onChangeEnd: (v) => unawaited(
-                      _player
-                          .seek(Duration(milliseconds: (v * duration).round())),
+            if (!_isLive)
+              Row(
+                children: [
+                  Text(_format(_position),
+                      style:
+                          const TextStyle(color: Colors.white54, fontSize: 11)),
+                  Expanded(
+                    child: Slider(
+                      value: duration <= 0
+                          ? 0
+                          : (_position.inMilliseconds / duration).clamp(0.0, 1.0),
+                      onChanged: (v) => setState(() => _position =
+                          Duration(milliseconds: (v * duration).round())),
+                      onChangeEnd: (v) => unawaited(
+                        _player
+                            .seek(Duration(milliseconds: (v * duration).round())),
+                      ),
                     ),
                   ),
-                ),
-                Text(_format(_duration),
-                    style:
-                        const TextStyle(color: Colors.white54, fontSize: 11)),
-              ],
-            ),
+                  Text(_format(_duration),
+                      style:
+                          const TextStyle(color: Colors.white54, fontSize: 11)),
+                ],
+              ),
             const SizedBox(height: 8),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,

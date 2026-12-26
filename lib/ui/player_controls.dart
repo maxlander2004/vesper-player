@@ -225,6 +225,16 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
   void _onDoubleTap(TapDownDetails details, Size size) {
     _tapTimer?.cancel();
     if (_locked) return;
+    if (widget.isLive) {
+      // Live channels cannot seek: only toggle play/pause.
+      if (widget.player.state.playing) {
+        widget.player.pause();
+      } else {
+        widget.player.play();
+      }
+      setState(() {});
+      return;
+    }
     final x = details.localPosition.dx;
     final leftZone = size.width * PlayerGestureConfig.doubleTapZoneLeft;
     final rightStart = size.width * (1 - PlayerGestureConfig.doubleTapZoneRight);
@@ -243,6 +253,7 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
   }
 
   void _stackedSeek(int delta) {
+    if (widget.isLive) return;
     _doubleTapCount++;
     final total = delta * _doubleTapCount;
     setState(() => _doubleTapLabel = '${total >= 0 ? '+' : ''}${total}s');
@@ -339,6 +350,8 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
       }
     }
     if (_axis == 1) {
+      // Live channels cannot seek: ignore horizontal scrub.
+      if (widget.isLive) return;
       // horizontal seek
       if (!_scrubbing) {
         _scrubbing = true;

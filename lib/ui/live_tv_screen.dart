@@ -233,22 +233,55 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
       for (final item in media) {
         final payload = item.payload;
         final groups = <String>[];
-        for (final key in const ['group', 'groupTitle', 'category', 'categories']) {
-          final value = payload[key];
-          if (value is String && value.trim().isNotEmpty) groups.add(value.trim());
+        // Read the module's own section/group name from many possible keys,
+        // including nested section objects.
+        void addValue(dynamic value) {
+          if (value == null) return;
+          if (value is String) {
+            final t = value.trim();
+            if (t.isNotEmpty) groups.add(t);
+            return;
+          }
           if (value is List) {
-            for (final v in value) {
-              final s = v.toString().trim();
-              if (s.isNotEmpty) groups.add(s);
+            for (final v in value) { addValue(v); }
+            return;
+          }
+          if (value is Map) {
+            for (final key in const [
+              'title', 'name', 'label', 'heading', 'section', 'sectionTitle',
+              'sectionName', 'group', 'groupTitle', 'category', 'categories',
+              'genre', 'genres', 'type', 'kind', 'row', 'rowTitle', 'list',
+              'collection', 'tab', 'tabName', 'playlist', 'bucket',
+            ]) {
+              if (value.containsKey(key)) addValue(value[key]);
+            }
+            if (groups.isEmpty) {
+              for (final v in value.values) { addValue(v); }
             }
           }
         }
+
+        for (final key in const [
+          'section', 'sectionTitle', 'sectionName', 'group', 'groupTitle',
+          'category', 'categories', 'genre', 'genres', 'type', 'kind', 'row',
+          'rowTitle', 'list', 'collection', 'tab', 'tabName', 'playlist',
+          'bucket', 'title', 'name', 'label', 'heading',
+        ]) {
+          if (payload.containsKey(key)) addValue(payload[key]);
+        }
         // Group module channels into the Live chips using the module section
         // name plus the classifier on the channel name.
-        final section = groups.isNotEmpty ? groups.first : '';
+        final section = groups.join(' ');
         for (final c in classifyLiveCategories(item.title, section, '')) {
           if (!groups.any((g) => g.toLowerCase() == c.toLowerCase())) {
             groups.add(c);
+          }
+        }
+        // Map any section that is itself one of the chips.
+        for (final chip in liveCategories) {
+          if (section.toLowerCase().contains(chip.toLowerCase()) &&
+              !groups.any((g) => g.toLowerCase() == chip.toLowerCase())) {
+            groups.add(chip);
           }
         }
         channels.add(LiveChannel(
@@ -259,6 +292,13 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
           categories: groups.isEmpty ? const <String>[] : groups,
           streamUrl: null,
           source: module.moduleId,
+          headers: (payload['headers'] is Map)
+              ? Map<String, String>.from(
+                  (payload['headers'] as Map).map(
+                    (k, v) => MapEntry(k.toString(), v.toString()),
+                  ),
+                )
+              : const <String, String>{},
         ));
       }
       _channels = channels;
@@ -292,6 +332,16 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
       category: _category,
       query: _query,
     );
+    // Do not keep a chip selected that has no channels for this source.
+    if (_category != null && _filtered.isEmpty && _channels.isNotEmpty) {
+      _category = null;
+      _filtered = filterLiveChannels(
+        _channels,
+        country: _country,
+        category: null,
+        query: _query,
+      );
+    }
     _visibleCount = 300;
   }
 

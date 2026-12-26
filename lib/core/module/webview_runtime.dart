@@ -835,15 +835,38 @@ class ModuleWebViewRuntime implements ModuleRuntime {
   /// Pulls items out of whatever nesting the module used: a bare list, a
   /// `{items: []}` object, or `{sections: [{items: []}]}` for discovery, or
   /// any map whose values are lists of items.
-  void _collect(Object? value, List<MediaItem> into) {
+  void _collect(Object? value, List<MediaItem> into, {String? section}) {
     if (value is List) {
       for (final entry in value) {
-        _collect(entry, into);
+        _collect(entry, into, section: section);
       }
       return;
     }
     if (value is Map) {
       final map = Map<String, dynamic>.from(value);
+      // Section title for children, if this map describes a section.
+      String? currentSection = section;
+      final titleCandidate = (map['title'] ??
+              map['name'] ??
+              map['heading'] ??
+              map['label'])
+          ?.toString()
+          .trim();
+      if (titleCandidate != null && titleCandidate.isNotEmpty) {
+        // Only treat as a section title when the map also carries items or is
+        // used as a container; otherwise it is the item's own title.
+        if (map.containsKey('items') ||
+            map.containsKey('results') ||
+            map.containsKey('data') ||
+            map.containsKey('list') ||
+            map.containsKey('entries') ||
+            map.containsKey('sections') ||
+            map.containsKey('rows') ||
+            map.containsKey('groups')) {
+          currentSection = titleCandidate;
+        }
+      }
+
       // Common item containers.
       for (final key in const <String>[
         'items',
@@ -855,36 +878,36 @@ class ModuleWebViewRuntime implements ModuleRuntime {
         final v = map[key];
         if (v is List) {
           for (final entry in v) {
-            final item = _item(entry);
+            final item = _item(entry, section: currentSection);
             if (item != null) into.add(item);
           }
           return;
         }
       }
       if (map['sections'] is List) {
-        _collect(map['sections'], into);
+        _collect(map['sections'], into, section: currentSection);
         return;
       }
       if (map['rows'] is List || map['groups'] is List) {
-        _collect(map['rows'] ?? map['groups'], into);
+        _collect(map['rows'] ?? map['groups'], into, section: currentSection);
         return;
       }
       // If none of the known containers exist, walk every value.
       var walked = false;
       for (final v in map.values) {
         if (v is List || v is Map) {
-          _collect(v, into);
+          _collect(v, into, section: currentSection);
           walked = true;
         }
       }
       if (walked && into.isNotEmpty) return;
       // A single item object handed back on its own.
-      final item = _item(map);
+      final item = _item(map, section: currentSection);
       if (item != null) into.add(item);
     }
   }
 
-  MediaItem? _item(Object? value) {
+  MediaItem? _item(Object? value, {String? section}) {
     if (value is! Map) return null;
     final map = Map<String, dynamic>.from(value);
     final id = (map['href'] ??
@@ -902,6 +925,11 @@ class ModuleWebViewRuntime implements ModuleRuntime {
     if (id.isEmpty && title.isEmpty) return null;
     // Avoid treating a section/container as an item when it has no identity.
     if (id.isEmpty && title.isEmpty) return null;
+    final payload = Map<String, dynamic>.from(map);
+    if (section != null && section.trim().isNotEmpty) {
+      payload.putIfAbsent('section', () => section);
+      payload.putIfAbsent('sectionTitle', () => section);
+    }
     return MediaItem(
       id: id.isEmpty ? title : id,
       title: title.isEmpty ? id : title,
@@ -918,7 +946,7 @@ class ModuleWebViewRuntime implements ModuleRuntime {
               map['logo'] ??
               map['icon'])
           ?.toString(),
-      payload: map,
+      payload: payload,
       isLive: map['isLive'] == true || map['live'] == true,
     );
   }
