@@ -1563,19 +1563,6 @@ class _HeroState extends State<_Hero> {
                       ),
                     ),
                   ),
-                  // Top-left play button
-                  Positioned(
-                    top: 12,
-                    left: 12,
-                    child: Material(
-                      color: Colors.black45,
-                      shape: const CircleBorder(),
-                      child: IconButton(
-                        icon: const Icon(Icons.play_arrow, color: Colors.white),
-                        onPressed: () => widget.onOpen(item),
-                      ),
-                    ),
-                  ),
                   // Title, chips, description, buttons
                   Positioned(
                     left: 16,
@@ -1653,8 +1640,8 @@ class _HeroState extends State<_Hero> {
                               icon: const Icon(Icons.play_arrow),
                               label: const Text('Watch'),
                               style: FilledButton.styleFrom(
-                                backgroundColor: Colors.white,
-                                foregroundColor: Colors.black,
+                                backgroundColor: const Color(0xFF2979FF),
+                                foregroundColor: Colors.white,
                                 shape: const StadiumBorder(),
                               ),
                             ),
@@ -1697,7 +1684,7 @@ class _HeroState extends State<_Hero> {
                       width: i == _index ? 18 : 6,
                       decoration: BoxDecoration(
                         color: i == _index
-                            ? const Color(0xFFFF8C00)
+                            ? const Color(0xFF2979FF)
                             : Colors.white38,
                         borderRadius: BorderRadius.circular(3),
                       ),
