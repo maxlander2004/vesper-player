@@ -16,6 +16,11 @@ import 'ui/shell.dart';
 class VesperApp extends StatelessWidget {
   const VesperApp({super.key});
 
+  /// Shared navigator key so background services (Cloudflare solver) can show
+  /// a sheet without a BuildContext.
+  static final GlobalKey<NavigatorState> navigatorKey =
+      GlobalKey<NavigatorState>();
+
   static const Color _violet = Color(0xFF2979FF);
   static const Color _teal = Color(0xFF39D2A4);
   static const Color _surface = Color(0xFF12131A);
@@ -33,6 +38,7 @@ class VesperApp extends StatelessWidget {
       ),
       theme: _theme(),
       darkTheme: _theme(),
+      navigatorKey: navigatorKey,
       home: const Shell(),
       onGenerateRoute: (settings) => _routeFor(context, settings),
     );
