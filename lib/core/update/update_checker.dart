@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
@@ -374,7 +375,7 @@ class UpdateChecker {
         'unverified update.',
       );
     }
-    final digest = sha256.convert(await target.readAsBytes()).toString();
+    final digest = await compute(_hashFileSync, target.path);
     if (digest.toLowerCase() != expected.toLowerCase()) {
       await target.delete();
       throw StateError(
@@ -384,4 +385,9 @@ class UpdateChecker {
     }
     return target;
   }
+}
+
+String _hashFileSync(String path) {
+  final bytes = File(path).readAsBytesSync();
+  return sha256.convert(bytes).toString();
 }

@@ -11,6 +11,7 @@ class PlayerTrack {
     this.language,
     this.title,
     this.channels,
+    this.codec,
   });
 
   final String id;
@@ -18,6 +19,7 @@ class PlayerTrack {
   final String? language;
   final String? title;
   final String? channels;
+  final String? codec;
 }
 
 class PlayerTrackRow {
@@ -98,6 +100,72 @@ class PlayerTrackBuilder {
     return out;
   }
 
+  static String _languageName(String code) {
+    const map = <String, String>{
+      'en': 'English',
+      'eng': 'English',
+      'ja': 'Japanese',
+      'jpn': 'Japanese',
+      'es': 'Spanish',
+      'spa': 'Spanish',
+      'fr': 'French',
+      'fra': 'French',
+      'fre': 'French',
+      'de': 'German',
+      'deu': 'German',
+      'it': 'Italian',
+      'ita': 'Italian',
+      'pt': 'Portuguese',
+      'por': 'Portuguese',
+      'ru': 'Russian',
+      'rus': 'Russian',
+      'ko': 'Korean',
+      'kor': 'Korean',
+      'zh': 'Chinese',
+      'chi': 'Chinese',
+      'zho': 'Chinese',
+      'ar': 'Arabic',
+      'ara': 'Arabic',
+      'hi': 'Hindi',
+      'hin': 'Hindi',
+      'tr': 'Turkish',
+      'tur': 'Turkish',
+      'pl': 'Polish',
+      'pol': 'Polish',
+      'nl': 'Dutch',
+      'nld': 'Dutch',
+      'sv': 'Swedish',
+      'swe': 'Swedish',
+      'da': 'Danish',
+      'dan': 'Danish',
+      'no': 'Norwegian',
+      'nor': 'Norwegian',
+      'fi': 'Finnish',
+      'fin': 'Finnish',
+      'cs': 'Czech',
+      'ces': 'Czech',
+      'hu': 'Hungarian',
+      'hun': 'Hungarian',
+      'ro': 'Romanian',
+      'ron': 'Romanian',
+      'th': 'Thai',
+      'tha': 'Thai',
+      'vi': 'Vietnamese',
+      'vie': 'Vietnamese',
+      'id': 'Indonesian',
+      'ind': 'Indonesian',
+      'ms': 'Malay',
+      'msa': 'Malay',
+      'he': 'Hebrew',
+      'heb': 'Hebrew',
+      'el': 'Greek',
+      'ell': 'Greek',
+      'uk': 'Ukrainian',
+      'ukr': 'Ukrainian',
+    };
+    return map[code.toLowerCase()] ?? code;
+  }
+
   static String? selectedTrackId(List<PlayerTrack> tracks, String? selectedId) {
     for (final t in tracks) {
       if (t.id == selectedId) return selectedId;
@@ -108,30 +176,41 @@ class PlayerTrackBuilder {
   static String _subtitleLabel(PlayerTrack t, int index) {
     final lang = t.language?.trim();
     final title = t.title?.trim();
-    if (lang != null && lang.isNotEmpty && title != null && title.isNotEmpty) {
-      return '$lang - $title';
+    final codec = t.codec?.trim();
+    String base;
+    if (lang != null && lang.isNotEmpty) {
+      base = _languageName(lang);
+      if (title != null && title.isNotEmpty &&
+          title.toLowerCase() != base.toLowerCase()) {
+        base = '$base ($title)';
+      }
+    } else if (title != null && title.isNotEmpty) {
+      base = title;
+    } else if (codec != null && codec.isNotEmpty) {
+      base = codec;
+    } else {
+      base = 'Subtitle ${index + 1}';
     }
-    if (lang != null && lang.isNotEmpty) return lang;
-    if (title != null && title.isNotEmpty) return title;
-    return 'Subtitle ${index + 1}';
+    return base;
   }
 
   static String _audioLabel(PlayerTrack t, int index) {
     final lang = t.language?.trim();
     final title = t.title?.trim();
-    final channels = t.channels?.trim();
-    var base = '';
-    if (lang != null && lang.isNotEmpty && title != null && title.isNotEmpty) {
-      base = '$lang - $title';
-    } else if (lang != null && lang.isNotEmpty) {
-      base = lang;
+    final codec = t.codec?.trim();
+    String base;
+    if (lang != null && lang.isNotEmpty) {
+      base = _languageName(lang);
+      if (title != null && title.isNotEmpty &&
+          title.toLowerCase() != base.toLowerCase()) {
+        base = '$base ($title)';
+      }
     } else if (title != null && title.isNotEmpty) {
       base = title;
+    } else if (codec != null && codec.isNotEmpty) {
+      base = codec;
     } else {
       base = 'Audio ${index + 1}';
-    }
-    if (channels != null && channels.isNotEmpty) {
-      base = '$base ($channels)';
     }
     return base;
   }

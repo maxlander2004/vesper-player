@@ -212,6 +212,10 @@ class CloudflareSolver {
     _instance = solver;
   }
 
+  /// Paused while an app update is downloading, so warm-up does not fight
+  /// the download for the main thread.
+  static bool warmUpPaused = false;
+
   final CloudflareCookieStore store;
   final CloudflarePassiveLoader? _passiveLoader;
   CloudflareInteractiveSolver? interactiveSolver;
@@ -221,6 +225,58 @@ class CloudflareSolver {
 
   /// Domains currently being solved, to avoid duplicate work.
   final Set<String> _inFlight = <String>{};
+
+  static const String _declinedKey = 'cloudflare.declined.v1';
+  final Set<String> _declined = <String>{};
+  bool _declinedLoaded = false;
+
+  Future<void> _ensureDeclinedLoaded() async {
+    if (_declinedLoaded) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_declinedKey);
+      if (raw != null && raw.trim().isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          _declined
+            ..clear()
+            ..addAll(decoded.map((e) => _norm(e.toString())));
+        }
+      }
+    } catch (error, stack) {
+      AppLog.caught('load declined Cloudflare domains', error, stack);
+    }
+    _declinedLoaded = true;
+  }
+
+  bool isDeclined(String domain) {
+    return _declined.contains(_norm(domain));
+  }
+
+  Future<void> decline(String domain) async {
+    final key = _norm(domain);
+    if (key.isEmpty) return;
+    await _ensureDeclinedLoaded();
+    _declined.add(key);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_declinedKey, jsonEncode(_declined.toList()));
+    } catch (error, stack) {
+      AppLog.caught('save declined Cloudflare domains', error, stack);
+    }
+  }
+
+  Future<void> clearDeclined(String domain) async {
+    final key = _norm(domain);
+    await _ensureDeclinedLoaded();
+    _declined.remove(key);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_declinedKey, jsonEncode(_declined.toList()));
+    } catch (error, stack) {
+      AppLog.caught('save declined Cloudflare domains', error, stack);
+    }
+  }
 
   String _norm(String domain) => domain.trim().toLowerCase();
 
@@ -308,10 +364,23 @@ class CloudflareSolver {
       await _passiveSolve(key);
       if (hasValidCookies(key)) return true;
       if (!interactive) return false;
+      await _ensureDeclinedLoaded();
+      if (_declined.contains(key)) return false;
       final solver = interactiveSolver;
       if (solver != null) {
-        final ok = await solver(key);
-        if (ok) await syncFromWebView(key);
+        bool ok = false;
+        try {
+          ok = await solver(key);
+        } catch (error, stack) {
+          AppLog.caught('interactive Cloudflare solve', error, stack);
+          ok = false;
+        }
+        if (ok) {
+          await syncFromWebView(key);
+          await clearDeclined(key);
+        } else {
+          await decline(key);
+        }
       }
       return hasValidCookies(key);
     } catch (error, stack) {
@@ -337,8 +406,9 @@ class CloudflareSolver {
     }
     // Default passive solve: load the domain in a WebView and read cookies.
     try {
-      final controller = WebViewController()
-        ..setJavaScriptMode(JavaScriptMode.unrestricted);
+      final controller = WebViewController();
+      await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
+      await controller.setUserAgent(userAgent);
       final completer = Completer<void>();
       controller.setNavigationDelegate(
         NavigationDelegate(
@@ -366,6 +436,7 @@ class CloudflareSolver {
   /// Warm up cookies for the given domains, one after another, skipping ones
   /// that still have a valid cookie. Never blocks the caller's UI.
   Future<void> warmUp(Iterable<String> domains) async {
+    if (warmUpPaused) return;
     final seen = <String>{};
     for (final raw in domains) {
       final domain = _extractHost(raw);

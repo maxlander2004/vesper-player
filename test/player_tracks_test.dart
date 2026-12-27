@@ -23,7 +23,7 @@ void main() {
       expect(rows, hasLength(1));
       expect(rows.first.id, 'a1');
       expect(rows.first.selected, isTrue);
-      expect(rows.first.label, 'en - English (2)');
+      expect(rows.first.label, 'English');
     });
 
     test('two languages', () {
@@ -47,7 +47,31 @@ void main() {
       expect(rows[1].selected, isTrue);
     });
 
-    test('selected id missing marks nothing', () {
+    test('audio title in brackets', () {
+    final tracks = [
+      const PlayerTrack(
+        id: 'a1',
+        kind: PlayerTrackKind.audio,
+        language: 'en',
+        title: 'Commentary',
+      ),
+    ];
+    final rows = PlayerTrackBuilder.audioRows(tracks, selectedId: 'a1');
+    expect(rows.first.label, 'English (Commentary)');
+  });
+
+  test('fallback to Audio N', () {
+    final tracks = [
+      const PlayerTrack(
+        id: 'a1',
+        kind: PlayerTrackKind.audio,
+      ),
+    ];
+    final rows = PlayerTrackBuilder.audioRows(tracks);
+    expect(rows.first.label, 'Audio 1');
+  });
+
+  test('selected id missing marks nothing', () {
       final tracks = [
         const PlayerTrack(
           id: 'a1',

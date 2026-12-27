@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:pub_semver/pub_semver.dart';
 
 import 'update_checker.dart';
+import '../cloudflare/cloudflare_solver.dart';
 import '../log.dart';
 
 enum UpdateState {
@@ -154,7 +155,7 @@ class UpdateController extends ChangeNotifier {
       // verify checksum if available
       if (info!.sha256 != null && info!.sha256!.isNotEmpty) {
         try {
-          final digest = sha256.convert(await target.readAsBytes()).toString();
+          final digest = await compute(_hashFileSync, target.path);
           if (digest.toLowerCase() != info!.sha256!.toLowerCase()) {
             await target.delete();
             return null;
@@ -255,6 +256,7 @@ class UpdateController extends ChangeNotifier {
         AppLog.caught('read the update folder for space', e, s);
       }
     }
+    CloudflareSolver.warmUpPaused = true;
     state = UpdateState.downloading;
     bytesReceived = 0;
     _speedSamples.clear();
@@ -393,6 +395,7 @@ class UpdateController extends ChangeNotifier {
           } catch (e, s) {
             AppLog.caught('stop the update task', e, s);
           }
+          CloudflareSolver.warmUpPaused = false;
           _activeUpdateController = null;
           notifyListeners();
           return;
@@ -429,7 +432,7 @@ class UpdateController extends ChangeNotifier {
     notifyListeners();
     try {
       if (info!.sha256 != null && info!.sha256!.isNotEmpty) {
-        final digest = sha256.convert(await part.readAsBytes()).toString();
+        final digest = await compute(_hashFileSync, part.path);
         if (digest.toLowerCase() != info!.sha256!.toLowerCase()) {
           await part.delete();
           state = UpdateState.failed;
@@ -453,7 +456,8 @@ class UpdateController extends ChangeNotifier {
       } catch (e, s) {
         AppLog.caught('update the ready notification', e, s);
       }
-      _activeUpdateController = null;
+                CloudflareSolver.warmUpPaused = false;
+          _activeUpdateController = null;
     } catch (e, s) {
       AppLog.caught('verify the downloaded update', e, s);
       state = UpdateState.failed;
@@ -472,7 +476,7 @@ class UpdateController extends ChangeNotifier {
   void _throttledNotify() {
     final now = DateTime.now();
     if (_lastNotify == null ||
-        now.difference(_lastNotify!).inMilliseconds >= 250) {
+        now.difference(_lastNotify!).inMilliseconds >= 500) {
       _lastNotify = now;
       notifyListeners();
     }
@@ -533,9 +537,16 @@ class UpdateController extends ChangeNotifier {
     state = UpdateState.idle;
     info = null;
     error = null;
+    CloudflareSolver.warmUpPaused = false;
     notifyListeners();
   }
 
   // Aliases for compatibility with callers/tests.
   Future<void> checkForUpdate() => check();
+}
+
+/// Hashes a file on a background isolate so the UI thread is not blocked.
+String _hashFileSync(String path) {
+  final bytes = File(path).readAsBytesSync();
+  return sha256.convert(bytes).toString();
 }

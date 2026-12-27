@@ -387,11 +387,13 @@ class AppState extends ChangeNotifier {
     SizeMemory.hydrate(settings[SizeMemory.settingKey]);
     downloads.maxConcurrentDownloads = downloadConcurrency;
     await _loadInstalledModules();
-    unawaited(
-      CloudflareSolver.instance.warmUp(
-        CloudflareSolver.domainsForModules(installed),
-      ),
-    );
+    if (!CloudflareSolver.warmUpPaused) {
+      unawaited(
+        CloudflareSolver.instance.warmUp(
+          CloudflareSolver.domainsForModules(installed),
+        ),
+      );
+    }
     library = await db.savedItems();
     downloadList = await db.downloads();
     // Rescue partials from older builds: adopt the largest stray .part file.

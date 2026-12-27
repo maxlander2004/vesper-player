@@ -47,6 +47,11 @@ Future<void> main() async {
         ),
       ),
     );
+    if (result != true) {
+      await CloudflareSolver.instance.decline(domain);
+    } else {
+      await CloudflareSolver.instance.clearDeclined(domain);
+    }
     return result == true;
   };
 

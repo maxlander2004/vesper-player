@@ -63,6 +63,41 @@ void main() {
     });
   });
 
+  group('manual sheet once-then-quiet', () {
+    test('declined domain skips interactive solver', () async {
+      var interactiveCalls = 0;
+      final solver = CloudflareSolver(
+        passiveLoader: (_) async => const <CloudflareCookie>[],
+        interactiveSolver: (_) async {
+          interactiveCalls++;
+          return false;
+        },
+      );
+      await solver.decline('example.com');
+      final ok = await solver.solve('example.com', interactive: true);
+      expect(ok, isFalse);
+      expect(interactiveCalls, 0);
+    });
+
+    test('interactive success clears declined state', () async {
+      final solver = CloudflareSolver(
+        passiveLoader: (_) async => const <CloudflareCookie>[],
+        interactiveSolver: (_) async => true,
+        cookieReader: (_) async => <CloudflareCookie>[
+          CloudflareCookie(
+            name: 'cf_clearance',
+            value: 'v',
+            domain: 'example.com',
+            expires: DateTime.now().add(const Duration(minutes: 30)),
+          ),
+        ],
+      );
+      final ok = await solver.solve('example.com', interactive: true);
+      expect(ok, isTrue);
+      expect(solver.isDeclined('example.com'), isFalse);
+    });
+  });
+
   group('warm-up queue', () {
     test('skips valid cookies and solves others in order', () async {
       final solved = <String>[];

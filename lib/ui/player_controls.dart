@@ -514,13 +514,16 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
     final t = widget.audioTracks[index];
     final language = t.language?.trim() ?? '';
     final title = t.title?.trim() ?? '';
-    if (language.isNotEmpty &&
-        title.isNotEmpty &&
-        language.toLowerCase() != title.toLowerCase()) {
-      return '${_isoLanguageName(language)} - $title';
+    final codec = t.codec?.trim() ?? '';
+    if (language.isNotEmpty) {
+      final name = _isoLanguageName(language);
+      if (title.isNotEmpty && title.toLowerCase() != name.toLowerCase()) {
+        return '$name ($title)';
+      }
+      return name;
     }
-    if (language.isNotEmpty) return _isoLanguageName(language);
     if (title.isNotEmpty) return title;
+    if (codec.isNotEmpty) return codec;
     return 'Audio ${index + 1}';
   }
 
@@ -725,16 +728,20 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
   String _labelForSubtitle(SubtitleTrack t, int index) {
     final lang = t.language;
     final title = t.title;
+    final codec = t.codec;
     String base = '';
     if (lang != null && lang.trim().isNotEmpty) {
       base = _isoLanguageName(lang.trim());
-      if (title != null && title.trim().isNotEmpty && title.trim().toLowerCase() != lang.trim().toLowerCase()) {
-        base = '$base - ${title.trim()}';
+      if (title != null && title.trim().isNotEmpty &&
+          title.trim().toLowerCase() != base.toLowerCase()) {
+        base = '$base (${title.trim()})';
       }
     } else if (title != null && title.trim().isNotEmpty) {
       base = title.trim();
+    } else if (codec != null && codec.trim().isNotEmpty) {
+      base = codec.trim();
     }
-    if (base.trim().isEmpty) base = 'Subtitle ${index + 1} (unknown)';
+    if (base.trim().isEmpty) base = 'Subtitle ${index + 1}';
     return base;
   }
 
