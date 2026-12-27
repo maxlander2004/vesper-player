@@ -5,7 +5,6 @@ import 'package:dio/dio.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import 'module_runtime.dart';
-import '../cloudflare/cloudflare_solver.dart';
 import '../db/app_database.dart';
 import 'network_health.dart';
 import 'webview_support.dart';
@@ -344,22 +343,6 @@ class WebviewJsEngine {
       final uri = Uri.tryParse(url);
       final host = uri?.host.toLowerCase() ?? '';
 
-      // Cloudflare: reuse a stored clearance cookie for this host and send a
-      // User-Agent that matches the WebView that earned it.
-      if (host.isNotEmpty) {
-        await CloudflareSolver.instance.syncFromWebView(host);
-        final cfCookie = CloudflareSolver.instance.cookieHeader(host);
-        if (cfCookie.isNotEmpty) {
-          final existingCookie = headers['Cookie'] ?? headers['cookie'];
-          headers['Cookie'] = [
-            if (existingCookie != null && existingCookie.trim().isNotEmpty)
-              existingCookie,
-            cfCookie,
-          ].join('; ');
-          headers['User-Agent'] = CloudflareSolver.instance.userAgent;
-        }
-      }
-
       // Per-host memory: skip the network entirely for hosts that failed
       // recently. A "Retry" clears this entry.
       final cachedReason = host.isEmpty ? null : HostHealth.reasonFor(host);
@@ -446,85 +429,6 @@ class WebviewJsEngine {
             if (i == 0 && !attemptUrls.contains('$url#retry')) {
               // insert a retry of the original url right after
               attemptUrls.insert(i + 1, url);
-            }
-          }
-        }
-
-        // If the answer was a Cloudflare challenge, solve it and retry once.
-        if (succeeded && host.isNotEmpty) {
-          final rmap = result is Map<String, dynamic>
-              ? result
-              : (result is Map ? Map<String, dynamic>.from(result) : null);
-          final status = rmap?['status'] is int
-              ? rmap!['status'] as int
-              : int.tryParse('${rmap?['status'] ?? 0}') ?? 0;
-          final body = rmap?['body']?.toString() ?? '';
-          final respHeaders = rmap?['headers'];
-          final headerMap = respHeaders is Map
-              ? respHeaders.map(
-                  (k, v) => MapEntry(k.toString(), v.toString()),
-                )
-              : <String, String>{};
-          if (CloudflareChallenge.isChallenge(
-            status: status,
-            headers: headerMap,
-            body: body,
-          )) {
-            await CloudflareSolver.instance.solve(host);
-            final retryCookie = CloudflareSolver.instance.cookieHeader(host);
-            try {
-              final retryHeaders = Map<String, String>.from(headers);
-              if (retryCookie.isNotEmpty) {
-                final existingCookie =
-                    retryHeaders['Cookie'] ?? retryHeaders['cookie'];
-                retryHeaders['Cookie'] = [
-                  if (existingCookie != null &&
-                      existingCookie.trim().isNotEmpty)
-                    existingCookie,
-                  retryCookie,
-                ].join('; ');
-                retryHeaders['User-Agent'] =
-                    CloudflareSolver.instance.userAgent;
-              }
-              final response2 = await _dio.request<String>(
-                url,
-                data: (method == 'GET' || method == 'HEAD') ? null : body,
-                options: Options(
-                  method: method,
-                  headers: retryHeaders,
-                  responseType: ResponseType.plain,
-                  followRedirects: true,
-                  maxRedirects: 5,
-                  receiveDataWhenStatusError: true,
-                  validateStatus: (_) => true,
-                ),
-              );
-              final text2 = response2.data ?? '';
-              final status2 = response2.statusCode ?? 0;
-              final bodyText2 = text2.length > _maxBodyLength
-                  ? text2.substring(0, _maxBodyLength)
-                  : text2;
-              final result2 = <String, dynamic>{
-                'ok': status2 >= 200 && status2 < 400,
-                'status': status2,
-                'body': bodyText2,
-                'contentType':
-                    response2.headers.value(Headers.contentTypeHeader) ?? '',
-                'headers': <String, String>{
-                  for (final entry in response2.headers.map.entries)
-                    entry.key.toLowerCase(): entry.value.join(', '),
-                },
-              };
-              final trimmed2 = bodyText2.trimLeft();
-              if (trimmed2.startsWith('{') || trimmed2.startsWith('[')) {
-                try {
-                  result2['json'] = jsonDecode(bodyText2);
-                } catch (_) {}
-              }
-              result = result2;
-            } catch (error) {
-              lastReason = classifyNetworkError(error);
-              if (host.isNotEmpty) HostHealth.record(host, lastReason);
             }
           }
         }

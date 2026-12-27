@@ -10,7 +10,6 @@ import 'package:path_provider/path_provider.dart';
 import 'package:pub_semver/pub_semver.dart';
 
 import 'update_checker.dart';
-import '../cloudflare/cloudflare_solver.dart';
 import '../log.dart';
 
 enum UpdateState {
@@ -256,7 +255,6 @@ class UpdateController extends ChangeNotifier {
         AppLog.caught('read the update folder for space', e, s);
       }
     }
-    CloudflareSolver.warmUpPaused = true;
     state = UpdateState.downloading;
     bytesReceived = 0;
     _speedSamples.clear();
@@ -395,7 +393,6 @@ class UpdateController extends ChangeNotifier {
           } catch (e, s) {
             AppLog.caught('stop the update task', e, s);
           }
-          CloudflareSolver.warmUpPaused = false;
           _activeUpdateController = null;
           notifyListeners();
           return;
@@ -456,7 +453,6 @@ class UpdateController extends ChangeNotifier {
       } catch (e, s) {
         AppLog.caught('update the ready notification', e, s);
       }
-                CloudflareSolver.warmUpPaused = false;
           _activeUpdateController = null;
     } catch (e, s) {
       AppLog.caught('verify the downloaded update', e, s);
@@ -537,7 +533,6 @@ class UpdateController extends ChangeNotifier {
     state = UpdateState.idle;
     info = null;
     error = null;
-    CloudflareSolver.warmUpPaused = false;
     notifyListeners();
   }
 

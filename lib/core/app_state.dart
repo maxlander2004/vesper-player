@@ -10,7 +10,6 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'catalogue/catalogue_client.dart';
-import 'cloudflare/cloudflare_solver.dart';
 import 'module/module_kind.dart';
 import 'backup/backup_format.dart';
 import 'server_preference.dart';
@@ -387,13 +386,6 @@ class AppState extends ChangeNotifier {
     SizeMemory.hydrate(settings[SizeMemory.settingKey]);
     downloads.maxConcurrentDownloads = downloadConcurrency;
     await _loadInstalledModules();
-    if (!CloudflareSolver.warmUpPaused) {
-      unawaited(
-        CloudflareSolver.instance.warmUp(
-          CloudflareSolver.domainsForModules(installed),
-        ),
-      );
-    }
     library = await db.savedItems();
     downloadList = await db.downloads();
     // Rescue partials from older builds: adopt the largest stray .part file.

@@ -9,8 +9,6 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 
 import 'app.dart';
-import 'core/cloudflare/cloudflare_solver.dart';
-import 'ui/cloudflare_solver_sheet.dart';
 import 'core/app_state.dart';
 import 'core/update/update_controller.dart';
 import 'core/crash_log.dart';
@@ -35,25 +33,6 @@ Future<void> main() async {
 
   // libmpv backs every player in the app; it must be initialised once.
   MediaKit.ensureInitialized();
-
-  CloudflareSolver.instance.interactiveSolver = (domain) async {
-    final nav = VesperApp.navigatorKey.currentState;
-    if (nav == null) return false;
-    final result = await nav.push<bool>(
-      MaterialPageRoute<bool>(
-        builder: (_) => CloudflareSolverSheet(
-          domain: domain,
-          solver: CloudflareSolver.instance,
-        ),
-      ),
-    );
-    if (result != true) {
-      await CloudflareSolver.instance.decline(domain);
-    } else {
-      await CloudflareSolver.instance.clearDeclined(domain);
-    }
-    return result == true;
-  };
 
   final state = AppState();
   final plugins = PluginManager(state: state);
