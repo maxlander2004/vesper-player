@@ -227,6 +227,13 @@ class PluginRouter {
   }) async {
     final match = await routeTitle(query, scope: scope);
     if (match == null) {
+      // No module plugin answered: try the enabled Stremio stream add-ons.
+      final stremio = await state.routeStremioSources(
+        query,
+        episodeNumber: episodeNumber,
+        scope: scope,
+      );
+      if (stremio != null) return stremio;
       final primary = firstPlugin(scope: scope);
       if (primary == null) return null;
       return RoutedSources(
@@ -250,6 +257,14 @@ class PluginRouter {
       final sources = await runtime
           .sources(match.item, episode: episode)
           .timeout(primaryTimeout);
+      if (sources.isEmpty) {
+        final stremio = await state.routeStremioSources(
+          query,
+          episodeNumber: episodeNumber,
+          scope: scope,
+        );
+        if (stremio != null) return stremio;
+      }
       return RoutedSources(
         module: match.module,
         item: match.item,

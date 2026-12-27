@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "repositoryId": "vesper-stremio-kit",
+  "name": "Vesper Stremio Protocol Kit",
+  "enabled": true,
+  "modules": [],
+  "stremioAddons": [
+    {
+      "id": "torrentclaw",
+      "name": "TorrentClaw",
+      "role": "primaryHome",
+      "manifestUrl": "https://torrentclaw.com/api/stremio/manifest.json",
+      "enabled": true,
+      "qualityRange": "480p-1080p"
+    },
+    {
+      "id": "cinetorrent",
+      "name": "CineTorrent",
+      "role": "primaryHome",
+      "manifestUrl": "https://150203dd784e-cinetorrent-addon.baby-beamup.club/manifest.json",
+      "enabled": true,
+      "qualityRange": "480p-1080p"
+    },
+    {
+      "id": "micoleao",
+      "name": "Mico Leao Dublado",
+      "role": "primaryHome",
+      "manifestUrl": "https://27a5b2bfe3c0-stremio-brazilian-addon.baby-beamup.club/manifest.json",
+      "enabled": true,
+      "qualityRange": "480p-1080p"
+    },
+    {
+      "id": "streamingcatalogs",
+      "name": "Streaming Catalogs",
+      "role": "secondaryHome",
+      "manifestUrl": "https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/manifest.json",
+      "enabled": true,
+      "qualityRange": "480p-1080p"
+    },
+    {
+      "id": "tmdb",
+      "name": "TMDB",
+      "role": "secondaryHome",
+      "manifestUrl": "",
+      "enabled": true,
+      "qualityRange": "480p-1080p"
+    },
+    {
+      "id": "aiostreams",
+      "name": "AIOStreams",
+      "role": "streamOnly",
+      "manifestUrl": "",
+      "enabled": true,
+      "qualityRange": "480p-1080p"
+    },
+    {
+      "id": "mediafusion",
+      "name": "MediaFusion",
+      "role": "streamOnly",
+      "manifestUrl": "",
+      "enabled": true,
+      "qualityRange": "480p-1080p"
+    },
+    {
+      "id": "comet",
+      "name": "Comet",
+      "role": "streamOnly",
+      "manifestUrl": "",
+      "enabled": true,
+      "qualityRange": "480p-1080p"
+    },
+    {
+      "id": "torrentio",
+      "name": "Torrentio",
+      "role": "optional",
+      "manifestUrl": "",
+      "enabled": false,
+      "qualityRange": "480p-1080p"
+    },
+    {
+      "id": "directhttp",
+      "name": "Direct HTTP",
+      "role": "directHttp",
+      "manifestUrl": "",
+      "enabled": false,
+      "qualityRange": "480p-1080p"
+    }
+  ]
+}

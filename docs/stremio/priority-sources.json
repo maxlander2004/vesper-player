@@ -1,0 +1,82 @@
+[
+  {
+    "id": "torrentclaw",
+    "name": "TorrentClaw",
+    "url": "https://torrentclaw.com/api/stremio/manifest.json",
+    "role": "primaryHome",
+    "enabled": true,
+    "builtin": true
+  },
+  {
+    "id": "cinetorrent",
+    "name": "CineTorrent",
+    "url": "https://150203dd784e-cinetorrent-addon.baby-beamup.club/manifest.json",
+    "role": "primaryHome",
+    "enabled": true,
+    "builtin": true
+  },
+  {
+    "id": "micoleao",
+    "name": "Mico Leao Dublado",
+    "url": "https://27a5b2bfe3c0-stremio-brazilian-addon.baby-beamup.club/manifest.json",
+    "role": "primaryHome",
+    "enabled": true,
+    "builtin": true
+  },
+  {
+    "id": "streamingcatalogs",
+    "name": "Streaming Catalogs",
+    "url": "https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/manifest.json",
+    "role": "secondaryHome",
+    "enabled": true,
+    "builtin": true
+  },
+  {
+    "id": "tmdb",
+    "name": "TMDB",
+    "url": "",
+    "role": "secondaryHome",
+    "enabled": true,
+    "builtin": true
+  },
+  {
+    "id": "aiostreams",
+    "name": "AIOStreams",
+    "url": "",
+    "role": "streamOnly",
+    "enabled": true,
+    "builtin": true
+  },
+  {
+    "id": "mediafusion",
+    "name": "MediaFusion",
+    "url": "",
+    "role": "streamOnly",
+    "enabled": true,
+    "builtin": true
+  },
+  {
+    "id": "comet",
+    "name": "Comet",
+    "url": "",
+    "role": "streamOnly",
+    "enabled": true,
+    "builtin": true
+  },
+  {
+    "id": "torrentio",
+    "name": "Torrentio",
+    "url": "",
+    "role": "optional",
+    "enabled": false,
+    "builtin": true
+  },
+  {
+    "id": "directhttp",
+    "name": "Direct HTTP",
+    "url": "",
+    "role": "directHttp",
+    "enabled": false,
+    "builtin": true
+  }
+]

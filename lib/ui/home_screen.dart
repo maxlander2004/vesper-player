@@ -13,6 +13,7 @@ import '../core/models.dart';
 import '../core/plugin/home_cache.dart';
 import '../core/plugin/plugin.dart';
 import '../core/plugin/plugin_manager.dart';
+import '../core/plugin/stremio_addon.dart';
 import 'detail_screen.dart';
 import 'player_screen.dart';
 import 'floating_plugin_switcher.dart';
@@ -73,12 +74,15 @@ class _HomeScreenState extends State<HomeScreen>
   /// running, so the newest token always cancelled the one that would have
   /// produced content and Home never left its skeleton.
   void _onManagerChanged() {
+    if (!mounted) return;
     final next = _manager?.active?.id;
     if (next == _activeId) return;
     _activeId = next;
     // Render this plugin's stored rows in the same frame as the switch. Only
     // when nothing is stored do we show a skeleton; the refresh runs after.
-    final cached = next == null ? null : HomeCache.peek(next);
+    final stremioOn = context.read<AppState>().hasStremioHomeSources;
+    final cacheKey = stremioOn ? 'stremio:home' : next;
+    final cached = cacheKey == null ? null : HomeCache.peek(cacheKey);
     if (mounted) {
       setState(() {
         _sections = cached == null
@@ -108,13 +112,15 @@ class _HomeScreenState extends State<HomeScreen>
     final state = context.read<AppState>();
     unawaited(state.reloadContinueWatching());
     final activeId = manager.active?.id;
-    var cached = activeId == null ? null : HomeCache.peek(activeId);
-    if (cached == null && activeId != null && kHomeCacheV2) {
+    final stremioOn = state.hasStremioHomeSources;
+    final cacheKey = stremioOn ? 'stremio:home' : activeId;
+    var cached = cacheKey == null ? null : HomeCache.peek(cacheKey);
+    if (cached == null && cacheKey != null && kHomeCacheV2) {
       // First build may beat AppState.init's prime in tests; make sure the
       // persisted rows are in memory before deciding to show a skeleton.
       await HomeCache.prime(state.db);
       if (!mounted) return;
-      cached = HomeCache.peek(activeId);
+      cached = HomeCache.peek(cacheKey);
     }
     if (!mounted) return;
     setState(() {
@@ -126,11 +132,33 @@ class _HomeScreenState extends State<HomeScreen>
       }
       _error = null;
     });
-    final sections = await manager.loadSections();
+    Future<List<HomeSection>> safe(Future<List<HomeSection>> work) async {
+      try {
+        return await work;
+      } on Object {
+        return const <HomeSection>[];
+      }
+    }
+
+    List<HomeSection> sections;
+    if (stremioOn) {
+      // Stremio Home rows (primary, then secondary) stay separate from the
+      // active module's rows. A dead add-on returns no rows and never blanks
+      // Home; the module rows still show.
+      final parts = await Future.wait(<Future<List<HomeSection>>>[
+        safe(state.loadStremioHomeSections()),
+        (activeId != null && !StremioRef.isModuleId(activeId))
+            ? safe(manager.loadSections())
+            : Future<List<HomeSection>>.value(const <HomeSection>[]),
+      ]);
+      sections = <HomeSection>[...parts[0], ...parts[1]];
+    } else {
+      sections = await manager.loadSections();
+    }
     // Cache even when a switch has moved on: the rows are still the right rows
     // for this plugin, and discarding them would make the next visit reload.
-    if (kHomeCacheV2 && activeId != null && sections.isNotEmpty) {
-      await HomeCache.save(state.db, activeId, sections);
+    if (kHomeCacheV2 && cacheKey != null && sections.isNotEmpty) {
+      await HomeCache.save(state.db, cacheKey, sections);
     }
     if (!mounted || token != _loadToken) return;
     setState(() {
@@ -138,7 +166,7 @@ class _HomeScreenState extends State<HomeScreen>
       // them; the error is surfaced only when there is nothing to show.
       if (sections.isNotEmpty) _sections = sections;
       _loading = false;
-      _error = manager.error;
+      _error = sections.isNotEmpty ? null : manager.error;
     });
   }
 
@@ -147,7 +175,11 @@ class _HomeScreenState extends State<HomeScreen>
         title: item.title,
         poster: item.poster,
         subtitle: item.subtitle,
-        payload: <String, dynamic>{'href': item.id, 'title': item.title},
+        payload: <String, dynamic>{
+          'href': item.id,
+          'title': item.title,
+          'type': item.type,
+        },
       );
 
   void _openDetail(ContentItem item) {
@@ -156,6 +188,19 @@ class _HomeScreenState extends State<HomeScreen>
       return;
     }
     final state = context.read<AppState>();
+    if (StremioRef.isRef(item.id)) {
+      final module = state.stremioModuleForItemId(item.id);
+      if (module == null) {
+        showSnack(context, 'This Stremio add-on is not configured.');
+        return;
+      }
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => DetailScreen(module: module, item: _mediaFrom(item)),
+        ),
+      );
+      return;
+    }
     final manager = context.read<PluginManager>();
     final activeId = manager.active?.id;
     InstalledModule? module;

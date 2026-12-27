@@ -1,0 +1,26 @@
+{
+  "id": "org.torrentclaw.addon",
+  "version": "1.0.0",
+  "name": "TorrentClaw",
+  "description": "Movies and series in 480p-1080p",
+  "types": ["movie", "series"],
+  "resources": ["catalog", "meta", "stream"],
+  "catalogs": [
+    {
+      "type": "movie",
+      "id": "trending",
+      "name": "Trending"
+    },
+    {
+      "type": "series",
+      "id": "series-popular",
+      "name": "Popular Series"
+    },
+    {
+      "type": "movie",
+      "id": "search",
+      "name": "Search",
+      "extra": [{"name": "search", "isRequired": true}]
+    }
+  ]
+}

@@ -3025,10 +3025,12 @@ class DownloadService {
       if (source == null || source.url.isEmpty) {
         return null;
       }
-      // The same URL can work again with a fresh header profile, so only a
-      // truly identical answer is treated as no refresh.
-      if (source.url == entry.url &&
-          source.headers.toString() == entry.headers.toString()) {
+      // The same URL can work again with a fresh header profile. When bytes
+      // are already saved, still take the re-query answer once so a 401/403
+      // refusal resumes from the saved byte offset instead of failing.
+      final identical = source.url == entry.url &&
+          source.headers.toString() == entry.headers.toString();
+      if (identical && entry.bytesDone <= 0) {
         return null;
       }
       final label = [source.quality, source.serverName, entry.title]

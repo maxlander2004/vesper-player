@@ -7,6 +7,7 @@ import '../core/models.dart';
 import '../core/downloads/source_diagnostics.dart';
 import '../core/module/package_runtime.dart';
 import 'diagnostics_screen.dart';
+import 'stremio_sources_panel.dart';
 import 'widgets.dart';
 
 class ModulesScreen extends StatelessWidget {
@@ -244,14 +245,21 @@ class _ModulesPanelState extends State<ModulesPanel> {
       return const Center(child: CircularProgressIndicator());
     }
     if (snapshot == null) {
-      return EmptyState(
-        icon: Icons.cloud_off,
-        title: 'Catalogue unreachable',
-        body: state.catalogueError ?? 'No catalogue loaded.',
-        action: FilledButton(
-          onPressed: state.refreshCatalogue,
-          child: const Text('Retry'),
-        ),
+      return ListView(
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          EmptyState(
+            icon: Icons.cloud_off,
+            title: 'Catalogue unreachable',
+            body: state.catalogueError ?? 'No catalogue loaded.',
+            action: FilledButton(
+              onPressed: state.refreshCatalogue,
+              child: const Text('Retry'),
+            ),
+          ),
+          const SectionHeader('Stremio add-ons'),
+          const StremioSourcesPanel(),
+        ],
       );
     }
 
@@ -301,6 +309,8 @@ class _ModulesPanelState extends State<ModulesPanel> {
                 ],
               ),
             ),
+          const SectionHeader('Stremio add-ons'),
+          const StremioSourcesPanel(),
           SectionHeader(
             'Catalogue',
             trailing: Text(

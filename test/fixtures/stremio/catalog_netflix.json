@@ -1,0 +1,13 @@
+{
+  "metas": [
+    {
+      "id": "tt0903747",
+      "type": "series",
+      "name": "Breaking Bad",
+      "poster": "https://images.example.com/poster/bb.jpg",
+      "releaseInfo": "2008-2013",
+      "imdbRating": "9.5",
+      "genres": ["Drama", "Crime"]
+    }
+  ]
+}

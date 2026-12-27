@@ -19,6 +19,7 @@ import 'diagnostics_screen.dart';
 import '../core/update/update_controller.dart';
 import 'modules_screen.dart';
 import 'update_check_row.dart';
+import 'stremio_sources_panel.dart';
 import 'widgets.dart';
 
 /// Slider for how many downloads transfer at once (1–8). It keeps the dragged
@@ -492,6 +493,44 @@ class SettingsScreen extends StatelessWidget {
                   )
                 : const Icon(Icons.refresh),
             onTap: state.loadingCatalogue ? null : state.refreshCatalogue,
+          ),
+          const Divider(),
+          const SectionHeader('Stremio add-ons'),
+          ListTile(
+            leading: const Icon(Icons.ondemand_video),
+            title: const Text('Stremio add-ons'),
+            subtitle: Text(
+              '${state.stremioSources.where((s) => s.hasUrl).length} configured '
+              '· ${state.stremioHomeSources.length} Home sources',
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => showModalBottomSheet<void>(
+              context: context,
+              showDragHandle: true,
+              isScrollControlled: true,
+              builder: (_) => const SafeArea(
+                child: SizedBox(
+                  height: 640,
+                  child: SingleChildScrollView(child: StremioSourcesPanel()),
+                ),
+              ),
+            ),
+          ),
+          SwitchListTile(
+            title: const Text('Show Secondary Home rows'),
+            subtitle: const Text(
+              'Streaming Catalogs and TMDB rows on Home. Turn off to hide them.'
+            ),
+            value: state.showStremioSecondaryHome,
+            onChanged: state.setShowStremioSecondaryHome,
+          ),
+          SwitchListTile(
+            title: const Text('Show qualities below 480p and above 1080p'),
+            subtitle: const Text(
+              'Off: keep only 480p–1080p. On: also list 360p, 4K and others.'
+            ),
+            value: state.showStremioAllQualities,
+            onChanged: state.setShowStremioAllQualities,
           ),
           const Divider(),
           const SectionHeader('Models'),

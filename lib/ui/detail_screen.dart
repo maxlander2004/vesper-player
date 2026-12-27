@@ -14,6 +14,7 @@ import '../core/models.dart';
 import '../core/module/module_runtime.dart';
 import '../core/module/network_health.dart';
 import '../core/plugin/plugin_router.dart';
+import '../core/plugin/stremio_quality.dart';
 import 'modules_screen.dart';
 import '../core/downloads/size_probe.dart';
 import '../core/downloads/hls_variant_choice.dart';
@@ -25,6 +26,16 @@ import 'image_reader_screen.dart';
 import '../core/format.dart';
 import '../core/downloads/subtitle_helpers.dart';
 import 'widgets.dart';
+
+/// Reads the quality opt-in when an AppState provider is present; picker unit
+/// tests mount the sheet without one and keep the default 480p–1080p window.
+bool _showAllStremioQualities(BuildContext context) {
+  try {
+    return context.read<AppState>().showStremioAllQualities;
+  } on Object {
+    return false;
+  }
+}
 
 class DetailScreen extends StatefulWidget {
   const DetailScreen({super.key, required this.module, required this.item});
@@ -527,6 +538,7 @@ class _DetailScreenState extends State<DetailScreen> {
   }
 
   Future<List<StreamSource>> _expandSources(List<StreamSource> sources) async {
+    final allowAllHls = _showAllStremioQualities(context);
     final expanded = <StreamSource>[];
     for (final source in sources) {
       if (!source.isHls) {
@@ -546,7 +558,13 @@ class _DetailScreenState extends State<DetailScreen> {
         );
         final text = resp.data ?? '';
         if (text.contains('#EXT-X-STREAM-INF')) {
-          final variants = parseHlsVariants(text);
+          final allVariants = parseHlsVariants(text);
+          final allowedVariants = allVariants
+              .where((v) =>
+                  isQualityAllowed(v.height, allowOutOfRange: allowAllHls))
+              .toList(growable: false);
+          final variants =
+              allowedVariants.isEmpty ? allVariants : allowedVariants;
           final base = resp.realUri.toString();
           if (variants.isNotEmpty) {
             for (final v in variants) {
@@ -2348,6 +2366,7 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
 
   Future<void> _prepareRow(_PickerRow row) async {
     final source = row.source;
+    final allowAllHls = _showAllStremioQualities(context);
     try {
       if (source.isHls) {
         final dio = Dio(BaseOptions(
@@ -2365,7 +2384,13 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
         );
         final text = response.data ?? '';
         if (text.contains('#EXT-X-STREAM-INF')) {
-          final variants = parseHlsVariants(text);
+          final allVariants = parseHlsVariants(text);
+          final allowedVariants = allVariants
+              .where((v) =>
+                  isQualityAllowed(v.height, allowOutOfRange: allowAllHls))
+              .toList(growable: false);
+          final variants =
+              allowedVariants.isEmpty ? allVariants : allowedVariants;
           final base = response.realUri.toString();
           row.masterText = text;
           row.masterBase = base;

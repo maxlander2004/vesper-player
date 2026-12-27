@@ -1,0 +1,39 @@
+{
+  "id": "community.netflix.catalog",
+  "version": "1.0.0",
+  "name": "Streaming Catalogs",
+  "description": "Netflix catalog rows",
+  "types": ["movie", "series"],
+  "resources": ["catalog", "meta", "stream"],
+  "catalogs": [
+    {
+      "type": "series",
+      "id": "netflix",
+      "name": "Netflix"
+    },
+    {
+      "type": "movie",
+      "id": "hidden-row",
+      "name": "Hidden",
+      "showInHome": false
+    },
+    {
+      "type": "movie",
+      "id": "genre-required",
+      "name": "By Genre",
+      "extra": [{"name": "genre", "isRequired": true}]
+    },
+    {
+      "type": "movie",
+      "id": "genre-default",
+      "name": "Action",
+      "extra": [{"name": "genre", "isRequired": true, "default": "Action"}]
+    },
+    {
+      "type": "series",
+      "id": "search",
+      "name": "Search",
+      "extra": [{"name": "search", "isRequired": true}]
+    }
+  ]
+}

@@ -6,11 +6,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../app_state.dart';
 import 'module_plugin.dart';
 import 'plugin.dart';
+import 'stremio_addon.dart';
+import 'stremio_plugin.dart';
 
 class PluginManager extends ChangeNotifier {
   PluginManager({required this.state}) {
     state.addListener(_onStateChanged);
     _previousEnabled = state.enabledModules.map((m) => m.moduleId).toSet();
+    _previousStremio = _stremioSignature();
   }
 
   final AppState state;
@@ -20,6 +23,12 @@ class PluginManager extends ChangeNotifier {
   /// Settings changes what Home and Search should query, and the list used to
   /// stay stale until the app restarted.
   Set<String> _previousEnabled = <String>{};
+  String _previousStremio = '';
+
+  String _stremioSignature() => state.stremioSources
+      .where((s) => s.enabled && s.hasUrl && s.isHomeRole)
+      .map((s) => '${s.id}:${s.role}:${s.url}')
+      .join('|');
 
   static const String _kActivePlugin = 'active_plugin_id';
   static const String _kPreviousPlugin = 'previous_plugin_id';
@@ -48,9 +57,13 @@ class PluginManager extends ChangeNotifier {
     // Warm the current plugin and the one most likely to be switched to, so
     // the first switch after a cold start does not start a WebView then.
     final activeId = _activeId;
-    if (activeId != null) unawaited(state.prewarmPlugin(activeId));
+    if (activeId != null && !StremioRef.isModuleId(activeId)) {
+      unawaited(state.prewarmPlugin(activeId));
+    }
     final previousId = _previousId;
-    if (previousId != null && previousId != activeId) {
+    if (previousId != null &&
+        previousId != activeId &&
+        !StremioRef.isModuleId(previousId)) {
       unawaited(state.prewarmPlugin(previousId));
     }
   }
@@ -58,9 +71,12 @@ class PluginManager extends ChangeNotifier {
   /// Rebuilds the plugin list from the currently installed+enabled modules.
   void _onStateChanged() {
     final now = state.enabledModules.map((m) => m.moduleId).toSet();
+    final stremio = _stremioSignature();
     if (now.length != _previousEnabled.length ||
-        !now.containsAll(_previousEnabled)) {
+        !now.containsAll(_previousEnabled) ||
+        stremio != _previousStremio) {
       _previousEnabled = now;
+      _previousStremio = stremio;
       unawaited(rebuild());
     }
   }
@@ -70,7 +86,10 @@ class PluginManager extends ChangeNotifier {
       ..clear()
       ..addAll(state.enabledModules.map(
         (m) => ModulePlugin(module: m, state: state),
-      ));
+      ))
+      ..addAll(state.stremioSources
+          .where((s) => s.enabled && s.hasUrl && s.isHomeRole)
+          .map((s) => StremioPlugin(addon: s, state: state)));
     if (_plugins.isEmpty) {
       _activeId = null;
     } else if (_activeId == null ||

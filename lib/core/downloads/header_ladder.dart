@@ -33,6 +33,46 @@ class HeaderLadder {
 
   static String cacheKey(String pluginId, String host) => '$pluginId|$host';
 
+  /// Headers advertised by a Stremio add-on's
+  /// `behaviorHints.proxyHeaders.request`, with canonical header names.
+  static Map<String, String> fromProxyHints(Map<String, dynamic>? behaviorHints) {
+    if (behaviorHints == null) return const <String, String>{};
+    final proxy = behaviorHints['proxyHeaders'];
+    Object? raw;
+    if (proxy is Map) raw = proxy['request'];
+    raw ??= behaviorHints['headers'];
+    if (raw is! Map) return const <String, String>{};
+    final out = <String, String>{};
+    raw.forEach((key, value) {
+      final k = key.toString().trim();
+      final v = value?.toString().trim() ?? '';
+      if (k.isEmpty || v.isEmpty) return;
+      out[_canonicalHeader(k)] = v;
+    });
+    return out;
+  }
+
+  static String _canonicalHeader(String name) {
+    switch (name.toLowerCase()) {
+      case 'referer':
+        return 'Referer';
+      case 'origin':
+        return 'Origin';
+      case 'user-agent':
+        return 'User-Agent';
+      case 'cookie':
+        return 'Cookie';
+      case 'authorization':
+        return 'Authorization';
+      case 'accept':
+        return 'Accept';
+      case 'accept-language':
+        return 'Accept-Language';
+      default:
+        return name;
+    }
+  }
+
   static int? cachedIndex(String pluginId, String host) => _cache[cacheKey(pluginId, host)];
 
   static Future<void> recordWin(String pluginId, String host, int index) async {

@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 1,
+  "repositoryId": "vesper-stremio-kit",
+  "name": "Vesper Stremio Protocol Kit",
+  "enabled": true,
+  "stremioAddons": [
+    {
+      "id": "torrentclaw",
+      "role": "primaryHome",
+      "file": "stremio/torrentclaw-manifest.json",
+      "presentation": {
+        "name": "TorrentClaw",
+        "manifestUrl": "https://torrentclaw.com/api/stremio/manifest.json",
+        "purpose": "Primary Home catalog source",
+        "qualityRange": "480p-1080p",
+        "showInHome": true
+      }
+    },
+    {
+      "id": "cinetorrent",
+      "role": "primaryHome",
+      "file": "stremio/cinetorrent-manifest.json",
+      "presentation": {
+        "name": "CineTorrent",
+        "manifestUrl": "https://150203dd784e-cinetorrent-addon.baby-beamup.club/manifest.json",
+        "purpose": "Primary Home catalog source",
+        "qualityRange": "480p-1080p",
+        "showInHome": true
+      }
+    },
+    {
+      "id": "micoleao",
+      "role": "primaryHome",
+      "file": "stremio/micoleao-manifest.json",
+      "presentation": {
+        "name": "Mico Leao Dublado",
+        "manifestUrl": "https://27a5b2bfe3c0-stremio-brazilian-addon.baby-beamup.club/manifest.json",
+        "purpose": "Primary Home catalog source",
+        "qualityRange": "480p-1080p",
+        "showInHome": true
+      }
+    },
+    {
+      "id": "streamingcatalogs",
+      "role": "secondaryHome",
+      "file": "stremio/streaming-catalogs-manifest.json",
+      "presentation": {
+        "name": "Streaming Catalogs",
+        "purpose": "Secondary Home catalog source",
+        "manifestUrl": "https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/manifest.json",
+        "qualityRange": "480p-1080p",
+        "showInHome": true
+      }
+    },
+    {
+      "id": "tmdb",
+      "role": "secondaryHome",
+      "file": "stremio/tmdb-manifest.json",
+      "presentation": {
+        "name": "TMDB",
+        "purpose": "Secondary Home catalog source",
+        "qualityRange": "480p-1080p",
+        "showInHome": true
+      }
+    },
+    {
+      "id": "aiostreams",
+      "role": "streamOnly",
+      "file": "stremio/aiostreams-manifest.json",
+      "presentation": {
+        "name": "AIOStreams",
+        "purpose": "Stream resolver only; no Home rows",
+        "showInHome": false
+      }
+    },
+    {
+      "id": "mediafusion",
+      "role": "streamOnly",
+      "file": "stremio/mediafusion-manifest.json",
+      "presentation": {
+        "name": "MediaFusion",
+        "purpose": "Stream resolver only; no Home rows",
+        "showInHome": false
+      }
+    },
+    {
+      "id": "comet",
+      "role": "streamOnly",
+      "file": "stremio/comet-manifest.json",
+      "presentation": {
+        "name": "Comet",
+        "purpose": "Stream resolver only; no Home rows",
+        "showInHome": false
+      }
+    },
+    {
+      "id": "torrentio",
+      "role": "optional",
+      "file": "stremio/torrentio-manifest.json",
+      "presentation": {
+        "name": "Torrentio",
+        "purpose": "Optional paid/debrid slot, disabled by default",
+        "showInHome": false,
+        "enabled": false
+      }
+    },
+    {
+      "id": "directhttp",
+      "role": "directHttp",
+      "file": "stremio/direct-http-manifest.json",
+      "presentation": {
+        "name": "Direct HTTP",
+        "purpose": "User-supplied HTTP source slot, disabled by default",
+        "showInHome": false,
+        "enabled": false
+      }
+    }
+  ]
+}

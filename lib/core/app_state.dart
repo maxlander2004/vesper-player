@@ -27,7 +27,11 @@ import 'models.dart';
 import 'module/module_runtime.dart';
 import 'module/webview_runtime.dart';
 import 'plugin/home_cache.dart';
+import 'plugin/plugin.dart';
 import 'plugin/plugin_router.dart';
+import 'plugin/stremio_addon.dart';
+import 'plugin/stremio_runtime.dart';
+import 'plugin/stremio_service.dart';
 import 'plugin/stream_resolve_cache.dart';
 import 'update/update_checker.dart';
 
@@ -69,6 +73,9 @@ class AppState extends ChangeNotifier {
   static const String _kBackupPlugins = 'plugins.backup';
   static const String _kPluginPriority = 'plugins.priority';
   static const String _kDownloadPluginScope = 'plugins.downloadScope';
+  static const String _kStremioSources = 'stremio.sources';
+  static const String _kStremioShowSecondaryHome = 'stremio.showSecondaryHome';
+  static const String _kStremioShowAllQualities = 'stremio.showAllQualities';
 
   final AppDatabase db = AppDatabase.instance;
   final CatalogueClient catalogue;
@@ -80,6 +87,9 @@ class AppState extends ChangeNotifier {
 
   /// Shared stream resolution cache (Play, picker and Download).
   final StreamResolveCache resolves = StreamResolveCache();
+
+  /// Stremio JSON add-on client/service (separate from signed `.zip` modules).
+  final StremioService stremio = StremioService();
 
   CatalogueSnapshot? snapshot;
 
@@ -343,6 +353,207 @@ class AppState extends ChangeNotifier {
   Future<void> setDownloadPluginScope(String scope) async {
     await setSetting(
         _kDownloadPluginScope, scope == 'secondary' ? 'secondary' : 'primary');
+  }
+
+  // ---- Stremio add-on sources (JSON protocol, separate from .zip modules) ----
+
+  /// Fixed source slots merged with whatever the user configured.
+  List<StremioAddonSource> get stremioSources =>
+      decodeStremioSources(settings[_kStremioSources]);
+
+  /// Secondary Home rows (Streaming Catalogs, TMDB) can be hidden on Home
+  /// without disabling the source.
+  bool get showStremioSecondaryHome =>
+      settings[_kStremioShowSecondaryHome] != '0';
+
+  Future<void> setShowStremioSecondaryHome(bool value) async {
+    await setSetting(_kStremioShowSecondaryHome, value ? '1' : '0');
+  }
+
+  /// Opt-in to qualities below 480p and above 1080p.
+  bool get showStremioAllQualities =>
+      settings[_kStremioShowAllQualities] == '1';
+
+  Future<void> setShowStremioAllQualities(bool value) async {
+    await setSetting(_kStremioShowAllQualities, value ? '1' : '0');
+  }
+
+  /// Enabled, configured Home sources in the fixed priority order.
+  List<StremioAddonSource> get stremioHomeSources =>
+      orderedStremioHomeSources(
+        stremioSources,
+        showSecondaryHome: showStremioSecondaryHome,
+      );
+
+  bool get hasStremioHomeSources => stremioHomeSources.isNotEmpty;
+
+  /// Enabled stream-only / optional / direct HTTP add-ons.
+  List<StremioAddonSource> get stremioStreamSources =>
+      orderedStremioStreamSources(stremioSources);
+
+  /// `TorrentClaw 480p-1080p`.
+  String stremioLabel(StremioAddonSource source) => stremio.labelFor(source);
+
+  StremioAddonSource? stremioSourceById(String id) =>
+      stremioSources.where((s) => s.id == id).firstOrNull;
+
+  Future<void> saveStremioSources(List<StremioAddonSource> sources) async {
+    await setSetting(_kStremioSources, encodeStremioSources(sources));
+  }
+
+  Future<void> setStremioSourceEnabled(String id, bool enabled) async {
+    final current = stremioSources;
+    await saveStremioSources(<StremioAddonSource>[
+      for (final s in current) s.id == id ? s.copyWith(enabled: enabled) : s,
+    ]);
+  }
+
+  Future<void> upsertStremioSource(StremioAddonSource source) async {
+    final current = List<StremioAddonSource>.from(stremioSources);
+    final index = current.indexWhere((s) => s.id == source.id);
+    if (index >= 0) {
+      current[index] = source.copyWith(builtin: current[index].builtin);
+    } else {
+      current.add(source);
+    }
+    await saveStremioSources(current);
+  }
+
+  Future<void> removeStremioSource(String id) async {
+    final current = stremioSources;
+    await saveStremioSources(
+      current.where((s) => s.id != id).toList(growable: false),
+    );
+  }
+
+  /// Pseudo [InstalledModule] for a Stremio add-on, so existing detail, play
+  /// and download screens can open its titles.
+  InstalledModule stremioModuleForAddon(StremioAddonSource source) =>
+      InstalledModule(
+        moduleId: StremioRef.moduleIdFor(source.id),
+        familyId: 'stremio',
+        name: stremioLabel(source),
+        version: stremio.cachedManifest(source)?.version ?? 'stremio',
+        category: 'Stremio',
+        contentType: 'video',
+        installPath: '',
+        enabled: true,
+        installedAt: DateTime.fromMillisecondsSinceEpoch(0),
+      );
+
+  InstalledModule? stremioModuleForItemId(String itemId) {
+    final ref = StremioRef.decode(itemId);
+    if (ref == null) return null;
+    final source = stremioSourceById(ref.addonId);
+    if (source == null) return null;
+    return stremioModuleForAddon(source);
+  }
+
+  InstalledModule? stremioModuleById(String moduleId) {
+    final addonId = StremioRef.addonIdFromModuleId(moduleId);
+    if (addonId == null) return null;
+    final source = stremioSourceById(addonId);
+    if (source == null) return null;
+    return stremioModuleForAddon(source);
+  }
+
+  StremioModuleRuntime? _stremioRuntimeForModule(InstalledModule module) {
+    final addonId = StremioRef.addonIdFromModuleId(module.moduleId);
+    if (addonId == null) return null;
+    final source = stremioSourceById(addonId);
+    if (source == null || !source.hasUrl) return null;
+    return StremioModuleRuntime(
+      addon: source,
+      service: stremio,
+      streamAddons: stremioStreamSources,
+      allowOutOfRange: showStremioAllQualities,
+    );
+  }
+
+  /// Home rows for all enabled Stremio Home sources, primary first. Errors are
+  /// isolated per row/source so a dead add-on never blanks the other rows.
+  Future<List<HomeSection>> loadStremioHomeSections() async {
+    final sources = stremioHomeSources;
+    if (sources.isEmpty) return const <HomeSection>[];
+    try {
+      return await stremio.loadHomeSections(sources);
+    } on Object catch (e, s) {
+      AppLog.caught('load Stremio Home rows', e, s);
+      return const <HomeSection>[];
+    }
+  }
+
+  Future<List<HomeSection>> loadStremioHomeForAddon(
+    StremioAddonSource addon,
+  ) async {
+    try {
+      return await stremio.homeSectionsForAddon(addon);
+    } on Object catch (e, s) {
+      AppLog.caught('load Stremio add-on Home rows', e, s);
+      return const <HomeSection>[];
+    }
+  }
+
+  /// Last-resort route through enabled Stremio stream add-ons when module
+  /// plugins return no source for a title.
+  Future<RoutedSources?> routeStremioSources(
+    String query, {
+    int? episodeNumber,
+    String scope = 'primary',
+  }) async {
+    final home = stremioHomeSources;
+    if (home.isEmpty) return null;
+    final preferred = scope == 'secondary'
+        ? home.where((s) => s.role == StremioRoles.secondaryHome).toList()
+        : home.where((s) => s.role == StremioRoles.primaryHome).toList();
+    final pool = preferred.isNotEmpty ? preferred : home;
+    for (final source in pool) {
+      try {
+        final items = await stremio
+            .search(source: source, query: query)
+            .timeout(const Duration(seconds: 12));
+        MediaItem? best;
+        var bestScore = 0.0;
+        for (final item in items) {
+          final score = titleSimilarity(query, item.title);
+          if (score > bestScore) {
+            best = item;
+            bestScore = score;
+          }
+        }
+        if (best == null || bestScore < 0.25) continue;
+        final runtime = StremioModuleRuntime(
+          addon: source,
+          service: stremio,
+          streamAddons: stremioStreamSources,
+          allowOutOfRange: showStremioAllQualities,
+        );
+        Episode? episode;
+        if (episodeNumber != null) {
+          final detail = await runtime
+              .detail(best)
+              .timeout(const Duration(seconds: 12));
+          episode = detail.episodes
+              .where((e) => e.number == episodeNumber)
+              .firstOrNull;
+        }
+        final sources = await runtime
+            .sources(best, episode: episode)
+            .timeout(const Duration(seconds: 15));
+        if (sources.isEmpty) continue;
+        return RoutedSources(
+          module: stremioModuleForAddon(source),
+          item: best,
+          sources: sources,
+          usedFallback: true,
+          primaryReason: 'module plugins gave no stream',
+          attempts: const <PluginAttempt>[],
+        );
+      } on Object catch (e, s) {
+        AppLog.caught('route a Stremio add-on', e, s);
+      }
+    }
+    return null;
   }
 
   /// Installed plugin ids in the user's priority order (Settings → Plugins).
@@ -787,6 +998,24 @@ class AppState extends ChangeNotifier {
 
   Future<ModuleRuntime> _runtimeFor(InstalledModule module) async {
     final id = module.moduleId;
+    if (StremioRef.isModuleId(id)) {
+      final existing = _runtimes[id];
+      if (existing != null) {
+        _touchRuntime(id);
+        _runtime = existing;
+        return existing;
+      }
+      final runtime = _stremioRuntimeForModule(module);
+      if (runtime == null) {
+        throw ModuleRuntimeException(
+          'Stremio add-on is not configured. Set its manifest URL in Settings.',
+        );
+      }
+      _runtimes[id] = runtime;
+      _touchRuntime(id);
+      _runtime = runtime;
+      return runtime;
+    }
     final existing = _runtimes[id];
     if (existing != null) {
       _touchRuntime(id);
@@ -840,9 +1069,13 @@ class AppState extends ChangeNotifier {
   /// Keeps at most [_maxLiveRuntimes] WebViews alive. WebViews are memory
   /// hungry, so the least recently used idle one is released for a new module.
   Future<void> _makeRoomForRuntime() async {
-    while (_runtimes.length >= _maxLiveRuntimes) {
+    while (_runtimes.keys
+            .where((id) => !StremioRef.isModuleId(id))
+            .length >=
+        _maxLiveRuntimes) {
       String? victim;
       for (final id in _runtimeOrder) {
+        if (StremioRef.isModuleId(id)) continue;
         if (!_busyModules.contains(id)) {
           victim = id;
           break;
@@ -1105,6 +1338,7 @@ class AppState extends ChangeNotifier {
         break;
       }
     }
+    module ??= stremioModuleById(entry.moduleId);
     if (module == null) return null;
     if (entry.payload.trim().isEmpty || entry.payload.trim() == '{}') {
       return null;
@@ -1114,12 +1348,21 @@ class AppState extends ChangeNotifier {
       if (decoded is! Map) return null;
       final item = MediaItem.fromJson(Map<String, dynamic>.from(decoded));
       final runtime = await runtimeFor(module);
-      final parts = entry.key.split(':');
-      final itemId = parts.length > 1 ? parts.sublist(1).join(':') : '';
       Episode? episode;
-      if (itemId.contains(':')) {
-        final idx = itemId.lastIndexOf(':');
-        episode = Episode(id: itemId.substring(idx + 1), title: '');
+      if (StremioRef.isModuleId(module.moduleId)) {
+        // Key shape: `<moduleId>:<composite item id>:<episode id>`.
+        final marker = '${entry.moduleId}:${item.id}:';
+        if (entry.key.startsWith(marker)) {
+          final epId = entry.key.substring(marker.length);
+          if (epId.isNotEmpty) episode = Episode(id: epId, title: '');
+        }
+      } else {
+        final parts = entry.key.split(':');
+        final itemId = parts.length > 1 ? parts.sublist(1).join(':') : '';
+        if (itemId.contains(':')) {
+          final idx = itemId.lastIndexOf(':');
+          episode = Episode(id: itemId.substring(idx + 1), title: '');
+        }
       }
       final sources = await runtime.sources(item, episode: episode);
       if (sources.isEmpty) return null;
@@ -1290,7 +1533,17 @@ class AppState extends ChangeNotifier {
     }
     await db.setSetting(key, normalized);
     settings = await db.allSettings();
+    if (key.startsWith('stremio.')) _dropStremioRuntimes();
     notifyListeners();
+  }
+
+  void _dropStremioRuntimes() {
+    final ids = _runtimes.keys.where(StremioRef.isModuleId).toList();
+    for (final id in ids) {
+      final runtime = _runtimes.remove(id);
+      _runtimeOrder.remove(id);
+      if (identical(_runtime, runtime)) _runtime = null;
+    }
   }
 
   /// Resolves the folder every local export (backup, crash log, diagnostics)
