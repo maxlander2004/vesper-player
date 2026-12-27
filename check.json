@@ -1,11 +1,11 @@
 {
-  "version": "0.5.13",
-  "build": 10388,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.13/Vesper-Player-v0.5.13.apk",
-  "sha256": "47f16eba5b21496012e9a2c4b030de32dd1c00b7249c070a837f82cd6d2d6aa0",
-  "sizeBytes": 166412182,
+  "version": "0.5.14",
+  "build": 10389,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.14/Vesper-Player-v0.5.14.apk",
+  "sha256": "58be2dbdc0d86a8f2fc0305a63f60a9b9e8325c7f7995ec5be6cdcaa730ad39f",
+  "sizeBytes": 166428572,
   "changelog": [
-    "v0.5.13: automatic Cloudflare handling for module requests",
-    "Refresh check.json for v0.5.12 [skip ci]"
+    "v0.5.14: ANR-safe update download, audio track names, Cloudflare sheet once-then-quiet, browser-like solver WebView",
+    "Refresh check.json for v0.5.13 [skip ci]"
   ]
 }
