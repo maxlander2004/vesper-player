@@ -1,11 +1,11 @@
 {
-  "version": "0.5.15",
-  "build": 10390,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.15/Vesper-Player-v0.5.15.apk",
-  "sha256": "9f0747e598042988ea0a3f07ef8bcb515638f493ae9f9d7832b1d05d012066f2",
-  "sizeBytes": 166100886,
+  "version": "0.5.16",
+  "build": 10391,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.16/Vesper-Player-v0.5.16.apk",
+  "sha256": "06900cd1725c2dfccebb11203bfbde68517a9abb6782c8032a81cd4b7bd1f430",
+  "sizeBytes": 166445188,
   "changelog": [
-    "v0.5.15: remove Cloudflare machinery, return to basic module requests",
-    "Refresh check.json for v0.5.14 [skip ci]"
+    "v0.5.16: Stremio protocol add-on sources and Home source hierarchy",
+    "Refresh check.json for v0.5.15 [skip ci]"
   ]
 }
