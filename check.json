@@ -1,12 +1,12 @@
 {
-  "version": "0.5.18",
-  "build": 10393,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.18/Vesper-Player-v0.5.18.apk",
-  "sha256": "df24ce8dfe93faa117e81b71198f5fa8c80f736e1c417ea6247a25e67cbf3440",
-  "sizeBytes": 166854792,
+  "version": "0.5.19",
+  "build": 10394,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.19/Vesper-Player-v0.5.19.apk",
+  "sha256": "4b18d7aebbecc14db79e5469857c86eebf39a38788a9f503856f2ede9062cd40",
+  "sizeBytes": 166854788,
   "changelog": [
     "Merge remote main (check.json refresh)",
-    "v0.5.18: fix rotation lock and torrent peer discovery",
-    "Refresh check.json for v0.5.17 [skip ci]"
+    "Replace stream-only and paid addon slots with direct HTTP addons for v0.5.19",
+    "Refresh check.json for v0.5.18 [skip ci]"
   ]
 }
