@@ -211,10 +211,13 @@ jobs:
           package com.synthetiq.vesper_player
 
           import android.app.PictureInPictureParams
+          import android.content.pm.ActivityInfo
           import android.os.Build
           import android.os.Bundle
           import android.os.StrictMode
           import android.util.Rational
+          import android.view.Surface
+          import android.view.WindowManager
           import io.flutter.embedding.android.FlutterActivity
           import io.flutter.embedding.engine.FlutterEngine
           import io.flutter.plugin.common.MethodChannel
@@ -223,6 +226,7 @@ jobs:
               private val pipChannel = "vesper/pip"
               private val castChannel = "vesper/cast"
               private val webViewChannel = "vesper/webview"
+              private val orientationChannel = "vesper/orientation"
               private var pipPlaying = false
 
               override fun onCreate(savedInstanceState: Bundle?) {
@@ -244,6 +248,14 @@ jobs:
                           .build()
                   )
                   super.onCreate(savedInstanceState)
+                  // A killed player may have left a landscape request on the
+                  // activity. Force portrait on every cold start so Home is
+                  // upright; portrait follows the user's auto-rotate setting.
+                  requestedOrientation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                      ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
+                  } else {
+                      ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                  }
               }
 
               /// A native crash never reaches Dart. Write it where the in-app
@@ -311,6 +323,43 @@ jobs:
                               else -> result.notImplemented()
                           }
                       }
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, orientationChannel)
+                      .setMethodCallHandler { call, result ->
+                          when (call.method) {
+                              "currentSide" -> result.success(currentDeviceSide())
+                              "setPortraitAuto" -> {
+                                  requestedOrientation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                      ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
+                                  } else {
+                                      ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                  }
+                                  result.success(null)
+                              }
+                              "lockCurrent" -> {
+                                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR2) {
+                                      requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
+                                  }
+                                  result.success(null)
+                              }
+                              else -> result.notImplemented()
+                          }
+                      }
+              }
+
+              private fun currentDeviceSide(): String {
+                  val rotation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                      display?.rotation ?: Surface.ROTATION_0
+                  } else {
+                      @Suppress("DEPRECATION")
+                      (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.rotation
+                  }
+                  return when (rotation) {
+                      Surface.ROTATION_0 -> "portraitUp"
+                      Surface.ROTATION_90 -> "landscapeLeft"
+                      Surface.ROTATION_180 -> "portraitDown"
+                      Surface.ROTATION_270 -> "landscapeRight"
+                      else -> "portraitUp"
+                  }
               }
 
               private fun webViewUsable(): Boolean =

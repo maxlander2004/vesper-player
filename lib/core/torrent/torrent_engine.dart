@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import 'bencode.dart';
 import 'torrent_peer.dart';
 import 'torrent_tracker.dart';
+import 'torrent_dht.dart';
 
 class TorrentFileEntry {
   const TorrentFileEntry({
@@ -27,17 +28,23 @@ class TorrentFileEntry {
 class TorrentSession {
   TorrentSession({
     required this.infoHashHex,
-    required this.trackers,
+    required List<String> trackers,
     this.fileIndexHint,
     this.targetFile,
     this.onProgress,
-  });
+    this.onStatus,
+  }) : trackers = normalizeTrackerList(
+          trackers.length >= 8
+              ? trackers
+              : <String>[...trackers, ...kDefaultTorrentTrackers],
+        );
 
   final String infoHashHex;
   final List<String> trackers;
   final int? fileIndexHint;
   File? targetFile;
   void Function(int done)? onProgress;
+  void Function(String status)? onStatus;
 
   Uint8List get infoHashBytes {
     final hex = infoHashHex.trim().toLowerCase();
@@ -478,20 +485,73 @@ class TorrentSession {
   }
 
   Future<List<TorrentPeerAddr>> _announce() async {
-    final results = await Future.wait(
-      trackers.map((tracker) => announceTracker(
-            trackerUrl: tracker,
-            infoHash: infoHashBytes,
-            peerId: peerId,
-            left: totalLength > 0 ? totalLength : 0,
-          )),
-    );
     final out = <TorrentPeerAddr>[];
     final seen = <String>{};
-    for (final list in results) {
-      for (final addr in list) {
+    final trackers = this.trackers;
+
+    // First pass: normal timeout, with progress.
+    var index = 0;
+    for (final tracker in trackers) {
+      if (_disposed) break;
+      index++;
+      onStatus?.call('Looking for peers... tracker $index/${trackers.length}');
+      final peers = await announceTracker(
+        trackerUrl: tracker,
+        infoHash: infoHashBytes,
+        peerId: peerId,
+        left: totalLength > 0 ? totalLength : 0,
+        timeout: const Duration(seconds: 5),
+      );
+      for (final addr in peers) {
         if (seen.add(addr.key)) out.add(addr);
       }
+      onStatus?.call('Looking for peers... ${out.length} peer(s) found');
+      if (out.length >= 20) break;
+    }
+
+    // Second pass: longer wait, if nothing found yet.
+    if (out.isEmpty && !_disposed) {
+      index = 0;
+      onStatus?.call('Looking for peers... second pass');
+      for (final tracker in trackers) {
+        if (_disposed) break;
+        index++;
+        onStatus?.call('Looking for peers... tracker $index/${trackers.length}');
+        final peers = await announceTracker(
+          trackerUrl: tracker,
+          infoHash: infoHashBytes,
+          peerId: peerId,
+          left: totalLength > 0 ? totalLength : 0,
+          timeout: const Duration(seconds: 10),
+        );
+        for (final addr in peers) {
+          if (seen.add(addr.key)) out.add(addr);
+        }
+        onStatus?.call('Looking for peers... ${out.length} peer(s) found');
+        if (out.length >= 20) break;
+      }
+    }
+
+    // DHT fallback when trackers return nothing.
+    if (out.isEmpty && !_disposed) {
+      onStatus?.call('Looking for peers... DHT');
+      try {
+        final dhtPeers = await dhtGetPeers(
+          infoHashBytes,
+          onStatus: onStatus,
+        );
+        for (final addr in dhtPeers) {
+          if (seen.add(addr.key)) out.add(addr);
+        }
+      } on Object {
+        // DHT is best-effort.
+      }
+    }
+
+    if (out.isEmpty) {
+      onStatus?.call('No peers found');
+    } else {
+      onStatus?.call('Found ${out.length} peer(s)');
     }
     return out;
   }

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import '../core/orientation_policy.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -32,9 +33,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    unawaited(SystemChrome.setPreferredOrientations(const [
-      DeviceOrientation.portraitUp,
-    ]));
+    unawaited(setHomePortraitAuto());
     unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkUpdate());
   }
@@ -50,9 +49,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (state != AppLifecycleState.resumed) return;
     final route = ModalRoute.of(context);
     if (route != null && !route.isCurrent) return;
-    unawaited(SystemChrome.setPreferredOrientations(const [
-      DeviceOrientation.portraitUp,
-    ]));
+    unawaited(setHomePortraitAuto());
     unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
   }
 

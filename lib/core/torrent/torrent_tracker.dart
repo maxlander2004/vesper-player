@@ -160,7 +160,7 @@ Future<List<TorrentPeerAddr>> _announceHttp({
     ..userAgent = 'Vesper/0.5.16';
   try {
     final sep = url.contains('?') ? '&' : '?';
-    final full = '$url${sep}'
+    final full = '$url$sep'
         'info_hash=${_urlEncodeBytes(infoHash)}'
         '&peer_id=${_urlEncodeBytes(peerId)}'
         '&port=$port'
@@ -227,37 +227,48 @@ Future<List<TorrentPeerAddr>> _announceUdp({
   );
   final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
   socket.broadcastEnabled = true;
+  StreamSubscription<RawSocketEvent>? subscription;
   try {
     final random = Random();
-    Future<Uint8List?> exchange(Uint8List request, int expectedAction) {
-      final txId = ByteData.view(request.buffer).getUint32(4, Endian.big);
-      final completer = Completer<Uint8List?>();
-      late StreamSubscription<RawSocketEvent> sub;
-      Timer? timer;
-      void finish() {
-        timer?.cancel();
-        if (!completer.isCompleted) completer.complete(null);
-        sub.cancel();
-      }
-
-      timer = Timer(const Duration(seconds: 4), finish);
-      sub = socket.listen((event) {
-        if (event != RawSocketEvent.read) return;
-        while (true) {
-          final datagram = socket.receive();
-          if (datagram == null) break;
-          final d = datagram.data;
-          if (d.length < 8) continue;
-          final view = ByteData.sublistView(d);
-          final action = view.getUint32(0, Endian.big);
-          final tx = view.getUint32(4, Endian.big);
-          if (action == expectedAction && tx == txId) {
-            timer?.cancel();
-            if (!completer.isCompleted) completer.complete(d);
-            sub.cancel();
-            return;
-          }
+    // One shared listener for the whole announce: a RawDatagramSocket is a
+    // single-subscription stream, so creating a new listener per request
+    // (as the old code did) throws "Stream has already been listened to."
+    Completer<Uint8List?>? currentCompleter;
+    int currentTx = 0;
+    int currentAction = 0;
+    Timer? currentTimer;
+    subscription = socket.listen((event) {
+      if (event != RawSocketEvent.read) return;
+      while (true) {
+        final datagram = socket.receive();
+        if (datagram == null) break;
+        final d = datagram.data;
+        if (d.length < 8) continue;
+        final view = ByteData.sublistView(d);
+        final action = view.getUint32(0, Endian.big);
+        final tx = view.getUint32(4, Endian.big);
+        final c = currentCompleter;
+        if (c != null &&
+            !c.isCompleted &&
+            tx == currentTx &&
+            action == currentAction) {
+          currentTimer?.cancel();
+          if (!c.isCompleted) c.complete(d);
         }
+      }
+    });
+
+    Future<Uint8List?> exchange(
+      Uint8List request,
+      int expectedAction,
+      int txId,
+    ) {
+      currentTx = txId;
+      currentAction = expectedAction;
+      final completer = Completer<Uint8List?>();
+      currentCompleter = completer;
+      currentTimer = Timer(const Duration(seconds: 4), () {
+        if (!completer.isCompleted) completer.complete(null);
       });
       socket.send(request, address, trackerPort);
       return completer.future;
@@ -269,16 +280,21 @@ Future<List<TorrentPeerAddr>> _announceUdp({
       ..add(<int>[0x00, 0x00, 0x04, 0x17, 0x27, 0x10, 0x19, 0x80])
       ..add(_u32(0))
       ..add(_u32(connectTx));
-    final connectReply = await exchange(connect.takeBytes(), 0).timeout(timeout);
+    final connectReply = await exchange(connect.takeBytes(), 0, connectTx).timeout(timeout);
     if (connectReply == null || connectReply.length < 16) {
       return const <TorrentPeerAddr>[];
     }
-    final connectionId = ByteData.sublistView(connectReply).getUint64(8, Endian.big);
+    // Read the connection id as two unsigned 32-bit halves so a high bit set
+    // in the top half does not turn it into a negative Dart int.
+    final connView = ByteData.sublistView(connectReply);
+    final connHigh = connView.getUint32(8, Endian.big);
+    final connLow = connView.getUint32(12, Endian.big);
 
     // Announce request.
     final announceTx = random.nextInt(0x7fffffff);
     final announce = BytesBuilder(copy: false)
-      ..add(_u64(connectionId))
+      ..add(_u32(connHigh))
+      ..add(_u32(connLow))
       ..add(_u32(1))
       ..add(_u32(announceTx))
       ..add(infoHash)
@@ -291,11 +307,16 @@ Future<List<TorrentPeerAddr>> _announceUdp({
       ..add(_u32(random.nextInt(0x7fffffff))) // key
       ..add(_u32(0xffffffff)) // num_want = -1
       ..add(<int>[(port >> 8) & 0xff, port & 0xff]);
-    final reply = await exchange(announce.takeBytes(), 1).timeout(timeout);
+    final reply = await exchange(announce.takeBytes(), 1, announceTx).timeout(timeout);
     if (reply == null || reply.length < 20) return const <TorrentPeerAddr>[];
     final peers = Uint8List.sublistView(reply, 20);
     return _parseCompactPeers(peers);
   } finally {
+    try {
+      subscription?.cancel();
+    } on Object {
+      // Already cancelled.
+    }
     socket.close();
   }
 }

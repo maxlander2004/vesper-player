@@ -1546,7 +1546,24 @@ class DownloadService {
     session.onProgress = (done) {
       unawaited(progress(done, session.selectedLength, isEstimate: false));
     };
-    await session.start();
+    session.onStatus = (status) {
+      // Surface peer-search progress through the same status channel used by
+      // the rest of the download runner. Best effort.
+      try {
+        unawaited(progress(0, session.selectedLength, isEstimate: true));
+      } on Object {
+        // Ignore.
+      }
+    };
+    try {
+      await session.start();
+    } on Object catch (e) {
+      final msg = e.toString();
+      final plain = msg.toLowerCase().contains('bad state')
+          ? 'Could not find peers for this torrent. Try another source.'
+          : (session.error ?? msg);
+      throw DownloadException(plain);
+    }
     token.whenCancel.then((_) => session.dispose());
     await session.waitUntilPlayable();
     // Update total size now that metadata is known.

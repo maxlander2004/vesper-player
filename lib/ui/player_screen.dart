@@ -27,6 +27,7 @@ import 'online_subtitle_search_sheet.dart';
 import '../core/telemetry.dart';
 import '../core/db/app_database.dart';
 import '../core/feature_flags.dart';
+import '../core/orientation_policy.dart';
 import '../core/live_favorites.dart';
 import '../core/log.dart';
 import '../core/models.dart';
@@ -76,6 +77,11 @@ String shortPlaybackError(String raw) {
       lower.contains('input/output error') ||
       lower.contains('tcp:')) {
     return 'The connection was interrupted. Try again.';
+  }
+  if (lower.contains('bad state') ||
+      lower.contains('no peers') ||
+      lower.contains('no peer')) {
+    return 'Could not find peers for this torrent. Tap Retry or try another source.';
   }
   if (raw.trim().isEmpty) {
     return 'Playback failed. Tap View details for the full error.';
@@ -409,16 +415,16 @@ class _PlayerScreenState extends State<PlayerScreen>
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       return;
     }
-    // Auto-rotate means "follow the phone", including portrait; otherwise the
-    // player opens and stays landscape.
-    if (_allowAutoRotate) {
-      await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
-    } else {
-      await SystemChrome.setPreferredOrientations(const [
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
-    }
+    // Pick the landscape side the phone is in right now (or landscapeLeft when
+    // it is portrait) and stay on that single side for the whole video. The
+    // phone's own auto-rotate setting is respected for portrait, but landscape
+    // never flips to the opposite side.
+    final side = await readCurrentDeviceSide();
+    final allowed = preferredOrientationsForPlayer(
+      currentSide: side,
+      autoRotate: _allowAutoRotate,
+    );
+    await SystemChrome.setPreferredOrientations(allowed);
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   }
 
@@ -1267,10 +1273,23 @@ class _PlayerScreenState extends State<PlayerScreen>
           ? source.torrentTrackers
           : List<String>.from(kDefaultTorrentTrackers),
       fileIndexHint: source.torrentFileIndex,
+      onStatus: (status) {
+        if (!mounted) return;
+        setState(() => _statusText = status);
+      },
     );
     _torrentSessions.add(session);
-    await session.start();
+    try {
+      await session.start();
+    } on Object catch (e) {
+      final msg = e.toString();
+      final plain = msg.toLowerCase().contains('bad state')
+          ? 'Could not find peers for this torrent. Try another source.'
+          : msg;
+      throw StateError(plain);
+    }
     await session.waitUntilPlayable();
+    if (mounted) setState(() => _statusText = null);
     return session.playbackUrl;
   }
 
@@ -2524,10 +2543,9 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   Future<void> _restoreSystemUi() async {
     // Leaving the player must hand orientation and system UI back to the app,
-    // whether the exit came from Back, system back or Navigator.pop.
-    await SystemChrome.setPreferredOrientations(const [
-      DeviceOrientation.portraitUp,
-    ]);
+    // whether the exit came from Back, system back or Navigator.pop. Portrait
+    // follows the phone's own auto-rotate setting (not a hard lock).
+    await setHomePortraitAuto();
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   }
 
