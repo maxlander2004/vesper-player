@@ -46,40 +46,72 @@
       "qualityRange": "480p-1080p"
     },
     {
-      "id": "aiostreams",
-      "name": "AIOStreams",
-      "role": "streamOnly",
-      "manifestUrl": "",
+      "id": "plaviohd",
+      "name": "PlavioHD",
+      "role": "directHttp",
+      "manifestUrl": "https://hd.plavio.site/manifest.json",
       "enabled": true,
       "qualityRange": "480p-1080p"
     },
     {
-      "id": "mediafusion",
-      "name": "MediaFusion",
-      "role": "streamOnly",
-      "manifestUrl": "",
+      "id": "moviezz",
+      "name": "Moviezz",
+      "role": "directHttp",
+      "manifestUrl": "https://moviezz.pxxl.pro/manifest.json",
       "enabled": true,
       "qualityRange": "480p-1080p"
     },
     {
-      "id": "comet",
-      "name": "Comet",
-      "role": "streamOnly",
-      "manifestUrl": "",
+      "id": "yastream",
+      "name": "Yastream",
+      "role": "directHttp",
+      "manifestUrl": "https://yastream.tamthai.de/manifest.json",
       "enabled": true,
       "qualityRange": "480p-1080p"
     },
     {
-      "id": "torrentio",
-      "name": "Torrentio",
-      "role": "optional",
-      "manifestUrl": "",
-      "enabled": false,
+      "id": "notorrent",
+      "name": "NoTorrent",
+      "role": "directHttp",
+      "manifestUrl": "https://addon.notorrent2.workers.dev/manifest.json",
+      "enabled": true,
       "qualityRange": "480p-1080p"
     },
     {
-      "id": "directhttp",
-      "name": "Direct HTTP",
+      "id": "webstreamrmbg",
+      "name": "WebStreamrMBG",
+      "role": "directHttp",
+      "manifestUrl": "https://87d6a6ef6b58-webstreamrmbg.baby-beamup.club/manifest.json",
+      "enabled": true,
+      "qualityRange": "480p-1080p"
+    },
+    {
+      "id": "superflix",
+      "name": "Superflix",
+      "role": "directHttp",
+      "manifestUrl": "https://23dfbfad8cb2-stremio-addon-superflix.baby-beamup.club/177757301048317615872/manifest.json",
+      "enabled": true,
+      "qualityRange": "480p-1080p"
+    },
+    {
+      "id": "penguplay",
+      "name": "PenguPlay",
+      "role": "directHttp",
+      "manifestUrl": "https://pengu.uk/manifest.json",
+      "enabled": true,
+      "qualityRange": "480p-1080p"
+    },
+    {
+      "id": "flixstreams",
+      "name": "Flix-Streams Free",
+      "role": "directHttp",
+      "manifestUrl": "https://flixnest.app/flix-streams/manifest.json",
+      "enabled": true,
+      "qualityRange": "480p-1080p"
+    },
+    {
+      "id": "customdirecthttp",
+      "name": "Custom Direct HTTP",
       "role": "directHttp",
       "manifestUrl": "",
       "enabled": false,

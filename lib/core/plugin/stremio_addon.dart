@@ -31,7 +31,7 @@ class StremioRoles {
       case optional:
         return 'Optional / paid';
       case directHttp:
-        return 'Direct HTTP';
+        return 'Direct HTTP (Stream & Download)';
       default:
         return role;
     }
@@ -112,7 +112,7 @@ class StremioAddonSource {
         url: (json['url'] ?? '').toString().trim(),
         role: StremioRoles.priority.containsKey(json['role'])
             ? json['role'] as String
-            : StremioRoles.streamOnly,
+            : StremioRoles.directHttp,
         enabled: json['enabled'] != false,
         builtin: json['builtin'] == true,
         qualityRange: (json['qualityRange'] ?? '').toString().trim(),
@@ -415,33 +415,65 @@ List<StremioAddonSource> defaultStremioSources() => const <StremioAddonSource>[
         builtin: true,
       ),
       StremioAddonSource(
-        id: 'aiostreams',
-        name: 'AIOStreams',
-        role: StremioRoles.streamOnly,
+        id: 'plaviohd',
+        name: 'PlavioHD',
+        url: 'https://hd.plavio.site/manifest.json',
+        role: StremioRoles.directHttp,
         builtin: true,
       ),
       StremioAddonSource(
-        id: 'mediafusion',
-        name: 'MediaFusion',
-        role: StremioRoles.streamOnly,
+        id: 'moviezz',
+        name: 'Moviezz',
+        url: 'https://moviezz.pxxl.pro/manifest.json',
+        role: StremioRoles.directHttp,
         builtin: true,
       ),
       StremioAddonSource(
-        id: 'comet',
-        name: 'Comet',
-        role: StremioRoles.streamOnly,
+        id: 'yastream',
+        name: 'Yastream',
+        url: 'https://yastream.tamthai.de/manifest.json',
+        role: StremioRoles.directHttp,
         builtin: true,
       ),
       StremioAddonSource(
-        id: 'torrentio',
-        name: 'Torrentio',
-        role: StremioRoles.optional,
-        enabled: false,
+        id: 'notorrent',
+        name: 'NoTorrent',
+        url: 'https://addon.notorrent2.workers.dev/manifest.json',
+        role: StremioRoles.directHttp,
         builtin: true,
       ),
       StremioAddonSource(
-        id: 'directhttp',
-        name: 'Direct HTTP',
+        id: 'webstreamrmbg',
+        name: 'WebStreamrMBG',
+        url: 'https://87d6a6ef6b58-webstreamrmbg.baby-beamup.club/manifest.json',
+        role: StremioRoles.directHttp,
+        builtin: true,
+      ),
+      StremioAddonSource(
+        id: 'superflix',
+        name: 'Superflix',
+        url:
+            'https://23dfbfad8cb2-stremio-addon-superflix.baby-beamup.club/177757301048317615872/manifest.json',
+        role: StremioRoles.directHttp,
+        builtin: true,
+      ),
+      StremioAddonSource(
+        id: 'penguplay',
+        name: 'PenguPlay',
+        url: 'https://pengu.uk/manifest.json',
+        role: StremioRoles.directHttp,
+        builtin: true,
+      ),
+      StremioAddonSource(
+        id: 'flixstreams',
+        name: 'Flix-Streams Free',
+        url: 'https://flixnest.app/flix-streams/manifest.json',
+        role: StremioRoles.directHttp,
+        builtin: true,
+      ),
+      StremioAddonSource(
+        id: 'customdirecthttp',
+        name: 'Custom Direct HTTP',
         role: StremioRoles.directHttp,
         enabled: false,
         builtin: true,
@@ -460,12 +492,26 @@ List<StremioAddonSource> decodeStremioSources(String? raw) {
     return defaults;
   }
   if (decoded is! List) return defaults;
+  const removedIds = <String>{
+    'aiostreams',
+    'mediafusion',
+    'comet',
+    'torrentio',
+    'directhttp',
+  };
+  const removedRoles = <String>{
+    StremioRoles.streamOnly,
+    StremioRoles.optional,
+  };
   final saved = <String, StremioAddonSource>{};
   final custom = <StremioAddonSource>[];
   for (final item in decoded.whereType<Map>()) {
     final source =
         StremioAddonSource.fromJson(Map<String, dynamic>.from(item));
     if (source.id.isEmpty) continue;
+    if (removedIds.contains(source.id) || removedRoles.contains(source.role)) {
+      continue;
+    }
     final isBuiltin = defaults.any((d) => d.id == source.id);
     if (isBuiltin) {
       saved[source.id] = source.copyWith(builtin: true);

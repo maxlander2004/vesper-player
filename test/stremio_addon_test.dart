@@ -16,11 +16,15 @@ void main() {
         'micoleao',
         'streamingcatalogs',
         'tmdb',
-        'aiostreams',
-        'mediafusion',
-        'comet',
-        'torrentio',
-        'directhttp',
+        'plaviohd',
+        'moviezz',
+        'yastream',
+        'notorrent',
+        'webstreamrmbg',
+        'superflix',
+        'penguplay',
+        'flixstreams',
+        'customdirecthttp',
       ],
     );
     final primary = sources
@@ -36,20 +40,23 @@ void main() {
       secondary.first.url,
       'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/manifest.json',
     );
-    final streamOnly = sources
-        .where((s) => s.role == StremioRoles.streamOnly)
+    final directHttp = sources
+        .where((s) => s.role == StremioRoles.directHttp)
         .map((s) => s.name)
         .toList();
-    expect(streamOnly, <String>['AIOStreams', 'MediaFusion', 'Comet']);
+    expect(
+      directHttp,
+      contains('PlavioHD'),
+    );
     expect(primary.every((n) => n.isNotEmpty), isTrue);
     expect(
       sources.firstWhere((s) => s.id == 'torrentclaw').url,
       'https://torrentclaw.com/api/stremio/manifest.json',
     );
-    final torrentio = sources.firstWhere((s) => s.id == 'torrentio');
-    expect(torrentio.role, StremioRoles.optional);
-    expect(torrentio.enabled, isFalse);
-    expect(sources.any((s) => s.id == 'directhttp'), isTrue);
+    final custom = sources.firstWhere((s) => s.id == 'customdirecthttp');
+    expect(custom.role, StremioRoles.directHttp);
+    expect(custom.enabled, isFalse);
+    expect(sources.any((s) => s.id == 'plaviohd'), isTrue);
   });
 
   test('source label shows the quality range before opening', () {

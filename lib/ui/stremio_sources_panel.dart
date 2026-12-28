@@ -16,8 +16,6 @@ class StremioSourcesPanel extends StatelessWidget {
   static const List<String> _roleOrder = <String>[
     StremioRoles.primaryHome,
     StremioRoles.secondaryHome,
-    StremioRoles.streamOnly,
-    StremioRoles.optional,
     StremioRoles.directHttp,
   ];
 
@@ -38,8 +36,20 @@ class StremioSourcesPanel extends StatelessWidget {
     for (final role in _roleOrder) {
       final group =
           sources.where((s) => s.role == role).toList(growable: false);
-      if (group.isEmpty && role != StremioRoles.streamOnly) continue;
+      if (group.isEmpty) continue;
       children.add(SectionHeader(StremioRoles.label(role)));
+      if (role == StremioRoles.directHttp) {
+        children.add(
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text(
+              'Free direct HTTP/HLS sources — no debrid, no seeders/peers. '
+              'Supports streaming and downloading.',
+              style: TextStyle(color: Colors.white54, fontSize: 12),
+            ),
+          ),
+        );
+      }
       if (role == StremioRoles.secondaryHome) {
         children.add(
           SwitchListTile(
@@ -108,8 +118,10 @@ class _SourceTile extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
       ),
       subtitle: Text(
-        source.hasUrl ? source.url : 'Set manifest URL',
-        maxLines: 2,
+        source.id == 'penguplay'
+            ? 'Needs a free PenguPlay account.\n${source.hasUrl ? source.url : 'Set manifest URL'}'
+            : (source.hasUrl ? source.url : 'Set manifest URL'),
+        maxLines: 3,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
           fontSize: 11.5,
@@ -179,8 +191,6 @@ Future<void> _editSource(
                     for (final r in <String>[
                       StremioRoles.primaryHome,
                       StremioRoles.secondaryHome,
-                      StremioRoles.streamOnly,
-                      StremioRoles.optional,
                       StremioRoles.directHttp,
                     ])
                       DropdownMenuItem(

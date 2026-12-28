@@ -40,40 +40,72 @@
     "builtin": true
   },
   {
-    "id": "aiostreams",
-    "name": "AIOStreams",
-    "url": "",
-    "role": "streamOnly",
+    "id": "plaviohd",
+    "name": "PlavioHD",
+    "url": "https://hd.plavio.site/manifest.json",
+    "role": "directHttp",
     "enabled": true,
     "builtin": true
   },
   {
-    "id": "mediafusion",
-    "name": "MediaFusion",
-    "url": "",
-    "role": "streamOnly",
+    "id": "moviezz",
+    "name": "Moviezz",
+    "url": "https://moviezz.pxxl.pro/manifest.json",
+    "role": "directHttp",
     "enabled": true,
     "builtin": true
   },
   {
-    "id": "comet",
-    "name": "Comet",
-    "url": "",
-    "role": "streamOnly",
+    "id": "yastream",
+    "name": "Yastream",
+    "url": "https://yastream.tamthai.de/manifest.json",
+    "role": "directHttp",
     "enabled": true,
     "builtin": true
   },
   {
-    "id": "torrentio",
-    "name": "Torrentio",
-    "url": "",
-    "role": "optional",
-    "enabled": false,
+    "id": "notorrent",
+    "name": "NoTorrent",
+    "url": "https://addon.notorrent2.workers.dev/manifest.json",
+    "role": "directHttp",
+    "enabled": true,
     "builtin": true
   },
   {
-    "id": "directhttp",
-    "name": "Direct HTTP",
+    "id": "webstreamrmbg",
+    "name": "WebStreamrMBG",
+    "url": "https://87d6a6ef6b58-webstreamrmbg.baby-beamup.club/manifest.json",
+    "role": "directHttp",
+    "enabled": true,
+    "builtin": true
+  },
+  {
+    "id": "superflix",
+    "name": "Superflix",
+    "url": "https://23dfbfad8cb2-stremio-addon-superflix.baby-beamup.club/177757301048317615872/manifest.json",
+    "role": "directHttp",
+    "enabled": true,
+    "builtin": true
+  },
+  {
+    "id": "penguplay",
+    "name": "PenguPlay",
+    "url": "https://pengu.uk/manifest.json",
+    "role": "directHttp",
+    "enabled": true,
+    "builtin": true
+  },
+  {
+    "id": "flixstreams",
+    "name": "Flix-Streams Free",
+    "url": "https://flixnest.app/flix-streams/manifest.json",
+    "role": "directHttp",
+    "enabled": true,
+    "builtin": true
+  },
+  {
+    "id": "customdirecthttp",
+    "name": "Custom Direct HTTP",
     "url": "",
     "role": "directHttp",
     "enabled": false,

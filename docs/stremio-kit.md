@@ -10,9 +10,7 @@ signed `.zip` modules. `module_signature.dart`, `module_installer.dart` and all
 | --- | --- | --- |
 | Primary Home | TorrentClaw, CineTorrent, Mico Leao Dublado | Yes, in this order |
 | Secondary Home | Streaming Catalogs (default URL), TMDB | Yes, after primary; can be hidden |
-| Stream only | AIOStreams, MediaFusion, Comet | No; stream resolver only |
-| Optional / paid | Torrentio and debrid add-ons | No; off by default |
-| Direct HTTP | user-supplied manifest slots | No; off by default |
+| Direct HTTP (Stream & Download) | PlavioHD, Moviezz, Yastream, NoTorrent, WebStreamrMBG, Superflix, PenguPlay, Flix-Streams Free, Custom Direct HTTP | No; stream resolver and downloader |
 
 Sample slot files: `docs/stremio/priority-sources.json`,
 `docs/stremio/repository.json`, `docs/stremio/catalogue.json`.

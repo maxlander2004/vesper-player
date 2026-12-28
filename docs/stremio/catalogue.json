@@ -64,53 +64,108 @@
       }
     },
     {
-      "id": "aiostreams",
-      "role": "streamOnly",
-      "file": "stremio/aiostreams-manifest.json",
-      "presentation": {
-        "name": "AIOStreams",
-        "purpose": "Stream resolver only; no Home rows",
-        "showInHome": false
-      }
-    },
-    {
-      "id": "mediafusion",
-      "role": "streamOnly",
-      "file": "stremio/mediafusion-manifest.json",
-      "presentation": {
-        "name": "MediaFusion",
-        "purpose": "Stream resolver only; no Home rows",
-        "showInHome": false
-      }
-    },
-    {
-      "id": "comet",
-      "role": "streamOnly",
-      "file": "stremio/comet-manifest.json",
-      "presentation": {
-        "name": "Comet",
-        "purpose": "Stream resolver only; no Home rows",
-        "showInHome": false
-      }
-    },
-    {
-      "id": "torrentio",
-      "role": "optional",
-      "file": "stremio/torrentio-manifest.json",
-      "presentation": {
-        "name": "Torrentio",
-        "purpose": "Optional paid/debrid slot, disabled by default",
-        "showInHome": false,
-        "enabled": false
-      }
-    },
-    {
-      "id": "directhttp",
+      "id": "plaviohd",
       "role": "directHttp",
-      "file": "stremio/direct-http-manifest.json",
+      "file": "stremio/plaviohd-manifest.json",
       "presentation": {
-        "name": "Direct HTTP",
-        "purpose": "User-supplied HTTP source slot, disabled by default",
+        "name": "PlavioHD",
+        "purpose": "Direct HTTP stream and download source",
+        "manifestUrl": "https://hd.plavio.site/manifest.json",
+        "qualityRange": "480p-1080p",
+        "showInHome": false
+      }
+    },
+    {
+      "id": "moviezz",
+      "role": "directHttp",
+      "file": "stremio/moviezz-manifest.json",
+      "presentation": {
+        "name": "Moviezz",
+        "purpose": "Direct HTTP stream and download source",
+        "manifestUrl": "https://moviezz.pxxl.pro/manifest.json",
+        "qualityRange": "480p-1080p",
+        "showInHome": false
+      }
+    },
+    {
+      "id": "yastream",
+      "role": "directHttp",
+      "file": "stremio/yastream-manifest.json",
+      "presentation": {
+        "name": "Yastream",
+        "purpose": "Direct HTTP stream and download source",
+        "manifestUrl": "https://yastream.tamthai.de/manifest.json",
+        "qualityRange": "480p-1080p",
+        "showInHome": false
+      }
+    },
+    {
+      "id": "notorrent",
+      "role": "directHttp",
+      "file": "stremio/notorrent-manifest.json",
+      "presentation": {
+        "name": "NoTorrent",
+        "purpose": "Direct HTTP stream and download source",
+        "manifestUrl": "https://addon.notorrent2.workers.dev/manifest.json",
+        "qualityRange": "480p-1080p",
+        "showInHome": false
+      }
+    },
+    {
+      "id": "webstreamrmbg",
+      "role": "directHttp",
+      "file": "stremio/webstreamrmbg-manifest.json",
+      "presentation": {
+        "name": "WebStreamrMBG",
+        "purpose": "Direct HTTP stream and download source",
+        "manifestUrl": "https://87d6a6ef6b58-webstreamrmbg.baby-beamup.club/manifest.json",
+        "qualityRange": "480p-1080p",
+        "showInHome": false
+      }
+    },
+    {
+      "id": "superflix",
+      "role": "directHttp",
+      "file": "stremio/superflix-manifest.json",
+      "presentation": {
+        "name": "Superflix",
+        "purpose": "Direct HTTP stream and download source",
+        "manifestUrl": "https://23dfbfad8cb2-stremio-addon-superflix.baby-beamup.club/177757301048317615872/manifest.json",
+        "qualityRange": "480p-1080p",
+        "showInHome": false
+      }
+    },
+    {
+      "id": "penguplay",
+      "role": "directHttp",
+      "file": "stremio/penguplay-manifest.json",
+      "presentation": {
+        "name": "PenguPlay",
+        "purpose": "Direct HTTP stream and download source",
+        "manifestUrl": "https://pengu.uk/manifest.json",
+        "qualityRange": "480p-1080p",
+        "showInHome": false
+      }
+    },
+    {
+      "id": "flixstreams",
+      "role": "directHttp",
+      "file": "stremio/flixstreams-manifest.json",
+      "presentation": {
+        "name": "Flix-Streams Free",
+        "purpose": "Direct HTTP stream and download source",
+        "manifestUrl": "https://flixnest.app/flix-streams/manifest.json",
+        "qualityRange": "480p-1080p",
+        "showInHome": false
+      }
+    },
+    {
+      "id": "customdirecthttp",
+      "role": "directHttp",
+      "file": "stremio/custom-direct-http-manifest.json",
+      "presentation": {
+        "name": "Custom Direct HTTP",
+        "purpose": "User-supplied HTTP source slot",
         "showInHome": false,
         "enabled": false
       }
