@@ -319,7 +319,10 @@ class SearchScreenState extends State<SearchScreen> {
     final selected = _resolvePlugins(state);
     final blocks = <String, _PluginBlock>{};
     for (final module in selected) {
-      blocks[module.moduleId] = _PluginBlock(name: module.name);
+      blocks[module.moduleId] = _PluginBlock(
+        name: module.name,
+        version: module.version,
+      );
     }
     final online = await _isOnline();
     if (!mounted || request != _searchRequest) return;
@@ -995,10 +998,15 @@ class SearchScreenState extends State<SearchScreen> {
     final ids = blocks.keys.toList();
     final singlePlugin = _selectedPlugins.length <= 1 || state.enabledModules.length <= 1;
     if (!grouped) {
-      final tiles = <({String pluginId, String pluginName, MediaItem item})>[];
+      final tiles = <({String pluginId, String pluginName, String pluginVersion, MediaItem item})>[];
       for (final id in ids) {
         for (final item in blocks[id]!.items) {
-          tiles.add((pluginId: id, pluginName: blocks[id]!.name, item: item));
+          tiles.add((
+            pluginId: id,
+            pluginName: blocks[id]!.name,
+            pluginVersion: blocks[id]!.version,
+            item: item,
+          ));
         }
       }
       return CustomScrollView(
@@ -1022,6 +1030,9 @@ class SearchScreenState extends State<SearchScreen> {
                   return _ResultTile(
                     item: tile.item,
                     pluginBadge: tile.pluginName,
+                    provider: tile.pluginVersion.trim().isEmpty
+                        ? tile.pluginName
+                        : '${tile.pluginName} ${tile.pluginVersion}',
                     onTap: () => _openResult(tile.pluginId, tile.item),
                   );
                 },
@@ -1395,11 +1406,17 @@ class _HighlightedTitle extends StatelessWidget {
 }
 
 class _ResultTile extends StatelessWidget {
-  const _ResultTile({required this.item, required this.onTap, this.pluginBadge});
+  const _ResultTile({
+    required this.item,
+    required this.onTap,
+    this.pluginBadge,
+    this.provider,
+  });
 
   final MediaItem item;
   final VoidCallback onTap;
   final String? pluginBadge;
+  final String? provider;
 
   @override
   Widget build(BuildContext context) {
@@ -1476,6 +1493,13 @@ class _ResultTile extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 10, color: Colors.white38),
+            ),
+          if (provider != null && provider!.trim().isNotEmpty)
+            Text(
+              provider!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 10, color: Colors.white54),
             ),
         ],
       ),
@@ -1696,9 +1720,10 @@ class _SkeletonLine extends StatelessWidget {
 }
 
 class _PluginBlock {
-  _PluginBlock({required this.name});
+  _PluginBlock({required this.name, this.version = ''});
 
   final String name;
+  final String version;
   bool loading = true;
   bool loadingMore = false;
   String? error;

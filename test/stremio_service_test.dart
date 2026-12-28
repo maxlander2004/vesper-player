@@ -204,11 +204,11 @@ void main() {
       raw,
       addonLabel: 'TorrentClaw 480p-1080p',
     );
-    expect(filtered.map((s) => s.quality).toList(), <String>['1080p', '480p']);
+    expect(filtered.map((s) => s.quality).toList(), <String>['1080p', '480p', 'auto']);
     expect(filtered.first.type, 'hls');
     expect(filtered.first.serverName, 'TorrentClaw 480p-1080p');
     expect(filtered.first.height, 1080);
-    final sd = filtered.last;
+    final sd = filtered[1];
     expect(sd.type, 'mp4');
     expect(sd.height, 480);
     expect(sd.requiresHeaders, isTrue);
@@ -230,7 +230,7 @@ void main() {
       allowOutOfRange: true,
     );
     expect(all.map((s) => s.quality).toList(),
-        <String>['1080p', '480p', '360p', '2160p']);
+        <String>['1080p', '480p', '360p', '2160p', 'auto']);
   });
 
   test('quality parsing reads name, title and description', () {
@@ -334,10 +334,11 @@ void main() {
     expect(sources.map((s) => s.url).toList(), <String>[
       'https://cdn.example.com/video/1080/index.m3u8',
       'https://cdn.example.com/video/480/file.mp4',
+      'torrent:abc123',
       'https://cdn.example.com/video/720/file.mp4',
     ]);
-    expect(sources[2].serverName, contains('MediaFusion'));
-    expect(sources[2].quality, '720p');
+    expect(sources[3].serverName, contains('MediaFusion'));
+    expect(sources[3].quality, '720p');
   });
 
   test('meta, detail episodes and search map to Vesper models', () async {

@@ -516,6 +516,10 @@ class StreamSource {
     this.language,
     this.requiresHeaders = false,
     this.audio = '',
+    this.torrentInfoHash,
+    this.torrentTrackers = const <String>[],
+    this.torrentFileIndex,
+    this.torrentFileName,
   });
 
   /// `hls` or `mp4`.
@@ -537,6 +541,12 @@ class StreamSource {
   /// versions of the same episode.
   final String audio;
 
+  /// Torrent metadata for Stremio streams that have no direct HTTP URL.
+  final String? torrentInfoHash;
+  final List<String> torrentTrackers;
+  final int? torrentFileIndex;
+  final String? torrentFileName;
+
   bool get isDub => audio == 'dub';
 
   bool get isHls {
@@ -552,6 +562,9 @@ class StreamSource {
     if (path.endsWith('.m3u8')) return true;
     return false;
   }
+
+  bool get isTorrent =>
+      torrentInfoHash != null && torrentInfoHash!.trim().isNotEmpty;
 
   factory StreamSource.fromJson(Map<String, dynamic> json) {
     final url = (json['url'] ?? json['file'] ?? '').toString();
@@ -572,6 +585,15 @@ class StreamSource {
           int.tryParse(json['height']?.toString() ?? ''),
       language: json['language']?.toString(),
       audio: (json['audio'] ?? '').toString().trim().toLowerCase(),
+      torrentInfoHash: json['torrentInfoHash']?.toString(),
+      torrentTrackers: json['torrentTrackers'] is List
+          ? (json['torrentTrackers'] as List)
+              .map((e) => e.toString())
+              .toList(growable: false)
+          : const <String>[],
+      torrentFileIndex: (json['torrentFileIndex'] as num?)?.toInt() ??
+          int.tryParse(json['torrentFileIndex']?.toString() ?? ''),
+      torrentFileName: json['torrentFileName']?.toString(),
       requiresHeaders:
           json['requiresHeaders'] == true || json['requires_headers'] == true,
       url: url,
@@ -602,6 +624,10 @@ class StreamSource {
         if (language != null) 'language': language,
         if (requiresHeaders) 'requiresHeaders': true,
         if (audio.isNotEmpty) 'audio': audio,
+        if (torrentInfoHash != null) 'torrentInfoHash': torrentInfoHash,
+        if (torrentTrackers.isNotEmpty) 'torrentTrackers': torrentTrackers,
+        if (torrentFileIndex != null) 'torrentFileIndex': torrentFileIndex,
+        if (torrentFileName != null) 'torrentFileName': torrentFileName,
       };
 }
 

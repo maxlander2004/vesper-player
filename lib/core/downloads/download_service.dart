@@ -13,6 +13,8 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../db/app_database.dart';
+import '../torrent/torrent_engine.dart';
+import '../torrent/torrent_tracker.dart';
 import '../feature_flags.dart';
 import '../log.dart';
 import '../models.dart';
@@ -352,10 +354,11 @@ class DownloadService {
     if (source.url.isEmpty) {
       throw DownloadException('That source has no URL to download.');
     }
+    final isTorrent = source.isTorrent;
     // Treat any .m3u8 URL as HLS even when the module forgot to set type.
     final urlLower = source.url.toLowerCase();
-    final isHls = source.isHls || urlLower.contains('.m3u8');
-    final isDash = urlLower.contains('.mpd');
+    final isHls = !isTorrent && (source.isHls || urlLower.contains('.m3u8'));
+    final isDash = !isTorrent && urlLower.contains('.mpd');
 
     final requestedQuality =
         request.quality.trim().isEmpty ? 'auto' : request.quality.trim();
@@ -374,7 +377,9 @@ class DownloadService {
       moduleId: request.moduleId,
       title: request.title,
       url: source.url,
-      kind: isHls ? 'hls' : (isDash ? 'dash' : 'file'),
+      kind: isTorrent
+          ? 'torrent'
+          : (isHls ? 'hls' : (isDash ? 'dash' : 'file')),
       quality: quality,
       status: 'queued',
       bytesTotal: probe?.total ?? 0,
@@ -385,7 +390,7 @@ class DownloadService {
       wifiOnly: request.wifiOnly,
       directory: request.directory,
       poster: request.poster,
-      payload: request.payload,
+      payload: _torrentPayloadFor(request.payload, source),
       subtitlesJson: normalizeSubtitlesJson(source.subtitles),
       altSourcesJson: request.altSources.isEmpty
           ? null
@@ -422,6 +427,28 @@ class DownloadService {
           .toList(growable: false);
     } catch (_) {
       return const <StreamSource>[];
+    }
+  }
+
+  static String _torrentPayloadFor(String payload, StreamSource source) {
+    if (!source.isTorrent) return payload;
+    Map<String, dynamic> base = <String, dynamic>{};
+    try {
+      final decoded = jsonDecode(payload);
+      if (decoded is Map) base = Map<String, dynamic>.from(decoded);
+    } on Object {
+      base = <String, dynamic>{};
+    }
+    base['torrent'] = <String, dynamic>{
+      'infoHash': source.torrentInfoHash,
+      'trackers': source.torrentTrackers,
+      'fileIdx': source.torrentFileIndex,
+      'fileName': source.torrentFileName,
+    };
+    try {
+      return jsonEncode(base);
+    } on Object {
+      return payload;
     }
   }
 
@@ -976,6 +1003,8 @@ class DownloadService {
               entry.url.toLowerCase().contains('.mpd')) {
             throw DownloadException(
                 "This source can't be downloaded. Try another source.");
+          } else if (entry.kind == 'torrent') {
+            resultPath = await _downloadTorrent(entry, target, token, progress);
           } else {
             final fileTotal =
                 await _downloadFile(entry, target, token, progress);
@@ -1493,6 +1522,89 @@ class DownloadService {
       CancelToken(),
       videoStem: p.basenameWithoutExtension(file.path),
     );
+  }
+
+  Future<String> _downloadTorrent(
+    DownloadEntry entry,
+    File target,
+    CancelToken token,
+    Future<void> Function(int done, int total, {bool isEstimate}) progress,
+  ) async {
+    final meta = _torrentMeta(entry);
+    final infoHash = (meta['infoHash'] ?? '').toString().trim();
+    if (infoHash.isEmpty) {
+      throw DownloadException('This torrent has no info hash.');
+    }
+    final trackers = _torrentTrackers(meta);
+    final fileIndex = _torrentFileIndex(meta);
+    final session = TorrentSession(
+      infoHashHex: infoHash,
+      trackers: trackers,
+      fileIndexHint: fileIndex,
+      targetFile: target,
+    );
+    session.onProgress = (done) {
+      unawaited(progress(done, session.selectedLength, isEstimate: false));
+    };
+    await session.start();
+    token.whenCancel.then((_) => session.dispose());
+    await session.waitUntilPlayable();
+    // Update total size now that metadata is known.
+    unawaited(progress(session.file.lengthSync(), session.selectedLength,
+        isEstimate: false));
+    await session.waitUntilComplete();
+    if (token.isCancelled) {
+      throw DownloadException('Download canceled.');
+    }
+    if (session.error != null) {
+      throw DownloadException(session.error!);
+    }
+    return target.path;
+  }
+
+  static Map<String, dynamic> _torrentMeta(DownloadEntry entry) {
+    try {
+      final decoded = jsonDecode(entry.payload);
+      if (decoded is Map) {
+        if (decoded['torrent'] is Map) {
+          return Map<String, dynamic>.from(decoded['torrent'] as Map);
+        }
+        if (decoded['infoHash'] != null) {
+          return Map<String, dynamic>.from(decoded);
+        }
+      }
+    } on Object {
+      // Fall through to the URL-based fallback.
+    }
+    final hash = entry.url.startsWith('torrent:')
+        ? entry.url.substring('torrent:'.length)
+        : entry.url;
+    return <String, dynamic>{'infoHash': hash};
+  }
+
+  static List<String> _torrentTrackers(Map<String, dynamic> meta) {
+    final out = <String>[];
+    final raw = meta['trackers'] ?? meta['sources'] ?? meta['announce'];
+    if (raw is List) {
+      for (final item in raw) {
+        var t = item.toString().trim();
+        if (t.toLowerCase().startsWith('tracker:')) {
+          t = t.substring('tracker:'.length).trim();
+        }
+        if (t.toLowerCase().startsWith('dht:')) continue;
+        if (t.isNotEmpty) out.add(t);
+      }
+    }
+    if (out.isEmpty) {
+      return List<String>.from(kDefaultTorrentTrackers);
+    }
+    return out;
+  }
+
+  static int? _torrentFileIndex(Map<String, dynamic> meta) {
+    final raw = meta['fileIdx'] ?? meta['fileIndex'] ?? meta['file_idx'];
+    if (raw is num) return raw.toInt();
+    return int.tryParse(raw?.toString() ?? '');
   }
 
   /// Progressive file with Range resume: a partial file continues where it
@@ -2940,6 +3052,15 @@ class DownloadService {
 
   /// One cached probe for a row, shared with the picker and other rows.
   Future<ProbeResult> _probeEntry(DownloadEntry entry) {
+    if (entry.kind == 'torrent') {
+      return Future<ProbeResult>.value(const ProbeResult(
+        total: 0,
+        isEstimate: true,
+        source: 'torrent',
+        debugLog: 'torrent source',
+        status: 'ok',
+      ));
+    }
     final label = [entry.quality, entry.title]
         .where((s) => s.trim().isNotEmpty)
         .join(' ');

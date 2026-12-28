@@ -19,10 +19,16 @@ StreamSource? mapStremioStream(
   bool allowOutOfRange = false,
 }) {
   final url = (stream['url'] ?? '').toString().trim();
-  if (url.isEmpty) return null;
-  final lowerUrl = url.toLowerCase();
-  if (!lowerUrl.startsWith('http://') && !lowerUrl.startsWith('https://')) {
-    return null;
+  final infoHash = (stream['infoHash'] ?? stream['info_hash'] ?? '')
+      .toString()
+      .trim();
+  final isTorrent = url.isEmpty && infoHash.isNotEmpty;
+  if (!isTorrent) {
+    if (url.isEmpty) return null;
+    final lowerUrl = url.toLowerCase();
+    if (!lowerUrl.startsWith('http://') && !lowerUrl.startsWith('https://')) {
+      return null;
+    }
   }
   final name = (stream['name'] ?? '').toString().trim();
   final title = (stream['title'] ?? '').toString().trim();
@@ -49,10 +55,38 @@ StreamSource? mapStremioStream(
       HeaderLadder.fromProxyHints(<String, dynamic>{'headers': direct}),
     );
   }
+  final lowerUrl = url.toLowerCase();
   final path = Uri.tryParse(url)?.path.toLowerCase() ?? lowerUrl;
-  final isHls = path.endsWith('.m3u8') || lowerUrl.contains('.m3u8');
+  final isHls = !isTorrent && (path.endsWith('.m3u8') || lowerUrl.contains('.m3u8'));
+  // Trackers from Stremio `sources` (e.g. "tracker:udp://...").
+  final trackers = <String>[];
+  final rawSources = stream['sources'];
+  if (rawSources is List) {
+    for (final item in rawSources) {
+      var t = item.toString().trim();
+      if (t.toLowerCase().startsWith('tracker:')) {
+        t = t.substring('tracker:'.length).trim();
+      }
+      if (t.toLowerCase().startsWith('dht:')) continue;
+      if (t.isNotEmpty) trackers.add(t);
+    }
+  }
+  final rawTrackers = stream['trackers'] ?? stream['announce'];
+  if (rawTrackers is List) {
+    for (final item in rawTrackers) {
+      final t = item.toString().trim();
+      if (t.isNotEmpty) trackers.add(t);
+    }
+  }
+  int? fileIndex;
+  final rawFileIdx = stream['fileIdx'] ?? stream['file_idx'] ?? stream['fileIndex'];
+  if (rawFileIdx is num) {
+    fileIndex = rawFileIdx.toInt();
+  } else {
+    fileIndex = int.tryParse(rawFileIdx?.toString() ?? '');
+  }
   return StreamSource(
-    url: url,
+    url: isTorrent ? 'torrent:$infoHash' : url,
     type: isHls ? 'hls' : 'mp4',
     streamType: isHls ? 'hls' : 'mp4',
     quality: chosen != null ? '${chosen}p' : 'auto',
@@ -61,6 +95,10 @@ StreamSource? mapStremioStream(
     requiresHeaders: headers.isNotEmpty,
     serverName: addonLabel,
     label: name.isNotEmpty ? name : (title.isNotEmpty ? title : null),
+    torrentInfoHash: isTorrent ? infoHash : null,
+    torrentTrackers: isTorrent ? trackers : const <String>[],
+    torrentFileIndex: isTorrent ? fileIndex : null,
+    torrentFileName: isTorrent ? (filename.isNotEmpty ? filename : null) : null,
   );
 }
 

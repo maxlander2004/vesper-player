@@ -328,7 +328,8 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _openContinueWatching(ContinueWatchingEntry entry) async {
     final state = context.read<AppState>();
-    final module = state.installed.where((m) => m.moduleId == entry.moduleId).firstOrNull;
+    final module = state.installed.where((m) => m.moduleId == entry.moduleId).firstOrNull ??
+        state.stremioModuleById(entry.moduleId);
     if (module == null) {
       showSnack(context, 'Plugin not installed for this title.');
       return;
@@ -1261,7 +1262,8 @@ class _ContinueWatchingCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
-    final installed = state.installed.any((m) => m.moduleId == entry.moduleId);
+    final installed = state.installed.any((m) => m.moduleId == entry.moduleId) ||
+        state.stremioModuleById(entry.moduleId) != null;
     final cardData = continueWatchingCardData(
       title: entry.title,
       subtitle: entry.subtitle,

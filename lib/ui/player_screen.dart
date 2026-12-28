@@ -30,6 +30,8 @@ import '../core/feature_flags.dart';
 import '../core/live_favorites.dart';
 import '../core/log.dart';
 import '../core/models.dart';
+import '../core/torrent/torrent_engine.dart';
+import '../core/torrent/torrent_tracker.dart';
 import '../core/playback/player_gestures.dart';
 import '../core/playback/player_volume.dart';
 import '../core/pip.dart';
@@ -152,6 +154,7 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   late MediaItem _currentItem;
   late StreamSource _source;
+  final List<TorrentSession> _torrentSessions = <TorrentSession>[];
   List<StreamSource> _sources = const <StreamSource>[];
   int _sourceIndex = 0;
   final Set<String> _failedSourceKeys = <String>{};
@@ -511,10 +514,14 @@ class _PlayerScreenState extends State<PlayerScreen>
       final resume = _isLive
           ? null
           : (_position.inMilliseconds > 2000 ? _position : null);
-      final headers = playbackHeaders(_source.headers, _source.url);
+      final playbackUrl = await _torrentPlaybackUrl(_source);
+      final headers = playbackHeaders(
+        _source.isTorrent ? const <String, String>{} : _source.headers,
+        playbackUrl,
+      );
       await _player.open(
         Media(
-          _source.url,
+          playbackUrl,
           httpHeaders: headers,
           start: resume,
         ),
@@ -684,10 +691,14 @@ class _PlayerScreenState extends State<PlayerScreen>
             : (_position.inMilliseconds > 5000
                 ? _position.inMilliseconds
                 : null);
-        final headers = playbackHeaders(_source.headers, _source.url);
+        final playbackUrl = await _torrentPlaybackUrl(_source);
+        final headers = playbackHeaders(
+          _source.isTorrent ? const <String, String>{} : _source.headers,
+          playbackUrl,
+        );
         await _player.open(
           Media(
-            _source.url,
+            playbackUrl,
             httpHeaders: headers,
             start: resume != null ? Duration(milliseconds: resume) : null,
           ),
@@ -817,11 +828,15 @@ class _PlayerScreenState extends State<PlayerScreen>
     _firstFrameTimer?.cancel();
     final resume =
         _position.inMilliseconds > 5000 ? _position.inMilliseconds : null;
-    final headers = playbackHeaders(_source.headers, _source.url);
+    final playbackUrl = await _torrentPlaybackUrl(_source);
+    final headers = playbackHeaders(
+      _source.isTorrent ? const <String, String>{} : _source.headers,
+      playbackUrl,
+    );
     try {
       await _player.open(
         Media(
-          _source.url,
+          playbackUrl,
           httpHeaders: headers,
           start: resume != null ? Duration(milliseconds: resume) : null,
         ),
@@ -1244,19 +1259,38 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  Future<String> _torrentPlaybackUrl(StreamSource source) async {
+    if (!source.isTorrent) return source.url;
+    final session = TorrentSession(
+      infoHashHex: source.torrentInfoHash!,
+      trackers: source.torrentTrackers.isNotEmpty
+          ? source.torrentTrackers
+          : List<String>.from(kDefaultTorrentTrackers),
+      fileIndexHint: source.torrentFileIndex,
+    );
+    _torrentSessions.add(session);
+    await session.start();
+    await session.waitUntilPlayable();
+    return session.playbackUrl;
+  }
+
   Future<void> _open() async {
     try {
       _sawVideo = false;
       final resume = _isLive
           ? null
           : await _state.resumeFor(widget.module.moduleId, _itemId);
-      final headers = playbackHeaders(_source.headers, _source.url);
+      final playbackUrl = await _torrentPlaybackUrl(_source);
+      final headers = playbackHeaders(
+        _source.isTorrent ? const <String, String>{} : _source.headers,
+        playbackUrl,
+      );
       final resumeDuration = (resume != null && resume > 5000)
           ? Duration(milliseconds: resume)
           : null;
       await _player.open(
         Media(
-          _source.url,
+          playbackUrl,
           httpHeaders: headers,
           start: resumeDuration,
         ),
@@ -1543,10 +1577,14 @@ class _PlayerScreenState extends State<PlayerScreen>
               widget.module.moduleId,
               '${_currentItem.id}:${_episodes[newIndex].id}',
             );
+      final chosenPlaybackUrl = await _torrentPlaybackUrl(chosen);
       await _player.open(
         Media(
-          chosen.url,
-          httpHeaders: playbackHeaders(chosen.headers, chosen.url),
+          chosenPlaybackUrl,
+          httpHeaders: playbackHeaders(
+            chosen.isTorrent ? const <String, String>{} : chosen.headers,
+            chosenPlaybackUrl,
+          ),
           start: resume != null && resume > 5000
               ? Duration(milliseconds: resume)
               : null,
@@ -2525,6 +2563,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     // await, so the values are captured here and the write completes in the
     // running isolate. The lifecycle save above covers an app kill.
     unawaited(_saveProgress());
+    for (final s in _torrentSessions) {
+      s.dispose();
+    }
+    _torrentSessions.clear();
     _player.dispose();
     unawaited(WakelockPlus.disable());
     _zoomController.dispose();
