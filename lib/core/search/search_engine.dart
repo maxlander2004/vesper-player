@@ -7,6 +7,7 @@ import '../db/app_database.dart';
 import '../models.dart';
 import '../plugin/module_plugin.dart';
 import '../plugin/plugin.dart';
+import '../plugin/stremio_plugin.dart';
 
 /// A plugin search is given this long before one retry is attempted.
 const Duration kSearchTimeout = Duration(seconds: 10);
@@ -78,9 +79,12 @@ class SearchEngine {
     }
 
     // Resolve candidate plugins.
-    final allPlugins = state.enabledModules
-        .map((m) => ModulePluginWrapper(m, state))
-        .toList(growable: false);
+    final allPlugins = <Plugin>[
+      ...state.enabledModules.map((m) => ModulePluginWrapper(m, state)),
+      for (final source in state.stremioSources)
+        if (source.enabled && source.hasUrl)
+          StremioPlugin(addon: source, state: state),
+    ];
     // Filter by selection.
     var candidates = allPlugins
         .where((p) => selectedPlugins.isEmpty || selectedPlugins.contains(p.id))

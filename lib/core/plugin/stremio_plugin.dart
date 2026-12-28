@@ -17,7 +17,7 @@ class StremioPlugin implements Plugin {
   String get id => StremioRef.moduleIdFor(addon.id);
 
   @override
-  String get name => state.stremioLabel(addon);
+  String get name => addon.name.trim().isNotEmpty ? addon.name.trim() : state.stremioLabel(addon);
 
   @override
   IconData get icon => Icons.ondemand_video;

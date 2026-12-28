@@ -113,7 +113,7 @@ void main() {
     expect(find.text('Sizes are final.'), findsOneWidget);
   });
 
-  testWidgets('a failed probe shows the quality as unavailable', (tester) async {
+  testWidgets('a failed probe hides the quality', (tester) async {
     SourceInfoService.instance.debugSetResult(
       _source('720p').url,
       '720p',
@@ -128,9 +128,29 @@ void main() {
     );
     await _pumpSheet(tester, [_source('720p')]);
 
-    expect(find.text('Unavailable'), findsOneWidget);
+    expect(find.text('720p'), findsNothing);
+    expect(find.text('Unavailable'), findsNothing);
+  });
+
+  testWidgets('a real stream with an unreadable size stays tappable', (tester) async {
+    SourceInfoService.instance.debugSetResult(
+      _source('720p').url,
+      '720p',
+      const ProbeResult(
+        total: 0,
+        isEstimate: false,
+        source: 'HEAD',
+        debugLog: '',
+        status: 'ok',
+        reason: '',
+      ),
+    );
+    await _pumpSheet(tester, [_source('720p')]);
+
+    expect(find.text('720p'), findsOneWidget);
+    expect(find.text('Quality unknown'), findsOneWidget);
     final tile = tester.widget<ListTile>(find.byType(ListTile).first);
-    expect(tile.onTap, isNull);
+    expect(tile.onTap, isNotNull);
   });
 
   testWidgets('the audio control appears only with both audio types',

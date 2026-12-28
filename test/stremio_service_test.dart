@@ -142,7 +142,6 @@ void main() {
     ]);
     expect(rows.length, 3);
     expect(rows.first.title, contains('TorrentClaw'));
-    expect(rows.first.title, contains('480p-1080p'));
     expect(rows.first.title, contains('Trending'));
     expect(rows.first.items.first.title, 'The Shawshank Redemption');
     expect(rows.first.items.first.id, startsWith('stremio:torrentclaw|movie|'));

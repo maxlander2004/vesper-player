@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../core/app_state.dart';
 import '../core/db/app_database.dart';
 import '../core/models.dart';
+import '../core/plugin/stremio_addon.dart';
 import '../core/module/network_health.dart';
 import '../core/search/search_engine.dart';
 import '../core/search/search_text.dart';
@@ -145,8 +146,11 @@ class SearchScreenState extends State<SearchScreen> {
     if (mounted) setState(() {});
   }
 
-  Set<String> _allPluginIds(AppState state) =>
-      state.enabledModules.map((m) => m.moduleId).toSet();
+  Set<String> _allPluginIds(AppState state) => <String>{
+        ...state.enabledModules.map((m) => m.moduleId),
+        for (final s in state.stremioSources)
+          if (s.enabled && s.hasUrl) StremioRef.moduleIdFor(s.id),
+      };
 
   Future<void> _loadHistory() async {
     final state = context.read<AppState>();
@@ -307,7 +311,11 @@ class SearchScreenState extends State<SearchScreen> {
   Future<void> _runSearch(String rawQuery) async {
     final query = rawQuery.trim();
     final state = context.read<AppState>();
-    if (query.isEmpty || state.enabledModules.isEmpty) return;
+    final all = _allPluginIds(state);
+    _selectedPlugins = _selectedPlugins.isEmpty
+        ? all
+        : ({..._selectedPlugins.where(all.contains), ...all});
+    if (query.isEmpty || all.isEmpty) return;
     _suggestTimer?.cancel();
     _suggestRequest++;
     _focus.unfocus();
@@ -396,7 +404,13 @@ class SearchScreenState extends State<SearchScreen> {
   }
 
   List<InstalledModule> _resolvePlugins(AppState state) {
-    var modules = state.enabledModules
+    final allModules = <InstalledModule>[
+      ...state.enabledModules,
+      for (final source in state.stremioSources)
+        if (source.enabled && source.hasUrl)
+          state.stremioModuleForAddon(source),
+    ];
+    var modules = allModules
         .where((m) =>
             _selectedPlugins.isEmpty || _selectedPlugins.contains(m.moduleId))
         .toList(growable: false);
@@ -443,6 +457,7 @@ class SearchScreenState extends State<SearchScreen> {
         break;
       }
     }
+    module ??= state.stremioModuleById(pluginId);
     if (module == null) return;
     setState(() {
       _blocks[pluginId] = _PluginBlock(name: module!.name);
@@ -481,6 +496,7 @@ class SearchScreenState extends State<SearchScreen> {
         break;
       }
     }
+    module ??= state.stremioModuleById(pluginId);
     if (module == null) return;
     setState(() => block.loadingMore = true);
     final page = await _engine.loadMore(
@@ -605,6 +621,7 @@ class SearchScreenState extends State<SearchScreen> {
         break;
       }
     }
+    module ??= state.stremioModuleById(pluginId);
     if (module == null) {
       showSnack(context, 'That plugin is no longer installed.');
       return;

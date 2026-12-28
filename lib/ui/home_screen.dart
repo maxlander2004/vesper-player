@@ -80,8 +80,7 @@ class _HomeScreenState extends State<HomeScreen>
     _activeId = next;
     // Render this plugin's stored rows in the same frame as the switch. Only
     // when nothing is stored do we show a skeleton; the refresh runs after.
-    final stremioOn = context.read<AppState>().hasStremioHomeSources;
-    final cacheKey = stremioOn ? 'stremio:home' : next;
+    final cacheKey = next;
     final cached = cacheKey == null ? null : HomeCache.peek(cacheKey);
     if (mounted) {
       setState(() {
@@ -112,8 +111,7 @@ class _HomeScreenState extends State<HomeScreen>
     final state = context.read<AppState>();
     unawaited(state.reloadContinueWatching());
     final activeId = manager.active?.id;
-    final stremioOn = state.hasStremioHomeSources;
-    final cacheKey = stremioOn ? 'stremio:home' : activeId;
+    final cacheKey = activeId;
     var cached = cacheKey == null ? null : HomeCache.peek(cacheKey);
     if (cached == null && cacheKey != null && kHomeCacheV2) {
       // First build may beat AppState.init's prime in tests; make sure the
@@ -132,28 +130,17 @@ class _HomeScreenState extends State<HomeScreen>
       }
       _error = null;
     });
-    Future<List<HomeSection>> safe(Future<List<HomeSection>> work) async {
-      try {
-        return await work;
-      } on Object {
-        return const <HomeSection>[];
-      }
-    }
-
     List<HomeSection> sections;
-    if (stremioOn) {
-      // Stremio Home rows (primary, then secondary) stay separate from the
-      // active module's rows. A dead add-on returns no rows and never blanks
-      // Home; the module rows still show.
-      final parts = await Future.wait(<Future<List<HomeSection>>>[
-        safe(state.loadStremioHomeSections()),
-        (activeId != null && !StremioRef.isModuleId(activeId))
-            ? safe(manager.loadSections())
-            : Future<List<HomeSection>>.value(const <HomeSection>[]),
-      ]);
-      sections = <HomeSection>[...parts[0], ...parts[1]];
-    } else {
-      sections = await manager.loadSections();
+    sections = await manager.loadSections();
+    // Prefix each row header with the active source name, e.g.
+    // "Bingr · Trending" or "PlavioHD · Trending".
+    final activeName = manager.active?.name;
+    if (activeName != null && activeName.trim().isNotEmpty) {
+      sections = sections
+          .map((s) => s.title.contains('·')
+              ? s
+              : HomeSection(title: '$activeName · ${s.title}', items: s.items))
+          .toList(growable: false);
     }
     // Cache even when a switch has moved on: the rows are still the right rows
     // for this plugin, and discarding them would make the next visit reload.

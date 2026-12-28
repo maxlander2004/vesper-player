@@ -234,7 +234,9 @@ class StremioService {
   Future<List<HomeSection>> _rowsForSource(StremioAddonSource source) async {
     final manifest = await tryManifest(source);
     if (manifest == null) return const <HomeSection>[];
-    final label = labelFor(source, manifest: manifest);
+    final label = source.name.trim().isNotEmpty
+        ? source.name.trim()
+        : labelFor(source, manifest: manifest);
     final catalogs = manifest.catalogs
         .where((c) => c.supportsHome && _videoTypes.contains(c.type))
         .take(maxCatalogRowsPerSource)

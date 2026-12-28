@@ -2442,8 +2442,19 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
       }
       for (final quality in row.qualities) {
         try {
-          row.resultsByQuality[quality] =
-              await row.probesByQuality[quality]!;
+          var result = await row.probesByQuality[quality]!;
+          if (!result.ok) {
+            // Retry the probe once before giving up on this quality.
+            final source = row.sourcesByQuality[quality];
+            if (source != null) {
+              try {
+                result = await _probeSource(source);
+              } on Object {
+                // Keep the original failed result.
+              }
+            }
+          }
+          row.resultsByQuality[quality] = result;
         } on Exception catch (error) { debugPrint('detail_screen: probe quality: $error');
           row.resultsByQuality[quality] = null;
         }
@@ -2455,7 +2466,18 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
       row.sourcesByQuality[quality] = source;
       row.probesByQuality[quality] = _probeSource(source);
       try {
-        row.resultsByQuality[quality] = await row.probesByQuality[quality]!;
+        var result = await row.probesByQuality[quality]!;
+        if (!result.ok) {
+          final source = row.sourcesByQuality[quality];
+          if (source != null) {
+            try {
+              result = await _probeSource(source);
+            } on Object {
+              // Keep the original failed result.
+            }
+          }
+        }
+        row.resultsByQuality[quality] = result;
       } on Exception catch (error) { debugPrint('detail_screen: probe quality: $error');
         row.resultsByQuality[quality] = null;
       }
@@ -2951,6 +2973,8 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
       if (matches.isEmpty) continue;
       final row = _bestRowIn(matches, q);
       final probe = row.resultFor(q);
+      // Hide qualities whose probe failed; never show an "Unavailable" row.
+      if (probe != null && !probe.ok && !row.loading) continue;
       var loading = row.loading && probe == null;
       var available = probe == null || probe.ok == true;
       var total = probe?.hasSize == true ? probe!.total : 0;
@@ -2976,6 +3000,7 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
           if (audio == 'dub') audioTag = 'Dub';
         }
       }
+      if (!loading && !available) continue;
       out.add(_QualityEntry(
         quality: q,
         row: row,
@@ -3039,7 +3064,7 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
 
   String _entrySizeText(_QualityEntry entry) {
     if (!entry.available) return 'Unavailable';
-    if (entry.total <= 0) return 'Size unknown';
+    if (entry.total <= 0) return 'Quality unknown';
     return '${entry.isEstimate ? '~' : ''}${formatBytes(entry.total)}';
   }
 
@@ -3358,20 +3383,6 @@ class _ModuleErrorCard extends StatelessWidget {
                 height: 1.4,
               ),
             ),
-            if (reason.toLowerCase().contains('dns') ||
-                reason.toLowerCase().contains('cannot find'))
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(
-                  'This site may have changed its address or be blocked on '
-                  'your network. Check for a module update.',
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.38),
-                    fontSize: 11.5,
-                    height: 1.4,
-                  ),
-                ),
-              ),
             const SizedBox(height: 10),
             Wrap(
               spacing: 8,
@@ -3392,10 +3403,6 @@ class _ModuleErrorCard extends StatelessWidget {
                 OutlinedButton(
                   onPressed: onCopy,
                   child: const Text('Copy details'),
-                ),
-                TextButton(
-                  onPressed: onCheckUpdates,
-                  child: const Text('Check for module updates'),
                 ),
               ],
             ),
