@@ -1,11 +1,11 @@
 {
-  "version": "0.5.16",
-  "build": 10391,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.16/Vesper-Player-v0.5.16.apk",
-  "sha256": "06900cd1725c2dfccebb11203bfbde68517a9abb6782c8032a81cd4b7bd1f430",
-  "sizeBytes": 166445188,
+  "version": "0.5.17",
+  "build": 10392,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.17/Vesper-Player-v0.5.17.apk",
+  "sha256": "3baea944716d263b611722ddd5d4a3fc70231de90a26b7fba58ff9ab452ebff4",
+  "sizeBytes": 166838402,
   "changelog": [
-    "v0.5.16: Stremio protocol add-on sources and Home source hierarchy",
-    "Refresh check.json for v0.5.15 [skip ci]"
+    "Finish torrent playback/download and queued UI fixes for v0.5.17",
+    "Refresh check.json for v0.5.16 [skip ci]"
   ]
 }
