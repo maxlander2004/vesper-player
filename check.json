@@ -1,12 +1,13 @@
 {
-  "version": "0.5.19",
-  "build": 10394,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.19/Vesper-Player-v0.5.19.apk",
-  "sha256": "4b18d7aebbecc14db79e5469857c86eebf39a38788a9f503856f2ede9062cd40",
-  "sizeBytes": 166854788,
+  "version": "0.5.20",
+  "build": 10396,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.20/Vesper-Player-v0.5.20.apk",
+  "sha256": "0d9c87caf04f00c5937c7387519cf7335dc4bb5522c57f2a9b4531056bcee6d6",
+  "sizeBytes": 166854792,
   "changelog": [
-    "Merge remote main (check.json refresh)",
-    "Replace stream-only and paid addon slots with direct HTTP addons for v0.5.19",
-    "Refresh check.json for v0.5.18 [skip ci]"
+    "Retry release build",
+    "Merge remote main",
+    "Fix quality list, Home source isolation, and search plugin rebuild for v0.5.20",
+    "Refresh check.json for v0.5.19 [skip ci]"
   ]
 }
