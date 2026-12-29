@@ -120,7 +120,8 @@ class _AppRoot extends StatefulWidget {
 }
 
 class _AppRootState extends State<_AppRoot> {
-  bool _showSplash = !_AppRoot._shown;
+  static const bool _skipSplash = bool.fromEnvironment('VESPER_NO_SPLASH');
+  bool _showSplash = !_skipSplash && !_AppRoot._shown;
 
   @override
   Widget build(BuildContext context) {

@@ -98,6 +98,7 @@ class _SplashScreenState extends State<SplashScreen>
   void _startFadeOut() {
     if (_skipped) return;
     _skipped = true;
+    _safety?.cancel();
     _fade.forward().whenComplete(() {
       if (mounted) widget.onDone();
     });
@@ -106,6 +107,7 @@ class _SplashScreenState extends State<SplashScreen>
   void _skip() {
     if (_skipped) return;
     _skipped = true;
+    _safety?.cancel();
     _main.stop();
     _fade.forward().whenComplete(() {
       if (mounted) widget.onDone();
