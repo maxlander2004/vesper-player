@@ -1,11 +1,8 @@
 {
   "version": "0.5.23",
-  "build": 10399,
+  "build": 10400,
   "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.23/Vesper-Player-v0.5.23.apk",
-  "sha256": "5bb71be3307431fde53189239060d9e259ddc518018145f558c8232af00b84ac",
-  "sizeBytes": 166904097,
-  "changelog": [
-    "Vesper Player v0.5.23: Home search, global search late answers, download size/title, modules tabs, audit fixes",
-    "Refresh check.json for v0.5.22 [skip ci]"
-  ]
+  "sha256": "cc763f4435b67b7ee11acc03cabffd1452110a7c7cd3d7c84685ddb1972a7d2e",
+  "sizeBytes": 166904104,
+  "changelog": []
 }
