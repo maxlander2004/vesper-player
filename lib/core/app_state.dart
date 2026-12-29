@@ -90,7 +90,8 @@ class AppState extends ChangeNotifier {
   final StreamResolveCache resolves = StreamResolveCache();
 
   /// Session cache: whether an item has a playable stream. Avoids checking the
-  /// same title twice in one session.
+  /// same title twice in one session. A timeout, error or cancel is cached as
+  /// "available" so the title is kept in search results instead of hidden.
   final Map<String, bool> streamAvailability = <String, bool>{};
 
   /// Stremio JSON add-on client/service (separate from signed `.zip` modules).
@@ -1000,18 +1001,29 @@ class AppState extends ChangeNotifier {
 
   /// Whether [item] has a playable stream from [module]. Result is cached for
   /// the session. Uses a short timeout so a slow module cannot hold the caller.
+  ///
+  /// Returns true when a stream is confirmed or the answer is unknown
+  /// (timeout, network error, cancel). Returns false only when the module
+  /// clearly answers that it has no stream. Only a firm false hides a title
+  /// from search.
   Future<bool> itemHasStream(InstalledModule module, MediaItem item) async {
     if (isAccountGatedName(module.name, id: module.moduleId)) return false;
     final key = '${module.moduleId}|${item.id}';
-    final cached = streamAvailability[key];
-    if (cached != null) return cached;
-    bool ok = false;
+    if (streamAvailability.containsKey(key)) {
+      return streamAvailability[key]!;
+    }
+    bool ok;
     try {
       final sources = await resolveStreams(module, item, null)
           .timeout(const Duration(seconds: 6));
-      ok = sources.isNotEmpty;
+      if (sources.any(streamSourceNeedsAccount)) {
+        ok = false;
+      } else {
+        ok = sources.isNotEmpty;
+      }
     } catch (_) {
-      ok = false;
+      // Timeout, network error or cancel: the answer is unknown, keep title.
+      ok = true;
     }
     streamAvailability[key] = ok;
     return ok;

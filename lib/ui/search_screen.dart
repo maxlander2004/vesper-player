@@ -509,16 +509,22 @@ class SearchScreenState extends State<SearchScreen> {
     if (module == null) {
       visible.addAll(page.items);
     } else if (isAccountGatedName(module.name, id: module.moduleId)) {
-      hidden = page.items.length;
+      // Account-gated modules are refused on use ("needs an account"). They
+      // are not counted as "no stream" and do not increment the hidden line.
+      // Keep their titles out of the list only when clearly unplayable; here
+      // they are hidden without a no-stream count.
+      hidden += 0;
     } else {
       final checks = await Future.wait(
         page.items.map((item) => state.itemHasStream(module!, item)),
       );
       for (var i = 0; i < page.items.length; i++) {
-        if (checks[i]) {
-          visible.add(page.items[i]);
-        } else {
+        // Keep the title unless the module clearly answered "no stream".
+        // A timeout, error, cancel or unknown answer keeps it in the results.
+        if (checks[i] == false) {
           hidden++;
+        } else {
+          visible.add(page.items[i]);
         }
       }
     }
