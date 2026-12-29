@@ -188,39 +188,40 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               indicatorColor: Colors.white,
               selectedIndex: _index,
               onDestinationSelected: (value) => setState(() => _index = value),
-        destinations: [
-          const NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
-            label: 'Home',
+              destinations: [
+                const NavigationDestination(
+                  icon: Icon(Icons.home_outlined),
+                  selectedIcon: Icon(Icons.home),
+                  label: 'Home',
+                ),
+                const NavigationDestination(
+                  icon: Icon(Icons.search),
+                  label: 'Search',
+                ),
+                const NavigationDestination(
+                  icon: Icon(Icons.bookmark_border),
+                  selectedIcon: Icon(Icons.bookmark),
+                  label: 'Library',
+                ),
+                NavigationDestination(
+                  icon: running > 0
+                      ? Badge.count(count: running, child: const Icon(Icons.download_outlined))
+                      : const Icon(Icons.download_outlined),
+                  selectedIcon: const Icon(Icons.download),
+                  label: 'Downloads',
+                ),
+                const NavigationDestination(
+                  icon: Icon(Icons.live_tv_outlined),
+                  selectedIcon: Icon(Icons.live_tv),
+                  label: 'Live',
+                ),
+              ],
+            ),
           ),
-          const NavigationDestination(
-            icon: Icon(Icons.search),
-            label: 'Search',
-          ),
-          const NavigationDestination(
-            icon: Icon(Icons.bookmark_border),
-            selectedIcon: Icon(Icons.bookmark),
-            label: 'Library',
-          ),
-          NavigationDestination(
-            icon: running > 0
-                ? Badge.count(count: running, child: const Icon(Icons.download_outlined))
-                : const Icon(Icons.download_outlined),
-            selectedIcon: const Icon(Icons.download),
-            label: 'Downloads',
-          ),
-          const NavigationDestination(
-            icon: Icon(Icons.live_tv_outlined),
-            selectedIcon: Icon(Icons.live_tv),
-            label: 'Live',
-          ),
-        ],
+        ),
       ),
-      ),
-      ),
-      ),
-    );
+    ),
+  );
   }
 }
 
