@@ -783,7 +783,13 @@ class SearchScreenState extends State<SearchScreen> {
                         children: [
                           for (final plugin in plugins)
                             CheckboxListTile(
-                              title: Text(plugin.name),
+                              title: Row(
+                                children: [
+                                  Expanded(child: Text(plugin.name)),
+                                  const SizedBox(width: 8),
+                                  _sourceTagForModule(plugin.moduleId),
+                                ],
+                              ),
                               value: temp.contains(plugin.moduleId),
                               onChanged: (value) {
                                 setSheet(() {
@@ -1689,10 +1695,14 @@ class _PluginHeader extends StatelessWidget {
         children: [
           Expanded(
             child: Text(
-              name,
+              name.toUpperCase(),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFFB3E5FC),
+              ),
             ),
           ),
           if (loading)
@@ -1899,10 +1909,14 @@ class _PluginRowHeader extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                name,
+                name.toUpperCase(),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFFB3E5FC),
+                ),
               ),
             ),
             if (loading)
@@ -2175,4 +2189,30 @@ class _FullResultsScreenState extends State<_FullResultsScreen> {
       ),
     );
   }
+}
+
+Widget _sourceTagForModule(String moduleId) {
+  final String label;
+  if (StremioRef.isModuleId(moduleId)) {
+    label = 'Stremio';
+  } else if (moduleId.contains('@')) {
+    label = 'Secondary';
+  } else {
+    label = 'Primary';
+  }
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+    decoration: BoxDecoration(
+      color: Colors.white12,
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: Text(
+      label,
+      style: const TextStyle(
+        fontSize: 10,
+        color: Colors.white70,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+  );
 }

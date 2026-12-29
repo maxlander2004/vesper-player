@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/plugin/plugin_manager.dart';
+import '../core/plugin/stremio_addon.dart';
 
 class FloatingPluginSwitcher extends StatefulWidget {
   const FloatingPluginSwitcher({
@@ -208,7 +209,13 @@ class _PluginMenu extends StatelessWidget {
                           final isActive = plugin.id == activeId;
                           return ListTile(
                             leading: Icon(plugin.icon, color: Colors.white70),
-                            title: Text(plugin.name),
+                            title: Row(
+                              children: [
+                                Expanded(child: Text(plugin.name)),
+                                const SizedBox(width: 8),
+                                _sourceTagForPlugin(plugin.id),
+                              ],
+                            ),
                             trailing: isActive
                                 ? const Icon(Icons.check, color: Color(0xFF2979FF))
                                 : null,
@@ -229,4 +236,30 @@ class _PluginMenu extends StatelessWidget {
       ),
     );
   }
+}
+
+Widget _sourceTagForPlugin(String pluginId) {
+  final String label;
+  if (StremioRef.isModuleId(pluginId)) {
+    label = 'Stremio';
+  } else if (pluginId.contains('@')) {
+    label = 'Secondary';
+  } else {
+    label = 'Primary';
+  }
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+    decoration: BoxDecoration(
+      color: Colors.white12,
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: Text(
+      label,
+      style: const TextStyle(
+        fontSize: 10,
+        color: Colors.white70,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+  );
 }
