@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 
 import 'package:flutter/services.dart';
 import '../core/orientation_policy.dart';
@@ -46,11 +47,25 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    debugPrint(
+      '[ShellLifecycle] ${DateTime.now().toIso8601String()} state=${state.name}',
+    );
     if (state != AppLifecycleState.resumed) return;
     final route = ModalRoute.of(context);
-    if (route != null && !route.isCurrent) return;
-    unawaited(setHomePortraitAuto());
-    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+    debugPrint(
+      '[ShellLifecycle] resumed; route.isCurrent=${route?.isCurrent}',
+    );
+    if (route != null && !route.isCurrent) {
+      debugPrint('[ShellLifecycle] not current route, skipping resume tasks');
+      return;
+    }
+    final sw = Stopwatch()..start();
+    unawaited(setHomePortraitAuto().then((_) {
+      debugPrint('[ShellLifecycle] setHomePortraitAuto done ${sw.elapsedMilliseconds} ms');
+    }));
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge).then((_) {
+      debugPrint('[ShellLifecycle] setEnabledSystemUIMode done ${sw.elapsedMilliseconds} ms');
+    }));
   }
 
   Future<void> _checkUpdate() async {
@@ -104,12 +119,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           style: const TextStyle(fontWeight: FontWeight.w700, letterSpacing: -0.3),
         ),
         actions: [
-          if (_index == 0)
-            IconButton(
-              tooltip: 'Search',
-              icon: const Icon(Icons.search),
-              onPressed: () => setState(() => _index = 1),
-            ),
           IconButton(
             tooltip: 'Modules',
             icon: const Icon(Icons.extension_outlined),
@@ -166,10 +175,19 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           ),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        indicatorColor: const Color(0xFF2979FF),
-        selectedIndex: _index,
-        onDestinationSelected: (value) => setState(() => _index = value),
+      bottomNavigationBar: ClipRRect(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          child: Container(
+            decoration: const BoxDecoration(
+              color: Color(0x990B0C10),
+              border: Border(top: BorderSide(color: Colors.white24, width: 0.5)),
+            ),
+            child: NavigationBar(
+              backgroundColor: Colors.transparent,
+              indicatorColor: Colors.white,
+              selectedIndex: _index,
+              onDestinationSelected: (value) => setState(() => _index = value),
         destinations: [
           const NavigationDestination(
             icon: Icon(Icons.home_outlined),
@@ -198,6 +216,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             label: 'Live',
           ),
         ],
+      ),
+      ),
       ),
       ),
     );

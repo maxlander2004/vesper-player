@@ -396,6 +396,7 @@ class SettingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    debugPrint('[Settings] ${DateTime.now().toIso8601String()} build');
     final state = context.watch<AppState>();
     final update = context.watch<UpdateController>();
 

@@ -26,10 +26,18 @@ class VesperApp extends StatelessWidget {
       title: 'Vesper',
       debugShowCheckedModeBanner: false,
       themeMode: ThemeMode.dark,
-      builder: (context, child) => Material(
-        color: Colors.transparent,
-        type: MaterialType.transparency,
-        child: child ?? const SizedBox.shrink(),
+      builder: (context, child) => Listener(
+        onPointerDown: (e) => debugPrint(
+          '[Input] ${DateTime.now().toIso8601String()} pointer down at ${e.position}',
+        ),
+        onPointerUp: (e) => debugPrint(
+          '[Input] ${DateTime.now().toIso8601String()} pointer up',
+        ),
+        child: Material(
+          color: Colors.transparent,
+          type: MaterialType.transparency,
+          child: child ?? const SizedBox.shrink(),
+        ),
       ),
       theme: _theme(),
       darkTheme: _theme(),

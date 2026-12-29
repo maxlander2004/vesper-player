@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
+
 import 'package:media_kit/media_kit.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -38,6 +39,21 @@ Future<void> main() async {
   final state = AppState();
   final plugins = PluginManager(state: state);
   final updateController = UpdateController(checkUrl: state.updateUrl);
+
+  // Diagnostic: log app lifecycle transitions and slow frames so an input
+  // freeze can be correlated with a blocked main thread.
+  WidgetsBinding.instance.addObserver(_LifecycleLogger());
+  WidgetsBinding.instance.addTimingsCallback((timings) {
+    for (final t in timings) {
+      if (t.totalSpan.inMilliseconds > 32) {
+        debugPrint(
+          '[FrameTiming] slow frame ${t.totalSpan.inMilliseconds} ms '
+          '(build ${t.buildDuration.inMilliseconds} ms, '
+          'raster ${t.rasterDuration.inMilliseconds} ms)',
+        );
+      }
+    }
+  });
   var version = '0.1.0';
   try {
     final info = await PackageInfo.fromPlatform();
@@ -60,6 +76,11 @@ Future<void> main() async {
         child: const VesperApp(),
       ),
     );
+    // Diagnostic heartbeat: if these lines stop while the app is frozen, the
+    // main isolate is blocked (not just rendering).
+    Timer.periodic(const Duration(seconds: 2), (_) {
+      debugPrint('[Heartbeat] ${DateTime.now().toIso8601String()} main alive');
+    });
   } on Object catch (error) {
     runApp(
       MaterialApp(
@@ -76,5 +97,22 @@ Future<void> main() async {
         ),
       ),
     );
+  }
+}
+
+
+/// Diagnostic observer that prints every app lifecycle transition with a
+/// timestamp, so a freeze on resume can be correlated with a specific state.
+class _LifecycleLogger extends WidgetsBindingObserver {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    debugPrint(
+      '[Lifecycle] ${DateTime.now().toIso8601String()} -> ${state.name}',
+    );
+  }
+
+  @override
+  void didChangeMetrics() {
+    debugPrint('[Lifecycle] ${DateTime.now().toIso8601String()} metrics changed');
   }
 }
