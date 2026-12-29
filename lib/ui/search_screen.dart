@@ -86,6 +86,7 @@ class SearchScreenState extends State<SearchScreen> {
   String? _resultsQuery;
   final Map<String, _PluginBlock> _blocks = <String, _PluginBlock>{};
   int _searchRequest = 0;
+  int _hiddenStreamCount = 0;
   bool _searching = false;
   bool _sourcesLoading = false;
   bool _offline = false;
@@ -381,6 +382,7 @@ class SearchScreenState extends State<SearchScreen> {
       _searching = true;
       _offline = !online;
       _filterMessage = null;
+      _hiddenStreamCount = 0;
       _pendingPlugins = selected.map((m) => m.moduleId).toSet();
       _blocks
         ..clear()
@@ -418,27 +420,7 @@ class SearchScreenState extends State<SearchScreen> {
       },
       onPage: (pluginId, page) {
         if (!mounted || request != _searchRequest) return;
-        setState(() {
-          _pendingPlugins.remove(pluginId);
-          final block = _blocks[pluginId] ??= _PluginBlock(name: pluginId);
-          block
-            ..loading = false
-            ..error = null
-            ..items = page.items
-            ..nextPage = page.page + 1
-            ..hasMore = page.hasMore;
-        });
-        for (final item in page.items) {
-          _seenResults.add(SeenTitle(
-            title: item.title,
-            poster: item.poster,
-            year: item.subtitle,
-            pluginId: pluginId,
-          ));
-        }
-        if (_seenResults.length > 200) {
-          _seenResults.removeRange(0, _seenResults.length - 200);
-        }
+        unawaited(_applySearchPage(request, pluginId, page));
       },
       onError: (pluginId, error) {
         if (!mounted || request != _searchRequest) return;
@@ -504,6 +486,62 @@ class SearchScreenState extends State<SearchScreen> {
       return 'Timed out';
     }
     return text.length > 120 ? '${text.substring(0, 120)}…' : text;
+  }
+
+  Future<void> _applySearchPage(
+    int request,
+    String pluginId,
+    PluginSearchPage page,
+  ) async {
+    if (!mounted || request != _searchRequest) return;
+    final state = context.read<AppState>();
+    InstalledModule? module;
+    for (final m in state.enabledModules) {
+      if (m.moduleId == pluginId) {
+        module = m;
+        break;
+      }
+    }
+    module ??= state.stremioModuleById(pluginId);
+    final visible = <MediaItem>[];
+    var hidden = 0;
+    if (module == null) {
+      visible.addAll(page.items);
+    } else {
+      final checks = await Future.wait(
+        page.items.map((item) => state.itemHasStream(module!, item)),
+      );
+      for (var i = 0; i < page.items.length; i++) {
+        if (checks[i]) {
+          visible.add(page.items[i]);
+        } else {
+          hidden++;
+        }
+      }
+    }
+    if (!mounted || request != _searchRequest) return;
+    setState(() {
+      _pendingPlugins.remove(pluginId);
+      final block = _blocks[pluginId] ??= _PluginBlock(name: pluginId);
+      block
+        ..loading = false
+        ..error = null
+        ..items = visible
+        ..nextPage = page.page + 1
+        ..hasMore = page.hasMore;
+      _hiddenStreamCount += hidden;
+    });
+    for (final item in visible) {
+      _seenResults.add(SeenTitle(
+        title: item.title,
+        poster: item.poster,
+        year: item.subtitle,
+        pluginId: pluginId,
+      ));
+    }
+    if (_seenResults.length > 200) {
+      _seenResults.removeRange(0, _seenResults.length - 200);
+    }
   }
 
   Future<void> _retryPlugin(String pluginId) async {
@@ -1192,6 +1230,16 @@ class SearchScreenState extends State<SearchScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
                 child: Text(
                   '${_pendingPlugins.length} still searching…',
+                  style: const TextStyle(fontSize: 11.5, color: Colors.white54),
+                ),
+              ),
+            ),
+          if (_hiddenStreamCount > 0)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                child: Text(
+                  '$_hiddenStreamCount titles hidden: the source has no stream',
                   style: const TextStyle(fontSize: 11.5, color: Colors.white54),
                 ),
               ),

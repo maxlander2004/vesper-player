@@ -50,6 +50,7 @@ class DetailScreen extends StatefulWidget {
 
 class _DetailScreenState extends State<DetailScreen> {
   MediaDetail? _detail;
+  bool? _hasStream;
   bool _loading = true;
   bool _busy = false;
   String? _busyLabel;
@@ -101,6 +102,7 @@ class _DetailScreenState extends State<DetailScreen> {
           _detail = detail;
           _images = images;
           _loading = false;
+          _hasStream = null;
           if (detail.episodes.isNotEmpty) {
             final s = detail.episodes.first.season;
             _selectedSeason = s <= 0 ? 1 : s;
@@ -108,6 +110,7 @@ class _DetailScreenState extends State<DetailScreen> {
             _selectedSeason = 1;
           }
         });
+        unawaited(_checkStream());
         // Warm the first episode while the user reads the page, so Play does
         // not pay for the resolve.
         if (detail.episodes.isNotEmpty) {
@@ -277,6 +280,23 @@ class _DetailScreenState extends State<DetailScreen> {
         e.status == 'preparing' ||
         e.status == 'running' ||
         e.status == 'paused';
+  }
+
+  Future<void> _checkStream() async {
+    final detail = _detail;
+    if (detail == null) return;
+    final state = context.read<AppState>();
+    bool ok;
+    try {
+      final sources = await state
+          .resolveStreams(widget.module, widget.item, null)
+          .timeout(const Duration(seconds: 6));
+      ok = sources.isNotEmpty;
+    } catch (_) {
+      ok = false;
+    }
+    if (!mounted) return;
+    setState(() => _hasStream = ok);
   }
 
   String _episodeCountText(int count) =>
@@ -1969,14 +1989,17 @@ class _DetailScreenState extends State<DetailScreen> {
                                       : Icons.downloading,
                               size: 20,
                             ),
-                            onPressed:
-                                _busy ? null : () => _downloadEpisode(episode),
+                            onPressed: (_busy || _hasStream == false)
+                              ? null
+                              : () => _downloadEpisode(episode),
                           ),
                           IconButton(
                             tooltip: 'Play',
                             icon:
                                 const Icon(Icons.play_circle_outline, size: 20),
-                            onPressed: _busy ? null : () => _play(episode),
+                            onPressed: (_busy || _hasStream == false)
+                                ? null
+                                : () => _play(episode),
                           ),
                         ],
                       ),
@@ -2126,7 +2149,9 @@ class _DetailScreenState extends State<DetailScreen> {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: FilledButton.icon(
-                    onPressed: _busy ? null : () => _play(null),
+                    onPressed: (_busy || _hasStream == false)
+                        ? null
+                        : () => _play(null),
                     icon: const Icon(Icons.play_arrow),
                     label: const Text('Play'),
                   ),

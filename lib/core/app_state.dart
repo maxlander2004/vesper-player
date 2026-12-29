@@ -88,6 +88,10 @@ class AppState extends ChangeNotifier {
   /// Shared stream resolution cache (Play, picker and Download).
   final StreamResolveCache resolves = StreamResolveCache();
 
+  /// Session cache: whether an item has a playable stream. Avoids checking the
+  /// same title twice in one session.
+  final Map<String, bool> streamAvailability = <String, bool>{};
+
   /// Stremio JSON add-on client/service (separate from signed `.zip` modules).
   final StremioService stremio = StremioService();
 
@@ -991,6 +995,24 @@ class AppState extends ChangeNotifier {
       refresh: refresh,
       load: load,
     );
+  }
+
+  /// Whether [item] has a playable stream from [module]. Result is cached for
+  /// the session. Uses a short timeout so a slow module cannot hold the caller.
+  Future<bool> itemHasStream(InstalledModule module, MediaItem item) async {
+    final key = '${module.moduleId}|${item.id}';
+    final cached = streamAvailability[key];
+    if (cached != null) return cached;
+    bool ok = false;
+    try {
+      final sources = await resolveStreams(module, item, null)
+          .timeout(const Duration(seconds: 6));
+      ok = sources.isNotEmpty;
+    } catch (_) {
+      ok = false;
+    }
+    streamAvailability[key] = ok;
+    return ok;
   }
 
   /// Starts a module's WebView ahead of time so the first switch to it does not
