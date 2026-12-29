@@ -38,4 +38,30 @@ void main() {
     final ctx = resolveSplashContext(DateTime(2026, 10, 30), null);
     expect(ctx.greeting, 'Happy Halloween');
   });
+
+  test('resolveSplashEvent picks christmas for 25 December', () {
+    expect(resolveSplashEvent(DateTime(2026, 12, 25), null), SplashEvent.christmas);
+  });
+
+  test('resolveSplashEvent picks newYear for 31 December', () {
+    expect(resolveSplashEvent(DateTime(2026, 12, 31), null), SplashEvent.newYear);
+  });
+
+  test('every SplashEvent has a distinct scene config', () {
+    final configs = SplashEvent.values.map((e) => splashSceneFor(e)).toList();
+    for (var i = 0; i < configs.length; i++) {
+      for (var j = i + 1; j < configs.length; j++) {
+        expect(configs[i] == configs[j], isFalse,
+            reason: '${SplashEvent.values[i]} and ${SplashEvent.values[j]} share a scene');
+      }
+    }
+  });
+
+  test('christmas scene greeting and subtitle', () {
+    final scene = splashSceneFor(SplashEvent.christmas);
+    expect(scene.greeting, 'Merry Christmas');
+    expect(scene.subtitle, 'Cozy night for a movie');
+    expect(scene.elements, contains(SplashSceneElement.snow));
+    expect(scene.elements, contains(SplashSceneElement.cabin));
+  });
 }

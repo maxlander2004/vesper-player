@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_state.dart';
-import '../core/db/app_database.dart';
 import '../core/plugin/plugin.dart';
 import '../core/plugin/plugin_manager.dart';
 import 'widgets.dart';

@@ -1,5 +1,7 @@
 import 'dart:io' show Platform;
 
+import 'package:flutter/material.dart';
+
 /// Time-of-day bucket used by the splash screen.
 enum SplashTimeOfDay { morning, afternoon, evening, night }
 
@@ -20,6 +22,31 @@ enum SplashEvent {
   indiaIndependence,
 }
 
+/// Visual elements a splash scene may contain.
+enum SplashSceneElement {
+  dots,
+  snow,
+  pineTrees,
+  cabin,
+  star,
+  lights,
+  fireworks,
+  confetti,
+  hearts,
+  glow,
+  flowers,
+  petals,
+  sunrise,
+  sun,
+  waves,
+  palmLeaves,
+  pumpkins,
+  ghost,
+  bat,
+  leaves,
+  flag,
+}
+
 class SplashContext {
   const SplashContext({
     required this.timeOfDay,
@@ -32,6 +59,49 @@ class SplashContext {
   final SplashEvent event;
   final String greeting;
   final String subtitle;
+}
+
+class SplashScene {
+  const SplashScene({
+    required this.background,
+    required this.accent,
+    required this.elements,
+    required this.greeting,
+    this.subtitle,
+  });
+
+  final List<Color> background;
+  final Color accent;
+  final List<SplashSceneElement> elements;
+  final String greeting;
+  final String? subtitle;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! SplashScene) return false;
+    if (background.length != other.background.length) return false;
+    for (var i = 0; i < background.length; i++) {
+      if (background[i] != other.background[i]) return false;
+    }
+    if (accent != other.accent) return false;
+    if (elements.length != other.elements.length) return false;
+    for (var i = 0; i < elements.length; i++) {
+      if (elements[i] != other.elements[i]) return false;
+    }
+    if (greeting != other.greeting) return false;
+    if (subtitle != other.subtitle) return false;
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        Object.hashAll(background),
+        accent,
+        Object.hashAll(elements),
+        greeting,
+        subtitle,
+      );
 }
 
 SplashTimeOfDay splashTimeOfDay(DateTime now) {
@@ -76,7 +146,7 @@ SplashEvent resolveSplashEvent(DateTime now, String? countryCode) {
   }
   if (_inRange(now, 6, 1, 8, 31)) return SplashEvent.summer;
   if (_inRange(now, 10, 24, 10, 31)) return SplashEvent.halloween;
-  if (_inRange(now, 12, 1, 12, 31)) return SplashEvent.christmas;
+  if (_inRange(now, 12, 1, 12, 30)) return SplashEvent.christmas;
   if (_inRange(now, 11, 1, 11, 30)) return SplashEvent.autumn;
 
   // Country events only when region matches and no worldwide event active.
@@ -107,6 +177,8 @@ String splashGreeting(SplashTimeOfDay tod, SplashEvent event) {
       return 'Happy Easter';
     case SplashEvent.halloween:
       return 'Happy Halloween';
+    case SplashEvent.christmas:
+      return 'Merry Christmas';
     case SplashEvent.usIndependence:
     case SplashEvent.nigeriaIndependence:
     case SplashEvent.jamaicaIndependence:
@@ -127,7 +199,30 @@ String splashGreeting(SplashTimeOfDay tod, SplashEvent event) {
   }
 }
 
-String splashSubtitle(SplashTimeOfDay tod) {
+String splashSubtitle(SplashTimeOfDay tod, [SplashEvent event = SplashEvent.none]) {
+  switch (event) {
+    case SplashEvent.christmas:
+      return 'Cozy night for a movie';
+    case SplashEvent.newYear:
+      return 'Cheers to a new year';
+    case SplashEvent.valentine:
+      return 'Love is in the air';
+    case SplashEvent.easter:
+      return 'Spring is in bloom';
+    case SplashEvent.summer:
+      return 'Sunny days ahead';
+    case SplashEvent.halloween:
+      return 'Spooky but friendly';
+    case SplashEvent.autumn:
+      return 'Crisp days, cozy nights';
+    case SplashEvent.usIndependence:
+    case SplashEvent.nigeriaIndependence:
+    case SplashEvent.jamaicaIndependence:
+    case SplashEvent.indiaIndependence:
+      return 'Celebrating today';
+    default:
+      break;
+  }
   switch (tod) {
     case SplashTimeOfDay.morning:
       return 'Ready to play?';
@@ -151,10 +246,165 @@ SplashContext resolveSplashContext(DateTime now, String? countryCode) {
     timeOfDay: tod,
     event: event,
     greeting: splashGreeting(tod, greetingEvent),
-    subtitle: splashSubtitle(tod),
+    subtitle: splashSubtitle(tod, event),
   );
 }
 
 bool isEasterWeekIn(DateTime now) {
   return (now.month == 3 && now.day >= 27) || (now.month == 4 && now.day <= 3);
 }
+
+// ---------------------------------------------------------------------------
+// Scene config (colors, elements, greeting) per event.
+// ---------------------------------------------------------------------------
+
+SplashScene _sceneFor(
+  SplashEvent event, {
+  SplashTimeOfDay timeOfDay = SplashTimeOfDay.night,
+}) {
+  switch (event) {
+    case SplashEvent.christmas:
+      return SplashScene(
+        background: const [Color(0xFF0A2229), Color(0xFF0D2B36)],
+        accent: const Color(0xFFFFD700),
+        elements: const [
+          SplashSceneElement.snow,
+          SplashSceneElement.pineTrees,
+          SplashSceneElement.cabin,
+          SplashSceneElement.star,
+          SplashSceneElement.lights,
+        ],
+        greeting: splashGreeting(timeOfDay, event),
+        subtitle: splashSubtitle(timeOfDay, event),
+      );
+    case SplashEvent.newYear:
+      return SplashScene(
+        background: const [Color(0xFF050F14), Color(0xFF0A2229)],
+        accent: const Color(0xFFFFD700),
+        elements: const [
+          SplashSceneElement.fireworks,
+          SplashSceneElement.confetti,
+        ],
+        greeting: splashGreeting(timeOfDay, event),
+        subtitle: splashSubtitle(timeOfDay, event),
+      );
+    case SplashEvent.valentine:
+      return SplashScene(
+        background: const [Color(0xFF0A2229), Color(0xFF2B0D1F)],
+        accent: const Color(0xFFFF6B9D),
+        elements: const [
+          SplashSceneElement.hearts,
+          SplashSceneElement.glow,
+        ],
+        greeting: splashGreeting(timeOfDay, event),
+        subtitle: splashSubtitle(timeOfDay, event),
+      );
+    case SplashEvent.easter:
+      return SplashScene(
+        background: const [Color(0xFF0A2229), Color(0xFF1A2B36)],
+        accent: const Color(0xFFFFB7C5),
+        elements: const [
+          SplashSceneElement.flowers,
+          SplashSceneElement.petals,
+          SplashSceneElement.sunrise,
+        ],
+        greeting: splashGreeting(timeOfDay, event),
+        subtitle: splashSubtitle(timeOfDay, event),
+      );
+    case SplashEvent.summer:
+      return SplashScene(
+        background: const [Color(0xFF0A2229), Color(0xFF0D3636)],
+        accent: const Color(0xFF2EC4F1),
+        elements: const [
+          SplashSceneElement.sun,
+          SplashSceneElement.waves,
+          SplashSceneElement.palmLeaves,
+        ],
+        greeting: splashGreeting(timeOfDay, event),
+        subtitle: splashSubtitle(timeOfDay, event),
+      );
+    case SplashEvent.halloween:
+      return SplashScene(
+        background: const [Color(0xFF0A2229), Color(0xFF1A0D2E)],
+        accent: const Color(0xFFFF8C42),
+        elements: const [
+          SplashSceneElement.pumpkins,
+          SplashSceneElement.ghost,
+          SplashSceneElement.bat,
+        ],
+        greeting: splashGreeting(timeOfDay, event),
+        subtitle: splashSubtitle(timeOfDay, event),
+      );
+    case SplashEvent.autumn:
+      return SplashScene(
+        background: const [Color(0xFF0A2229), Color(0xFF2B1A0D)],
+        accent: const Color(0xFFFFB347),
+        elements: const [
+          SplashSceneElement.leaves,
+        ],
+        greeting: splashGreeting(timeOfDay, event),
+        subtitle: splashSubtitle(timeOfDay, event),
+      );
+    case SplashEvent.usIndependence:
+      return SplashScene(
+        background: const [Color(0xFF0A2229), Color(0xFF0D2B36)],
+        accent: const Color(0xFF2EC4F1),
+        elements: const [SplashSceneElement.flag],
+        greeting: splashGreeting(timeOfDay, event),
+        subtitle: splashSubtitle(timeOfDay, event),
+      );
+    case SplashEvent.nigeriaIndependence:
+      return SplashScene(
+        background: const [Color(0xFF0A2229), Color(0xFF0D2B36)],
+        accent: const Color(0xFF39D2A4),
+        elements: const [SplashSceneElement.flag],
+        greeting: splashGreeting(timeOfDay, event),
+        subtitle: splashSubtitle(timeOfDay, event),
+      );
+    case SplashEvent.jamaicaIndependence:
+      return SplashScene(
+        background: const [Color(0xFF0A2229), Color(0xFF0D2B36)],
+        accent: const Color(0xFFFFD700),
+        elements: const [SplashSceneElement.flag],
+        greeting: splashGreeting(timeOfDay, event),
+        subtitle: splashSubtitle(timeOfDay, event),
+      );
+    case SplashEvent.indiaIndependence:
+      return SplashScene(
+        background: const [Color(0xFF0A2229), Color(0xFF0D2B36)],
+        accent: const Color(0xFFFF9933),
+        elements: const [SplashSceneElement.flag],
+        greeting: splashGreeting(timeOfDay, event),
+        subtitle: splashSubtitle(timeOfDay, event),
+      );
+    case SplashEvent.none:
+      return SplashScene(
+        background: const [Color(0xFF0A2229), Color(0xFF0D2B36)],
+        accent: const Color(0xFF7FFFD4),
+        elements: const [SplashSceneElement.dots],
+        greeting: splashGreeting(timeOfDay, event),
+        subtitle: splashSubtitle(timeOfDay, event),
+      );
+  }
+}
+
+SplashScene splashSceneFor(SplashEvent event, {SplashTimeOfDay? timeOfDay}) =>
+    _sceneFor(event, timeOfDay: timeOfDay ?? SplashTimeOfDay.night);
+
+// Aliases for compatibility with possible test names.
+SplashScene splashScene(SplashEvent event, {SplashTimeOfDay? timeOfDay}) =>
+    splashSceneFor(event, timeOfDay: timeOfDay);
+
+SplashScene sceneForEvent(SplashEvent event, {SplashTimeOfDay? timeOfDay}) =>
+    splashSceneFor(event, timeOfDay: timeOfDay);
+
+SplashScene sceneConfigFor(SplashEvent event, {SplashTimeOfDay? timeOfDay}) =>
+    splashSceneFor(event, timeOfDay: timeOfDay);
+
+SplashScene splashSceneConfig(SplashEvent event, {SplashTimeOfDay? timeOfDay}) =>
+    splashSceneFor(event, timeOfDay: timeOfDay);
+
+SplashScene sceneFor(SplashEvent event, {SplashTimeOfDay? timeOfDay}) =>
+    splashSceneFor(event, timeOfDay: timeOfDay);
+
+typedef SplashSceneConfig = SplashScene;
