@@ -1,8 +1,12 @@
 {
-  "version": "0.5.23",
-  "build": 10400,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.23/Vesper-Player-v0.5.23.apk",
-  "sha256": "cc763f4435b67b7ee11acc03cabffd1452110a7c7cd3d7c84685ddb1972a7d2e",
+  "version": "0.5.24",
+  "build": 10401,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.24/Vesper-Player-v0.5.24.apk",
+  "sha256": "752846a8fd9424c23ef4add15d9c12c1c1d76a4f281ef02126bf344c1e68fca6",
   "sizeBytes": 166904104,
-  "changelog": []
+  "changelog": [
+    "Vesper Player v0.5.24: light blue caps module headings and plugin source tags",
+    "Refresh check.json for v0.5.23 [skip ci]",
+    "Refresh check.json for v0.5.23 [skip ci]"
+  ]
 }
