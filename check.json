@@ -1,10 +1,13 @@
 {
   "version": "0.5.26",
-  "build": 10407,
+  "build": 10408,
   "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.26/Vesper-Player-v0.5.26.apk",
-  "sha256": "f7bfeef7c1b8eea4157cf2660f71f6ac204dc8e2fa72240802ef20756c66f96e",
-  "sizeBytes": 167684220,
+  "sha256": "530cfb2345b4ef1ba6d835f12a50ff9cd58c5345b108f28a14cd7a8811ed1e23",
+  "sizeBytes": 167684216,
   "changelog": [
+    "Merge remote-tracking branch 'origin/main'",
+    "Skip splash in smoke tests",
+    "Refresh check.json for v0.5.26 [skip ci]",
     "Merge remote-tracking branch 'origin/main'",
     "Cancel splash safety timer on skip/finish",
     "Refresh check.json for v0.5.26 [skip ci]"
