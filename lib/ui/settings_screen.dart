@@ -423,7 +423,7 @@ class SettingsScreen extends StatelessWidget {
                 onTap: () => _showUpdateSheet(context, update),
               ),
             ),
-          const SectionHeader('Catalogue'),
+          const SectionHeader('Preferences'),
           ListTile(
             title: const Text('Module repository'),
             subtitle: Text(
@@ -897,6 +897,8 @@ class SettingsScreen extends StatelessWidget {
               showSnack(context, 'Removed $removed file(s).');
             },
           ),
+          const Divider(),
+          const SectionHeader('Tools'),
           if (kSourceDiagnostics) ...[
             const Divider(),
             const SectionHeader('Diagnostics'),

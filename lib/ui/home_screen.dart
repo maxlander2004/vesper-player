@@ -659,6 +659,52 @@ class _HomeScreenState extends State<HomeScreen>
             slivers: [
               SliverToBoxAdapter(
                 child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                  child: Row(
+                    children: [
+                      const Text(
+                        'Vesper',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: const [
+                              Text(
+                                'Home',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Modules',
+                        icon: const Icon(Icons.extension_outlined),
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(builder: (_) => const ModulesScreen()),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Settings',
+                        icon: const Icon(Icons.settings_outlined),
+                        onPressed: _openSettings,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                   child: InkWell(
                     onTap: _openHomeSearch,
@@ -896,14 +942,6 @@ class _HeroCarouselState extends State<_HeroCarousel> {
               item: items[index],
               onOpen: () => widget.onOpen(items[index]),
               onSave: () => widget.onSave(items[index]),
-            ),
-          ),
-          Positioned(
-            top: 12,
-            left: 16,
-            child: IconButton(
-              icon: const Icon(Icons.search, color: Colors.white),
-              onPressed: null,
             ),
           ),
           const Positioned(

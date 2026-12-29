@@ -5,7 +5,12 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../core/app_state.dart';
+import '../core/db/app_database.dart';
+import '../core/models.dart';
+import '../core/plugin/plugin.dart';
 import '../core/plugin/plugin_manager.dart';
+import 'widgets.dart';
 import '../core/plugin/stremio_addon.dart';
 
 class FloatingPluginSwitcher extends StatefulWidget {
@@ -213,7 +218,10 @@ class _PluginMenu extends StatelessWidget {
                               children: [
                                 Expanded(child: Text(plugin.name)),
                                 const SizedBox(width: 8),
-                                _sourceTagForPlugin(plugin.id),
+                                _sourceTagForPlugin(
+                                  plugin.id,
+                                  onTap: () => _togglePluginSource(context, plugin),
+                                ),
                               ],
                             ),
                             trailing: isActive
@@ -238,7 +246,32 @@ class _PluginMenu extends StatelessWidget {
   }
 }
 
-Widget _sourceTagForPlugin(String pluginId) {
+Future<void> _togglePluginSource(
+  BuildContext context,
+  Plugin plugin,
+) async {
+  final state = context.read<AppState>();
+  final module = state.installed
+      .where((m) => m.moduleId == plugin.id)
+      .firstOrNull;
+  if (module == null) {
+    if (context.mounted) showSnack(context, 'Plugin not installed.');
+    return;
+  }
+  try {
+    final ok = await state.switchModuleSource(module);
+    if (context.mounted) {
+      showSnack(
+        context,
+        ok ? 'Switched ${plugin.name} source.' : 'No counterpart source available.',
+      );
+    }
+  } on Object catch (e) {
+    if (context.mounted) showSnack(context, e.toString());
+  }
+}
+
+Widget _sourceTagForPlugin(String pluginId, {VoidCallback? onTap}) {
   final String label;
   if (StremioRef.isModuleId(pluginId)) {
     label = 'Stremio';
@@ -247,7 +280,8 @@ Widget _sourceTagForPlugin(String pluginId) {
   } else {
     label = 'Primary';
   }
-  return Container(
+  final tappable = !StremioRef.isModuleId(pluginId) && onTap != null;
+  final tag = Container(
     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
     decoration: BoxDecoration(
       color: Colors.white12,
@@ -261,5 +295,11 @@ Widget _sourceTagForPlugin(String pluginId) {
         fontWeight: FontWeight.w600,
       ),
     ),
+  );
+  if (!tappable) return tag;
+  return InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(6),
+    child: tag,
   );
 }

@@ -350,6 +350,27 @@ class AppState extends ChangeNotifier {
   /// same plugin from both repositories can coexist.
   bool isSecondaryModule(String moduleId) => moduleId.contains('@');
 
+  /// Switch an installed module between the Primary and Secondary source by
+  /// installing the matching module from the other source (and removing the
+  /// old one). Returns true on success.
+  Future<bool> switchModuleSource(InstalledModule module) async {
+    final baseId = module.moduleId.split('@').first;
+    final currentlySecondary = isSecondaryModule(module.moduleId);
+    final counterpart = browseable
+        .where((m) =>
+            m.moduleId == baseId &&
+            m.sourceIsPrimary == currentlySecondary)
+        .firstOrNull;
+    if (counterpart == null) return false;
+    final installed = await installModule(counterpart);
+    try {
+      await uninstallModule(module);
+    } on Object {
+      // Keep going; the new one is installed either way.
+    }
+    return installed.moduleId.isNotEmpty;
+  }
+
   List<InstalledModule> get primaryPlugins => enabledModules
       .where((m) => !isSecondaryModule(m.moduleId))
       .toList(growable: false);

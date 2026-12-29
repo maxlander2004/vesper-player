@@ -25,7 +25,7 @@ import 'widgets.dart';
 const List<({String key, String label})> _typeChips = [
   (key: 'all', label: 'All'),
   (key: 'movie', label: 'Movies'),
-  (key: 'series', label: 'TV'),
+  (key: 'series', label: 'TV Series'),
   (key: 'anime', label: 'Anime'),
 ];
 
@@ -787,7 +787,10 @@ class SearchScreenState extends State<SearchScreen> {
                                 children: [
                                   Expanded(child: Text(plugin.name)),
                                   const SizedBox(width: 8),
-                                  _sourceTagForModule(plugin.moduleId),
+                                  _sourceTagForModule(
+                                    plugin.moduleId,
+                                    onTap: () => _togglePluginSource(context, plugin),
+                                  ),
                                 ],
                               ),
                               value: temp.contains(plugin.moduleId),
@@ -917,6 +920,7 @@ class SearchScreenState extends State<SearchScreen> {
                 onChanged: _onChanged,
                 onSubmitted: (_) => _submitField(),
                 onClear: clearText,
+                onPlugins: _openPluginPicker,
               ),
             ),
             _FilterRow(
@@ -1288,6 +1292,7 @@ class _SearchField extends StatelessWidget {
     required this.onChanged,
     required this.onSubmitted,
     required this.onClear,
+    required this.onPlugins,
   });
 
   final TextEditingController controller;
@@ -1295,6 +1300,7 @@ class _SearchField extends StatelessWidget {
   final ValueChanged<String> onChanged;
   final ValueChanged<String> onSubmitted;
   final VoidCallback onClear;
+  final VoidCallback onPlugins;
 
   @override
   Widget build(BuildContext context) {
@@ -1328,6 +1334,11 @@ class _SearchField extends StatelessWidget {
                     contentPadding: EdgeInsets.zero,
                   ),
                 ),
+              ),
+              IconButton(
+                tooltip: 'Plugins',
+                icon: const Icon(Icons.extension_outlined, color: Colors.white54),
+                onPressed: onPlugins,
               ),
               if (value.text.isNotEmpty)
                 IconButton(
@@ -1363,23 +1374,15 @@ class _FilterRow extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
       child: Row(
         children: [
-          ActionChip(
-            avatar: const Icon(Icons.extension_outlined, size: 16),
-            label: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 150),
-              child: Text(
-                pluginLabel,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            onPressed: onPlugins,
-          ),
-          const SizedBox(width: 12),
           for (final chip in _typeChips) ...[
             ChoiceChip(
               label: Text(chip.label),
               selected: chip.key == type,
+              selectedColor: const Color(0xFF2979FF),
+              labelStyle: TextStyle(
+                color: chip.key == type ? Colors.white : Colors.white70,
+              ),
+              backgroundColor: const Color(0xFF1C1E27),
               onSelected: (_) => onType(chip.key),
             ),
             const SizedBox(width: 8),
@@ -2191,7 +2194,20 @@ class _FullResultsScreenState extends State<_FullResultsScreen> {
   }
 }
 
-Widget _sourceTagForModule(String moduleId) {
+Future<void> _togglePluginSource(
+  BuildContext context,
+  InstalledModule plugin,
+) async {
+  final state = context.read<AppState>();
+  try {
+    await state.switchModuleSource(plugin);
+    if (context.mounted) showSnack(context, 'Switched ${plugin.name} source.');
+  } on Object catch (e) {
+    if (context.mounted) showSnack(context, e.toString());
+  }
+}
+
+Widget _sourceTagForModule(String moduleId, {VoidCallback? onTap}) {
   final String label;
   if (StremioRef.isModuleId(moduleId)) {
     label = 'Stremio';
@@ -2200,7 +2216,8 @@ Widget _sourceTagForModule(String moduleId) {
   } else {
     label = 'Primary';
   }
-  return Container(
+  final tappable = !StremioRef.isModuleId(moduleId) && onTap != null;
+  final tag = Container(
     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
     decoration: BoxDecoration(
       color: Colors.white12,
@@ -2214,5 +2231,11 @@ Widget _sourceTagForModule(String moduleId) {
         fontWeight: FontWeight.w600,
       ),
     ),
+  );
+  if (!tappable) return tag;
+  return InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(6),
+    child: tag,
   );
 }

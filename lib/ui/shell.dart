@@ -111,6 +111,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         if (!didPop) _searchKey.currentState?.clearText();
       },
       child: Scaffold(
+      extendBody: true,
       appBar: _index == 1
           ? null
           : AppBar(
