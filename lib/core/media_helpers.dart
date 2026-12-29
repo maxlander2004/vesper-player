@@ -3,6 +3,8 @@ library;
 
 import 'dart:async';
 
+import 'models.dart';
+
 /// A live channel that shows no picture after this long is treated as dead.
 const Duration kLiveStallTimeout = Duration(seconds: 15);
 
@@ -420,3 +422,25 @@ String? movieRuntimeLabel(Map<String, dynamic>? payload) {
   }
   return null;
 }
+
+/// True when a module/addon name or id is known to need an account.
+bool isAccountGatedName(String name, {String id = ''}) {
+  final haystack = '$name $id'.toLowerCase();
+  return haystack.contains('pengu');
+}
+
+/// True when a stream source points at a sign-in/account page instead of a
+/// playable file.
+bool streamSourceNeedsAccount(StreamSource source) {
+  final haystack =
+      '${source.url} ${source.serverName ?? ''} ${source.label ?? ''} ${source.contentType ?? ''}'
+          .toLowerCase();
+  return haystack.contains('pengu') ||
+      haystack.contains('sign in') ||
+      haystack.contains('sign-in') ||
+      haystack.contains('login') ||
+      haystack.contains('account');
+}
+
+/// Short reason used when an account-gated module/addon is refused.
+String accountGatedMessage(String moduleName) => '$moduleName needs an account';

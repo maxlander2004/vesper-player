@@ -287,13 +287,18 @@ class _DetailScreenState extends State<DetailScreen> {
     if (detail == null) return;
     final state = context.read<AppState>();
     bool ok;
-    try {
-      final sources = await state
-          .resolveStreams(widget.module, widget.item, null)
-          .timeout(const Duration(seconds: 6));
-      ok = sources.isNotEmpty;
-    } catch (_) {
+    if (isAccountGatedName(widget.module.name, id: widget.module.moduleId)) {
       ok = false;
+    } else {
+      try {
+        final sources = await state
+            .resolveStreams(widget.module, widget.item, null)
+            .timeout(const Duration(seconds: 6));
+        ok = sources.isNotEmpty &&
+            !sources.any(streamSourceNeedsAccount);
+      } catch (_) {
+        ok = false;
+      }
     }
     if (!mounted) return;
     setState(() => _hasStream = ok);
@@ -325,7 +330,11 @@ class _DetailScreenState extends State<DetailScreen> {
     var t = episode.title.trim();
     final code = RegExp(r'^S\d+E\d+$', caseSensitive: false).hasMatch(t) ||
         t == episode.label;
-    if (code || t.isEmpty) {
+    final generic = code ||
+        t.isEmpty ||
+        RegExp(r'season\s*\d+\s*$', caseSensitive: false).hasMatch(t) ||
+        t.toLowerCase() == widget.item.title.trim().toLowerCase();
+    if (generic) {
       return 'Episode ${episode.number > 0 ? episode.number : fallbackNumber}';
     }
     return t;
@@ -426,6 +435,11 @@ class _DetailScreenState extends State<DetailScreen> {
       _busy = true;
       _busyLabel = 'Finding the stream…';
     });
+    if (isAccountGatedName(widget.module.name, id: widget.module.moduleId)) {
+      setState(() => _busy = false);
+      showSnack(context, accountGatedMessage(widget.module.name));
+      return;
+    }
     try {
       var playModule = widget.module;
       var playItem = widget.item;
@@ -467,6 +481,14 @@ class _DetailScreenState extends State<DetailScreen> {
       }
       if (!mounted) return;
       setState(() => _busy = false);
+      if (rawSources.any(streamSourceNeedsAccount)) {
+        final moduleName = moduleDisplayName(
+          (routed?.module ?? widget.module).name,
+          version: (routed?.module ?? widget.module).version,
+        );
+        showSnack(context, accountGatedMessage(moduleName));
+        return;
+      }
       if (rawSources.isEmpty) {
         final detailTitle = _detail?.title ?? widget.item.title;
         final moduleName = moduleDisplayName(
@@ -1905,6 +1927,9 @@ class _DetailScreenState extends State<DetailScreen> {
             final fallbackNumber = i + 1 + (_rangeIndex * 50);
             final numLabel = _episodeNumberLabel(episode, fallbackNumber);
             final title = _displayTitle(episode, fallbackNumber);
+            final titleText = title.startsWith('Episode ')
+                ? title
+                : '$numLabel. $title';
             final entry = _downloadEntryFor(episode);
             final unavailable = _isUnavailable(episode);
 
@@ -1942,7 +1967,7 @@ class _DetailScreenState extends State<DetailScreen> {
                         ),
                       ),
                 title: Text(
-                  title,
+                  titleText,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -2303,7 +2328,7 @@ class _DetailScreenState extends State<DetailScreen> {
                       style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.38)),
                     ),
                   ),
-            title: Text(episode.title),
+            title: Text(_displayTitle(episode, 0)),
             subtitle: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,

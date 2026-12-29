@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_state.dart';
+import '../core/media_helpers.dart';
 import '../core/db/app_database.dart';
 import '../core/models.dart';
 import '../core/media_helpers.dart';
@@ -507,6 +508,8 @@ class SearchScreenState extends State<SearchScreen> {
     var hidden = 0;
     if (module == null) {
       visible.addAll(page.items);
+    } else if (isAccountGatedName(module.name, id: module.moduleId)) {
+      hidden = page.items.length;
     } else {
       final checks = await Future.wait(
         page.items.map((item) => state.itemHasStream(module!, item)),

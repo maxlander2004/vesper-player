@@ -24,6 +24,7 @@ import 'downloads/size_memory.dart';
 import 'downloads/size_probe.dart';
 import 'log.dart';
 import 'models.dart';
+import 'media_helpers.dart';
 import 'module/module_runtime.dart';
 import 'module/webview_runtime.dart';
 import 'plugin/home_cache.dart';
@@ -1000,6 +1001,7 @@ class AppState extends ChangeNotifier {
   /// Whether [item] has a playable stream from [module]. Result is cached for
   /// the session. Uses a short timeout so a slow module cannot hold the caller.
   Future<bool> itemHasStream(InstalledModule module, MediaItem item) async {
+    if (isAccountGatedName(module.name, id: module.moduleId)) return false;
     final key = '${module.moduleId}|${item.id}';
     final cached = streamAvailability[key];
     if (cached != null) return cached;

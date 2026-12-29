@@ -5,6 +5,7 @@ import '../core/app_state.dart';
 import '../core/catalogue/repository_source.dart';
 import '../core/db/app_database.dart';
 import '../core/models.dart';
+import '../core/media_helpers.dart';
 import '../core/downloads/source_diagnostics.dart';
 import '../core/module/package_runtime.dart';
 import 'diagnostics_screen.dart';
@@ -46,6 +47,7 @@ class ModulesPanel extends StatefulWidget {
 
 class _ModulesPanelState extends State<ModulesPanel> {
   String _sourceTab = 'primary';
+  String _moduleQuery = '';
   String? _installing;
   String? _updateAllMessage;
   bool _updatingAll = false;
@@ -56,6 +58,12 @@ class _ModulesPanelState extends State<ModulesPanel> {
   List<CatalogueModule> _failedUpdateModules = const <CatalogueModule>[];
 
   bool _isSecondaryModule(String moduleId) => moduleId.contains('@');
+
+  String _normalizeModuleQuery(String value) =>
+      value.toLowerCase().replaceAll(RegExp(r'[\s-]+'), '');
+
+  bool _matchesModuleQuery(String name, String query) =>
+      _normalizeModuleQuery(name).contains(_normalizeModuleQuery(query));
 
   String _normalizeUrl(String? url) => (url ?? '').trim().toLowerCase();
 
@@ -335,11 +343,27 @@ class _ModulesPanelState extends State<ModulesPanel> {
       );
     }
 
-    final catalogue = _catalogueForTab(state, _sourceTab);
+    final rawCatalogue = _catalogueForTab(state, _sourceTab);
+    final catalogue = _moduleQuery.trim().isEmpty
+        ? rawCatalogue
+        : rawCatalogue
+            .where((m) => _matchesModuleQuery(
+                  '${m.title} ${m.version}',
+                  _moduleQuery,
+                ))
+            .toList(growable: false);
     final updatable = _updatableModules(state)
         .where((m) => _moduleMatchesTab(m, _sourceTab, state))
         .toList(growable: false);
-    final installed = _installedForTab(state, _sourceTab);
+    final rawInstalled = _installedForTab(state, _sourceTab);
+    final installed = _moduleQuery.trim().isEmpty
+        ? rawInstalled
+        : rawInstalled
+            .where((m) => _matchesModuleQuery(
+                  '${m.name} ${m.version}',
+                  _moduleQuery,
+                ))
+            .toList(growable: false);
     final children = <Widget>[
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
@@ -362,6 +386,23 @@ class _ModulesPanelState extends State<ModulesPanel> {
               style: const TextStyle(color: Colors.white54, fontSize: 11.5),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+            child: TextField(
+              decoration: InputDecoration(
+                hintText: 'Search modules',
+                prefixIcon: const Icon(Icons.search, size: 18),
+                suffixIcon: _moduleQuery.isEmpty
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.clear, size: 18),
+                        onPressed: () => setState(() => _moduleQuery = ''),
+                      ),
+                isDense: true,
+              ),
+              onChanged: (v) => setState(() => _moduleQuery = v),
             ),
           ),
           if (_sourceTab == 'secondary' && _secondarySources(state).isEmpty)
@@ -430,6 +471,14 @@ class _ModulesPanelState extends State<ModulesPanel> {
               style: const TextStyle(color: Colors.white38, fontSize: 11.5),
             ),
           ),
+          if (catalogue.isEmpty && _moduleQuery.trim().isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: Text(
+                'No module matches $_moduleQuery',
+                style: const TextStyle(color: Colors.white54),
+              ),
+            ),
           for (final module in catalogue)
             ListTile(
               leading: _icon(module.iconUrl),
@@ -441,7 +490,8 @@ class _ModulesPanelState extends State<ModulesPanel> {
               subtitle: Text(
                 '${module.category}  ·  v${module.version}'
                 '${module.sourceLabel.isEmpty ? '' : '  ·  ${module.sourceLabel}'}'
-                '${module.purpose.isEmpty ? '' : '  ·  ${module.purpose}'}',
+                '${module.purpose.isEmpty ? '' : '  ·  ${module.purpose}'}'
+                '${isAccountGatedName(module.title, id: module.moduleId) ? '  ·  needs an account' : ''}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -452,6 +502,9 @@ class _ModulesPanelState extends State<ModulesPanel> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : () {
+                      if (isAccountGatedName(module.title, id: module.moduleId)) {
+                        return const Icon(Icons.lock_outline, color: Colors.white38);
+                      }
                       final installed = state.installed
                           .where((m) => m.moduleId == module.installationModuleId)
                           .firstOrNull;
