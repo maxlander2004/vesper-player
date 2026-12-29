@@ -60,7 +60,7 @@ class _SplashScreenState extends State<SplashScreen>
 
     _main = AnimationController(
       vsync: this,
-      duration: Duration(milliseconds: short ? 600 : 2000),
+      duration: Duration(milliseconds: short ? 800 : 3200),
     );
     _fade = AnimationController(
       vsync: this,
