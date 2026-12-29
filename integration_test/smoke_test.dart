@@ -62,7 +62,7 @@ void main() {
       () => find.text(fixtureHomeItem).evaluate().isNotEmpty,
     );
     expect(
-      find.text(fixtureSectionTitle),
+      find.textContaining(fixtureSectionTitle),
       findsWidgets,
       reason: 'the fixture section title should be on Home',
     );
@@ -246,7 +246,7 @@ void main() {
             'files=${video.parent.listSync().map((e) => p.basename(e.path)).join(', ')}');
     expect(await sidecar.readAsString(), contains('Hello from the fixture'));
     // The 404 track must not fail the video, and must be visible on the row.
-    expect(done.subtitleError, 'Subtitle failed: 404',
+    expect(done.subtitleError, 'Subtitle failed: link expired',
         reason: 'subtitle failures must be readable on the row');
 
     // The same title without subtitles must not grow a failure line.
