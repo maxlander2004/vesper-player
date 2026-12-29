@@ -1,11 +1,11 @@
 {
-  "version": "0.5.32",
-  "build": 10416,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.32/Vesper-Player-v0.5.32.apk",
-  "sha256": "41ea3c2c540f33ff2264324169a78c910cd35183adf45deedab09c37a1e36642",
-  "sizeBytes": 167913597,
+  "version": "0.5.33",
+  "build": 10417,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.33/Vesper-Player-v0.5.33.apk",
+  "sha256": "8f3278e9a23f7524477be80ea82e4a1c3daa8547028b1f64e55fd48d12aa4403",
+  "sizeBytes": 167929980,
   "changelog": [
-    "Vesper Player v0.5.32: search results only show titles with a working stream",
-    "Refresh check.json for v0.5.31 [skip ci]"
+    "Vesper Player v0.5.33: module search, account-gated refusal, episode names",
+    "Refresh check.json for v0.5.32 [skip ci]"
   ]
 }
