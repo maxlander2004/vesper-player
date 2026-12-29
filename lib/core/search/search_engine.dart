@@ -14,8 +14,28 @@ import '../plugin/stremio_plugin.dart';
 /// make the whole search wait for it.
 const Duration kSearchTimeout = Duration(seconds: 8);
 
-/// How many plugins are queried at the same time.
-const int kSearchParallelism = 4;
+/// A visible Search section is drawn only when it has real result cards. A
+/// loading or dropped module has no section, no spinner and no skeleton.
+class SearchSectionState {
+  const SearchSectionState({
+    required this.id,
+    required this.itemCount,
+    this.loading = false,
+    this.dropped = false,
+  });
+
+  final String id;
+  final int itemCount;
+  final bool loading;
+  final bool dropped;
+}
+
+List<SearchSectionState> visibleSearchSections(
+  Iterable<SearchSectionState> sections,
+) =>
+    sections
+        .where((s) => !s.dropped && s.itemCount > 0)
+        .toList(growable: false);
 
 /// Runs module search tasks in parallel and delivers each result the moment it
 /// is ready. A task that takes longer than [timeout] is dropped from this
@@ -134,37 +154,20 @@ class SearchEngine {
       return a.name.compareTo(b.name);
     });
 
-    // Every candidate plugin is searched. They run a few at a time because
-    // each keeps its own WebView alive; results still stream in per plugin.
-    final queue = List<Plugin>.from(candidates);
-    var cursor = 0;
-    Future<void> worker() async {
-      while (true) {
-        final index = cursor++;
-        if (index >= queue.length) return;
-        if (searchId != _activeSearchId) return;
-        final plugin = queue[index];
-        await _runPlugin(
-          searchId: id,
-          plugin: plugin,
-          query: query,
-          page: 1,
-          onPage: onPage,
-          onError: onError,
-        );
-      }
-    }
-
-    final workers = <Future<void>>[];
-    // Four at a time: the app keeps at most four WebView runtimes alive, so a
-    // higher number would only queue on their creation anyway.
-    final parallel = queue.length < kSearchParallelism
-        ? queue.length
-        : kSearchParallelism;
-    for (var i = 0; i < parallel; i++) {
-      workers.add(worker());
-    }
-    await Future.wait(workers, eagerError: false);
+    // Every candidate plugin is started at once and each has its own 8 s
+    // app-side deadline. A slow or silent module is dropped without delaying
+    // the modules that already answered. Results still stream in per plugin.
+    await Future.wait(
+      candidates.map((plugin) => _runPlugin(
+            searchId: id,
+            plugin: plugin,
+            query: query,
+            page: 1,
+            onPage: onPage,
+            onError: onError,
+          )),
+      eagerError: false,
+    );
     return id;
   }
 

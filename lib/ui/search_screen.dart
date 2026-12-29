@@ -417,11 +417,10 @@ class SearchScreenState extends State<SearchScreen> {
       },
       onError: (pluginId, error) {
         if (!mounted || request != _searchRequest) return;
+        // A module that timed out or failed is dropped from this search and
+        // leaves nothing behind: no spinner, no grey cards, no empty row.
         setState(() {
-          final block = _blocks[pluginId] ??= _PluginBlock(name: pluginId);
-          block
-            ..loading = false
-            ..error = _shortError(error);
+          _blocks.remove(pluginId);
         });
       },
     );
@@ -557,10 +556,19 @@ class SearchScreenState extends State<SearchScreen> {
     Map<String, _PluginBlock> blocks,
     List<String> ids,
   ) {
+    // Only real result rows are drawn. A module that is still loading or has
+    // nothing to show gets no header and no skeleton row.
+    final visible = ids
+        .where((id) => blocks[id]?.items.isNotEmpty ?? false)
+        .toList(growable: false);
     return CustomScrollView(
       slivers: [
         if (_offline) const SliverToBoxAdapter(child: _OfflineNote()),
-        for (final id in ids) ...[
+        if (_searching)
+          const SliverToBoxAdapter(
+            child: LinearProgressIndicator(minHeight: 2),
+          ),
+        for (final id in visible) ...[
           SliverToBoxAdapter(
             child: _PluginRowHeader(
               name: blocks[id]!.name,
@@ -572,12 +580,7 @@ class SearchScreenState extends State<SearchScreen> {
               onRetry: () => _retryPlugin(id),
             ),
           ),
-          if (blocks[id]!.loading)
-            const SliverToBoxAdapter(child: _PluginSkeleton())
-          else if (blocks[id]!.items.isEmpty)
-            const SliverToBoxAdapter(child: SizedBox.shrink())
-          else
-            SliverToBoxAdapter(
+          SliverToBoxAdapter(
               child: SizedBox(
                 height: 196,
                 child: ListView.separated(
@@ -1071,24 +1074,9 @@ class SearchScreenState extends State<SearchScreen> {
                 child: Text('Loading sources...'),
               ),
             ),
-          if (_searching && tiles.isEmpty)
-            const SliverToBoxAdapter(child: _PluginSkeleton()),
-          if (_searching && tiles.isNotEmpty)
+          if (_searching)
             const SliverToBoxAdapter(
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 12,
-                      height: 12,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                    SizedBox(width: 8),
-                    Text('Loading more sources…'),
-                  ],
-                ),
-              ),
+              child: LinearProgressIndicator(minHeight: 2),
             ),
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
@@ -1123,10 +1111,17 @@ class SearchScreenState extends State<SearchScreen> {
       return _buildGroupedRows(state, blocks, ids);
     }
 
+    final visible = ids
+        .where((id) => blocks[id]?.items.isNotEmpty ?? false)
+        .toList(growable: false);
     return CustomScrollView(
       slivers: [
         if (_offline) const SliverToBoxAdapter(child: _OfflineNote()),
-        for (final id in ids)
+        if (_searching)
+          const SliverToBoxAdapter(
+            child: LinearProgressIndicator(minHeight: 2),
+          ),
+        for (final id in visible)
           SliverMainAxisGroup(
             slivers: [
               SliverPersistentHeader(
@@ -1136,18 +1131,13 @@ class SearchScreenState extends State<SearchScreen> {
                   child: _PluginHeader(
                     name: blocks[id]!.name,
                     count: blocks[id]!.items.length,
-                    loading: blocks[id]!.loading,
-                    error: blocks[id]!.error,
+                    loading: false,
+                    error: null,
                     onRetry: () => _retryPlugin(id),
                   ),
                 ),
               ),
-              if (blocks[id]!.loading)
-                const SliverToBoxAdapter(child: _PluginSkeleton())
-              else if (blocks[id]!.items.isEmpty)
-                const SliverToBoxAdapter(child: SizedBox.shrink())
-              else
-                SliverPadding(
+              SliverPadding(
                   padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
                   sliver: SliverGrid(
                     gridDelegate:
@@ -1748,30 +1738,6 @@ class _NoResults extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _PluginSkeleton extends StatelessWidget {
-  const _PluginSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 190,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-        itemCount: 5,
-        separatorBuilder: (_, __) => const SizedBox(width: 10),
-        itemBuilder: (context, index) => Container(
-          width: 110,
-          decoration: BoxDecoration(
-            color: const Color(0xFF1C1E27),
-            borderRadius: BorderRadius.circular(10),
-          ),
-        ),
-      ),
     );
   }
 }
