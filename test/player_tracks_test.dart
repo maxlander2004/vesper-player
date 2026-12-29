@@ -68,7 +68,7 @@ void main() {
       ),
     ];
     final rows = PlayerTrackBuilder.audioRows(tracks);
-    expect(rows.first.label, 'Audio 1');
+    expect(rows.first.label, 'Audio 1 (language not given)');
   });
 
   test('selected id missing marks nothing', () {

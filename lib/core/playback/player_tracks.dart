@@ -100,71 +100,103 @@ class PlayerTrackBuilder {
     return out;
   }
 
-  static String _languageName(String code) {
-    const map = <String, String>{
-      'en': 'English',
-      'eng': 'English',
-      'ja': 'Japanese',
-      'jpn': 'Japanese',
-      'es': 'Spanish',
-      'spa': 'Spanish',
-      'fr': 'French',
-      'fra': 'French',
-      'fre': 'French',
-      'de': 'German',
-      'deu': 'German',
-      'it': 'Italian',
-      'ita': 'Italian',
-      'pt': 'Portuguese',
-      'por': 'Portuguese',
-      'ru': 'Russian',
-      'rus': 'Russian',
-      'ko': 'Korean',
-      'kor': 'Korean',
-      'zh': 'Chinese',
-      'chi': 'Chinese',
-      'zho': 'Chinese',
-      'ar': 'Arabic',
-      'ara': 'Arabic',
-      'hi': 'Hindi',
-      'hin': 'Hindi',
-      'tr': 'Turkish',
-      'tur': 'Turkish',
-      'pl': 'Polish',
-      'pol': 'Polish',
-      'nl': 'Dutch',
-      'nld': 'Dutch',
-      'sv': 'Swedish',
-      'swe': 'Swedish',
-      'da': 'Danish',
-      'dan': 'Danish',
-      'no': 'Norwegian',
-      'nor': 'Norwegian',
-      'fi': 'Finnish',
-      'fin': 'Finnish',
-      'cs': 'Czech',
-      'ces': 'Czech',
-      'hu': 'Hungarian',
-      'hun': 'Hungarian',
-      'ro': 'Romanian',
-      'ron': 'Romanian',
-      'th': 'Thai',
-      'tha': 'Thai',
-      'vi': 'Vietnamese',
-      'vie': 'Vietnamese',
-      'id': 'Indonesian',
-      'ind': 'Indonesian',
-      'ms': 'Malay',
-      'msa': 'Malay',
-      'he': 'Hebrew',
-      'heb': 'Hebrew',
-      'el': 'Greek',
-      'ell': 'Greek',
-      'uk': 'Ukrainian',
-      'ukr': 'Ukrainian',
-    };
-    return map[code.toLowerCase()] ?? code;
+  static const Set<String> _codecWords = <String>{
+    'aac',
+    'mp3',
+    'ac3',
+    'eac3',
+    'opus',
+    'dts',
+    'pcm',
+    'dd',
+    'dd+',
+  };
+
+  static bool _isCodecWord(String? value) {
+    if (value == null) return false;
+    return _codecWords.contains(value.trim().toLowerCase());
   }
+
+  static const Set<String> _languageNames = <String>{
+    'english', 'japanese', 'spanish', 'french', 'german', 'italian',
+    'portuguese', 'russian', 'korean', 'chinese', 'arabic', 'hindi',
+    'turkish', 'polish', 'dutch', 'swedish', 'danish', 'norwegian',
+    'finnish', 'czech', 'hungarian', 'romanian', 'thai', 'vietnamese',
+    'indonesian', 'malay', 'hebrew', 'greek', 'ukrainian',
+  };
+
+  static bool _isLanguageLike(String value) {
+    final v = value.trim().toLowerCase();
+    if (v.isEmpty) return false;
+    if (_languageNames.contains(v)) return true;
+    return _languageNameKeys.contains(v);
+  }
+
+  static Set<String> get _languageNameKeys => _languageNameMap.keys.toSet();
+
+  static Map<String, String> get _languageNameMap => const <String, String>{
+        'en': 'English',
+        'eng': 'English',
+        'ja': 'Japanese',
+        'jpn': 'Japanese',
+        'es': 'Spanish',
+        'spa': 'Spanish',
+        'fr': 'French',
+        'fra': 'French',
+        'fre': 'French',
+        'de': 'German',
+        'deu': 'German',
+        'it': 'Italian',
+        'ita': 'Italian',
+        'pt': 'Portuguese',
+        'por': 'Portuguese',
+        'ru': 'Russian',
+        'rus': 'Russian',
+        'ko': 'Korean',
+        'kor': 'Korean',
+        'zh': 'Chinese',
+        'chi': 'Chinese',
+        'zho': 'Chinese',
+        'ar': 'Arabic',
+        'ara': 'Arabic',
+        'hi': 'Hindi',
+        'hin': 'Hindi',
+        'tr': 'Turkish',
+        'tur': 'Turkish',
+        'pl': 'Polish',
+        'pol': 'Polish',
+        'nl': 'Dutch',
+        'nld': 'Dutch',
+        'sv': 'Swedish',
+        'swe': 'Swedish',
+        'da': 'Danish',
+        'dan': 'Danish',
+        'no': 'Norwegian',
+        'nor': 'Norwegian',
+        'fi': 'Finnish',
+        'fin': 'Finnish',
+        'cs': 'Czech',
+        'ces': 'Czech',
+        'hu': 'Hungarian',
+        'hun': 'Hungarian',
+        'ro': 'Romanian',
+        'ron': 'Romanian',
+        'th': 'Thai',
+        'tha': 'Thai',
+        'vi': 'Vietnamese',
+        'vie': 'Vietnamese',
+        'id': 'Indonesian',
+        'ind': 'Indonesian',
+        'ms': 'Malay',
+        'msa': 'Malay',
+        'he': 'Hebrew',
+        'heb': 'Hebrew',
+        'el': 'Greek',
+        'ell': 'Greek',
+        'uk': 'Ukrainian',
+        'ukr': 'Ukrainian',
+      };
+
 
   static String? selectedTrackId(List<PlayerTrack> tracks, String? selectedId) {
     for (final t in tracks) {
@@ -173,46 +205,76 @@ class PlayerTrackBuilder {
     return null;
   }
 
+  static String _languageName(String code) {
+    final key = code.trim().toLowerCase();
+    final mapped = _languageNameMap[key];
+    if (mapped != null) return mapped;
+    if (_languageNames.contains(key)) {
+      return key[0].toUpperCase() + key.substring(1);
+    }
+    return code.trim();
+  }
+
   static String _subtitleLabel(PlayerTrack t, int index) {
     final lang = t.language?.trim();
     final title = t.title?.trim();
-    final codec = t.codec?.trim();
-    String base;
-    if (lang != null && lang.isNotEmpty) {
-      base = _languageName(lang);
-      if (title != null && title.isNotEmpty &&
-          title.toLowerCase() != base.toLowerCase()) {
-        base = '$base ($title)';
-      }
-    } else if (title != null && title.isNotEmpty) {
-      base = title;
-    } else if (codec != null && codec.isNotEmpty) {
-      base = codec;
-    } else {
-      base = 'Subtitle ${index + 1}';
+    String? langCode;
+    if (lang != null && lang.isNotEmpty && !_isCodecWord(lang)) {
+      langCode = lang;
+    } else if (title != null && title.isNotEmpty &&
+        !_isCodecWord(title) && _isLanguageLike(title)) {
+      langCode = title;
     }
-    return base;
+    if (langCode != null) {
+      final name = _languageName(langCode);
+      if (_isCodecWord(name)) {
+        langCode = null;
+      } else {
+        String? extra;
+        if (title != null &&
+            title.isNotEmpty &&
+            title.toLowerCase() != langCode.toLowerCase() &&
+            title.toLowerCase() != name.toLowerCase() &&
+            !_isCodecWord(title)) {
+          extra = title;
+        }
+        if (extra != null) return '$name ($extra)';
+        return name;
+      }
+    }
+    if (title != null && title.isNotEmpty && !_isCodecWord(title)) {
+      // Keep a useful non-codec title, but never a codec word.
+      // (Language is still unknown, so this is a last resort.)
+    }
+    return 'Subtitle ${index + 1}';
   }
 
   static String _audioLabel(PlayerTrack t, int index) {
     final lang = t.language?.trim();
     final title = t.title?.trim();
-    final codec = t.codec?.trim();
-    String base;
-    if (lang != null && lang.isNotEmpty) {
-      base = _languageName(lang);
-      if (title != null && title.isNotEmpty &&
-          title.toLowerCase() != base.toLowerCase()) {
-        base = '$base ($title)';
-      }
-    } else if (title != null && title.isNotEmpty) {
-      base = title;
-    } else if (codec != null && codec.isNotEmpty) {
-      base = codec;
-    } else {
-      base = 'Audio ${index + 1}';
+    String? langCode;
+    if (lang != null && lang.isNotEmpty && !_isCodecWord(lang)) {
+      langCode = lang;
+    } else if (title != null && title.isNotEmpty &&
+        !_isCodecWord(title) && _isLanguageLike(title)) {
+      langCode = title;
     }
-    return base;
+    if (langCode != null) {
+      final name = _languageName(langCode);
+      if (!_isCodecWord(name)) {
+        String? extra;
+        if (title != null &&
+            title.isNotEmpty &&
+            title.toLowerCase() != langCode.toLowerCase() &&
+            title.toLowerCase() != name.toLowerCase() &&
+            !_isCodecWord(title)) {
+          extra = title;
+        }
+        if (extra != null) return '$name ($extra)';
+        return name;
+      }
+    }
+    return 'Audio ${index + 1} (language not given)';
   }
 }
 

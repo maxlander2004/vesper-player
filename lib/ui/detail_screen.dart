@@ -282,6 +282,20 @@ class _DetailScreenState extends State<DetailScreen> {
   String _episodeCountText(int count) =>
       count == 1 ? '1 episode' : '$count episodes';
 
+  /// A module may report a movie as a series with one episode. Keep it a
+  /// movie in that case and show its real runtime instead of "1 episode".
+  String _detailCountText(MediaDetail detail) {
+    final isMovie = widget.module.contentType.toLowerCase() == 'movie' ||
+        (_payloadType(detail.item)?.toLowerCase() == 'movie');
+    if (isMovie && detail.episodes.length <= 1) {
+      final label = movieRuntimeLabel(_payloadMap(detail.item));
+      if (label != null && label.isNotEmpty) return label;
+      return 'film';
+    }
+    if (detail.episodes.isEmpty) return 'film';
+    return _episodeCountText(detail.episodes.length);
+  }
+
   String _episodeNumberLabel(Episode episode, int fallback) {
     if (episode.number > 0) return '${episode.number}';
     return '$fallback';
@@ -343,14 +357,14 @@ class _DetailScreenState extends State<DetailScreen> {
   ) async {
     final state = context.read<AppState>();
     await state.ensureSourcesLoaded();
-    var primary = await state
+    var       primary = await state
         .resolveStreams(widget.module, item, episode)
-        .timeout(const Duration(seconds: 60), onTimeout: () => const <StreamSource>[]);
+        .timeout(const Duration(seconds: 15), onTimeout: () => const <StreamSource>[]);
     if (primary.isEmpty) {
       // One fresh resolve with a new link before giving up on a slow module.
       primary = await state
-          .resolveStreams(widget.module, item, episode, refresh: true)
-          .timeout(const Duration(seconds: 60), onTimeout: () => const <StreamSource>[]);
+        .resolveStreams(widget.module, item, episode, refresh: true)
+        .timeout(const Duration(seconds: 15), onTimeout: () => const <StreamSource>[]);
     }
     primary = primary.where((s) => !isUnplayableLink(s.url)).toList(growable: false);
     final distinctQualities = primary
@@ -434,11 +448,38 @@ class _DetailScreenState extends State<DetailScreen> {
       if (!mounted) return;
       setState(() => _busy = false);
       if (rawSources.isEmpty) {
-        final attemptReason = (routed?.attempts ?? const <PluginAttempt>[])
-            .where((a) => !a.ok)
-            .map((a) => a.reason)
-            .firstOrNull;
-        showSnack(context, shortPlaybackReason(attemptReason));
+        final detailTitle = _detail?.title ?? widget.item.title;
+        final moduleName = moduleDisplayName(
+          (routed?.module ?? widget.module).name,
+          version: (routed?.module ?? widget.module).version,
+        );
+        showSnack(
+          context,
+          noStreamMessage(
+            moduleName,
+            detailTitle,
+            season: episode?.season,
+            episode: episode?.number,
+          ),
+        );
+        return;
+      }
+      // Stream guard: refuse a stream whose title does not match the opened
+      // title (e.g. a backup module that returned a different film).
+      if (!streamTitlesMatch(
+        widget.item.title,
+        playItem.title,
+        openedYear: _detail?.year ?? _yearFromPayload(widget.item),
+        streamYear: _yearFromPayload(playItem),
+      )) {
+        final moduleName = moduleDisplayName(
+          playModule.name,
+          version: playModule.version,
+        );
+        showSnack(
+          context,
+          wrongTitleMessage(moduleName, playItem.title),
+        );
         return;
       }
       final sources = List<StreamSource>.from(rawSources)
@@ -826,14 +867,41 @@ class _DetailScreenState extends State<DetailScreen> {
       if (!mounted) return;
       setState(() => _busy = false);
       if (sources.isEmpty) {
-        final attemptReason = (routed?.attempts ?? const <PluginAttempt>[])
-            .where((a) => !a.ok && a.reason != 'no close match')
-            .map((a) => a.reason)
-            .firstOrNull;
-        showSnack(context, shortDownloadReason(attemptReason));
+        final detailTitle = _detail?.title ?? widget.item.title;
+        final moduleName = moduleDisplayName(
+          (routed?.module ?? widget.module).name,
+          version: (routed?.module ?? widget.module).version,
+        );
+        showSnack(
+          context,
+          noStreamMessage(
+            moduleName,
+            detailTitle,
+            season: episode?.season,
+            episode: episode?.number,
+          ),
+        );
         return;
       }
       final detailTitle = _detail?.title ?? widget.item.title;
+      // Stream guard: refuse a download whose source title differs from the
+      // opened title.
+      if (!streamTitlesMatch(
+        detailTitle,
+        queueItem.title,
+        openedYear: _detail?.year ?? _yearFromPayload(widget.item),
+        streamYear: _yearFromPayload(queueItem),
+      )) {
+        final moduleName = moduleDisplayName(
+          (routed?.module ?? widget.module).name,
+          version: (routed?.module ?? widget.module).version,
+        );
+        showSnack(
+          context,
+          wrongTitleMessage(moduleName, queueItem.title),
+        );
+        return;
+      }
       final detailYear = _detail?.year ?? _yearFromPayload(widget.item);
       final detailType = widget.module.contentType;
       final detailRuntime = runtimeMinutesFromPayload(
@@ -1672,9 +1740,7 @@ class _DetailScreenState extends State<DetailScreen> {
                   [
                     if (detail.year != null) 'MovieDB ${detail.year}',
                     widget.module.name,
-                    detail.episodes.isEmpty
-                        ? 'film'
-                        : _episodeCountText(detail.episodes.length),
+                    _detailCountText(detail),
                   ].join('  ·  '),
                   style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6), fontSize: 12.5),
                   maxLines: 1,
@@ -2019,9 +2085,7 @@ class _DetailScreenState extends State<DetailScreen> {
                         if (detail?.year != null) '${detail!.year}',
                         widget.module.name,
                         if (detail != null)
-                          detail.episodes.isEmpty
-                              ? 'film'
-                              : _episodeCountText(detail.episodes.length),
+                          _detailCountText(detail!),
                       ].join('  ·  '),
                       style: TextStyle(
                           color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6), fontSize: 12.5),

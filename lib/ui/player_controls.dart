@@ -512,21 +512,51 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
 
   /// Show the track language first, then its title. Embedded tracks often have
   /// no title, and "Track 1" tells the user nothing.
+  static const Set<String> _codecWords = <String>{
+    'aac', 'mp3', 'ac3', 'eac3', 'opus', 'dts', 'pcm', 'dd', 'dd+',
+  };
+
+  bool _isCodecWord(String? value) =>
+      value != null && _codecWords.contains(value.trim().toLowerCase());
+
   String _audioLabel(int index) {
     final t = widget.audioTracks[index];
     final language = t.language?.trim() ?? '';
     final title = t.title?.trim() ?? '';
-    final codec = t.codec?.trim() ?? '';
-    if (language.isNotEmpty) {
-      final name = _isoLanguageName(language);
-      if (title.isNotEmpty && title.toLowerCase() != name.toLowerCase()) {
-        return '$name ($title)';
-      }
-      return name;
+    String? langCode;
+    if (language.isNotEmpty && !_isCodecWord(language)) {
+      langCode = language;
+    } else if (title.isNotEmpty &&
+        !_isCodecWord(title) &&
+        _isLanguageLike(title)) {
+      langCode = title;
     }
-    if (title.isNotEmpty) return title;
-    if (codec.isNotEmpty) return codec;
-    return 'Audio ${index + 1}';
+    if (langCode != null) {
+      final name = _isoLanguageName(langCode);
+      if (!_isCodecWord(name)) {
+        if (title.isNotEmpty &&
+            title.toLowerCase() != langCode.toLowerCase() &&
+            title.toLowerCase() != name.toLowerCase() &&
+            !_isCodecWord(title)) {
+          return '$name ($title)';
+        }
+        return name;
+      }
+    }
+    return 'Audio ${index + 1} (language not given)';
+  }
+
+  bool _isLanguageLike(String value) {
+    final v = value.trim().toLowerCase();
+    if (v.isEmpty) return false;
+    return _isoLanguageName(v) != v ||
+        const <String>{
+          'english', 'japanese', 'spanish', 'french', 'german', 'italian',
+          'portuguese', 'russian', 'korean', 'chinese', 'arabic', 'hindi',
+          'turkish', 'polish', 'dutch', 'swedish', 'danish', 'norwegian',
+          'finnish', 'czech', 'hungarian', 'romanian', 'thai', 'vietnamese',
+          'indonesian', 'malay', 'hebrew', 'greek', 'ukrainian',
+        }.contains(v);
   }
 
   Future<void> _openTrackSheet() async {
@@ -728,23 +758,32 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
   }
 
   String _labelForSubtitle(SubtitleTrack t, int index) {
-    final lang = t.language;
-    final title = t.title;
-    final codec = t.codec;
-    String base = '';
-    if (lang != null && lang.trim().isNotEmpty) {
-      base = _isoLanguageName(lang.trim());
-      if (title != null && title.trim().isNotEmpty &&
-          title.trim().toLowerCase() != base.toLowerCase()) {
-        base = '$base (${title.trim()})';
-      }
-    } else if (title != null && title.trim().isNotEmpty) {
-      base = title.trim();
-    } else if (codec != null && codec.trim().isNotEmpty) {
-      base = codec.trim();
+    final lang = t.language?.trim() ?? '';
+    final title = t.title?.trim() ?? '';
+    String? langCode;
+    if (lang.isNotEmpty && !_isCodecWord(lang)) {
+      langCode = lang;
+    } else if (title.isNotEmpty &&
+        !_isCodecWord(title) &&
+        _isLanguageLike(title)) {
+      langCode = title;
     }
-    if (base.trim().isEmpty) base = 'Subtitle ${index + 1}';
-    return base;
+    if (langCode != null) {
+      final name = _isoLanguageName(langCode);
+      if (!_isCodecWord(name)) {
+        if (title.isNotEmpty &&
+            title.toLowerCase() != langCode.toLowerCase() &&
+            title.toLowerCase() != name.toLowerCase() &&
+            !_isCodecWord(title)) {
+          return '$name ($title)';
+        }
+        return name;
+      }
+    }
+    if (title.isNotEmpty && !_isCodecWord(title)) {
+      return title;
+    }
+    return 'Subtitle ${index + 1}';
   }
 
   String _isoLanguageName(String code) {

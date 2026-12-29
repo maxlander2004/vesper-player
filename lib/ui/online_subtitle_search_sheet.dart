@@ -207,10 +207,10 @@ class _OnlineSubtitleSearchSheetState extends State<OnlineSubtitleSearchSheet> {
       );
     }
     if (_results.isEmpty) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text('No subtitles found for this title'),
+          padding: const EdgeInsets.all(24),
+          child: Text(_emptyMessage()),
         ),
       );
     }
@@ -248,5 +248,19 @@ class _OnlineSubtitleSearchSheetState extends State<OnlineSubtitleSearchSheet> {
       if (l.code == code) return l.name;
     }
     return code.toUpperCase();
+  }
+
+  String _emptyMessage() {
+    final q = widget.query;
+    var text = q.title.trim();
+    if (q.year != null) text += ' (${q.year})';
+    if (q.season != null && q.season! > 0 &&
+        q.episode != null && q.episode! > 0) {
+      text +=
+          ' S${q.season}E${q.episode.toString().padLeft(2, '0')}';
+    } else if (q.episode != null && q.episode! > 0) {
+      text += ' E${q.episode.toString().padLeft(2, '0')}';
+    }
+    return 'No subtitles found for $text';
   }
 }

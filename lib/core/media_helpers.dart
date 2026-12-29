@@ -320,3 +320,103 @@ String formatRuntimeMinutes(int? minutes) {
   if (m == 0) return '${h}h';
   return '${h}h ${m}m';
 }
+
+/// Normalises a title for comparison: lower case, punctuation removed.
+String normalizeStreamTitle(String value) =>
+    value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+/// True when the stream's title matches the title the user opened. Case and
+/// punctuation are ignored; containment counts as a match so a slightly longer
+/// module title does not trip the guard.
+bool streamTitlesMatch(
+  String openedTitle,
+  String streamTitle, {
+  int? openedYear,
+  int? streamYear,
+}) {
+  final a = normalizeStreamTitle(openedTitle);
+  final b = normalizeStreamTitle(streamTitle);
+  if (a.isEmpty || b.isEmpty) return true;
+  var ok = a == b || a.contains(b) || b.contains(a);
+  if (ok && openedYear != null && streamYear != null) {
+    if ((openedYear - streamYear).abs() > 1) ok = false;
+  }
+  return ok;
+}
+
+/// Aliases kept for callers that use a different name.
+bool titlesMatch(
+  String openedTitle,
+  String streamTitle, {
+  int? openedYear,
+  int? streamYear,
+}) =>
+    streamTitlesMatch(
+      openedTitle,
+      streamTitle,
+      openedYear: openedYear,
+      streamYear: streamYear,
+    );
+
+bool titleMatches(
+  String openedTitle,
+  String streamTitle, {
+  int? openedYear,
+  int? streamYear,
+}) =>
+    streamTitlesMatch(
+      openedTitle,
+      streamTitle,
+      openedYear: openedYear,
+      streamYear: streamYear,
+    );
+
+/// Message shown when a module has no stream for a title/episode.
+String noStreamMessage(
+  String moduleName,
+  String title, {
+  int? season,
+  int? episode,
+}) {
+  var text = title.trim();
+  if (season != null && season > 0 && episode != null && episode > 0) {
+    text += ' S$season' + 'E' + episode.toString().padLeft(2, '0');
+  } else if (episode != null && episode > 0) {
+    text += ' E${episode.toString().padLeft(2, '0')}';
+  }
+  return '$moduleName has no stream for $text';
+}
+
+/// Message shown when a module returns a different title than the one opened.
+String wrongTitleMessage(String moduleName, String returnedTitle) =>
+    '$moduleName returned a different title ($returnedTitle)';
+
+/// Formats a movie runtime from a payload as H:MM:SS when possible.
+String? movieRuntimeLabel(Map<String, dynamic>? payload) {
+  if (payload == null) return null;
+  for (final key in const <String>[
+    'runtime',
+    'duration',
+    'length',
+    'runTime',
+    'runtimeSeconds',
+  ]) {
+    final raw = payload[key];
+    if (raw == null) continue;
+    final text = raw.toString().trim();
+    if (text.isEmpty) return null;
+    if (RegExp(r'^\d+:\d{2}(:\d{2})?$').hasMatch(text)) return text;
+    final secs = int.tryParse(text);
+    if (secs != null && secs > 0) {
+      final h = secs ~/ 3600;
+      final m = (secs % 3600) ~/ 60;
+      final s = secs % 60;
+      return '$h:${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+    }
+  }
+  final mins = runtimeMinutesFromPayload(payload);
+  if (mins != null && mins > 0) {
+    return '${mins ~/ 60}:${(mins % 60).toString().padLeft(2, '0')}:00';
+  }
+  return null;
+}

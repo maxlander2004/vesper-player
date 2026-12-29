@@ -156,7 +156,15 @@ class OnlineSubtitleService {
     OnlineSubtitleQuery query,
   ) async {
     final titleUri = buildMySubsTitleSearchUri(query.title);
-    final titleResp = await _dio.getUri(titleUri);
+    final titleResp = await _dio.getUri(
+      titleUri,
+      options: Options(
+        headers: const <String, String>{
+          'Accept': 'application/json',
+          'User-Agent': 'Vesper Player',
+        },
+      ),
+    );
     final titleBody = _bodyToString(titleResp.data);
     final titles = parseMySubsTitleSearch(titleBody);
     final best = pickMySubsTitle(titles, query.title, query.year);
@@ -169,7 +177,15 @@ class OnlineSubtitleService {
       season: query.season,
       episode: query.episode,
     );
-    final subsResp = await _dio.getUri(subsUri);
+    final subsResp = await _dio.getUri(
+      subsUri,
+      options: Options(
+        headers: const <String, String>{
+          'Accept': 'application/json',
+          'User-Agent': 'Vesper Player',
+        },
+      ),
+    );
     final subsBody = _bodyToString(subsResp.data);
     return parseMySubsSubtitles(subsBody);
   }
@@ -184,7 +200,15 @@ class OnlineSubtitleService {
       season: query.season,
       episode: query.episode,
     );
-    final resp = await _dio.getUri(uri);
+    final resp = await _dio.getUri(
+      uri,
+      options: Options(
+        headers: const <String, String>{
+          'Accept': 'application/json',
+          'User-Agent': 'Vesper Player',
+        },
+      ),
+    );
     final body = _bodyToString(resp.data);
     return parseLibreSubs(body);
   }
