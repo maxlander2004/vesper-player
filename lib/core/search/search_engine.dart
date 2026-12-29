@@ -9,10 +9,14 @@ import '../plugin/module_plugin.dart';
 import '../plugin/plugin.dart';
 import '../plugin/stremio_plugin.dart';
 
-/// A plugin search is given this long. A module that takes longer is dropped
-/// from this search instead of holding the rest back. A slow host must never
-/// make the whole search wait for it.
+/// A plugin search is given this long before its section disappears. A module
+/// that takes longer is dropped from the visible list, but the app keeps
+/// listening for its answer up to [kSearchTotalCap].
 const Duration kSearchTimeout = Duration(seconds: 8);
+
+/// Total cap for one search. Even a module that never answers is forgotten
+/// after this, so the progress line can stop.
+const Duration kSearchTotalCap = Duration(seconds: 30);
 
 /// A visible Search section is drawn only when it has real result cards. A
 /// loading or dropped module has no section, no spinner and no skeleton.
@@ -37,6 +41,22 @@ List<SearchSectionState> visibleSearchSections(
         .where((s) => !s.dropped && s.itemCount > 0)
         .toList(growable: false);
 
+/// Pure helper for the Search screen view state.
+enum SearchViewPhase { idle, loading, results, noResults, filterEmpty }
+
+SearchViewPhase searchViewPhase({
+  required bool hasQuery,
+  required bool searching,
+  required bool hasItems,
+  required bool filterEmpty,
+}) {
+  if (filterEmpty) return SearchViewPhase.filterEmpty;
+  if (!hasQuery) return SearchViewPhase.idle;
+  if (hasItems) return SearchViewPhase.results;
+  if (searching) return SearchViewPhase.loading;
+  return SearchViewPhase.noResults;
+}
+
 /// Runs module search tasks in parallel and delivers each result the moment it
 /// is ready. A task that takes longer than [timeout] is dropped from this
 /// search so it cannot hold the other modules back.
@@ -53,6 +73,42 @@ Future<void> runParallelSearchTasks<T>(
       onError(e);
     }
   }));
+}
+
+/// Runs tasks with a short drop deadline and a longer total cap. A task that
+/// answers late still delivers its result.
+Future<void> runParallelSearchTasksWithLateAnswers<T>(
+  List<Future<T> Function()> tasks, {
+  required Duration dropAfter,
+  required Duration totalCap,
+  required void Function(int index, T value) onResult,
+  required void Function(int index, Object error) onError,
+}) async {
+  if (tasks.isEmpty) return;
+  final completers = <Completer<void>>[];
+  for (var i = 0; i < tasks.length; i++) {
+    final completer = Completer<void>();
+    completers.add(completer);
+    bool dropped = false;
+    late Timer dropTimer;
+    dropTimer = Timer(dropAfter, () {
+      dropped = true;
+      onError(i, TimeoutException('Timed out'));
+    });
+    tasks[i]().then((value) {
+      dropTimer.cancel();
+      onResult(i, value);
+    }, onError: (Object e) {
+      dropTimer.cancel();
+      if (!dropped) onError(i, e);
+    }).whenComplete(() {
+      if (!completer.isCompleted) completer.complete();
+    });
+    unawaited(completer.future.timeout(totalCap, onTimeout: () {
+      if (!completer.isCompleted) completer.complete();
+    }));
+  }
+  await Future.wait(completers.map((c) => c.future));
 }
 
 /// One page of results from a single plugin.
@@ -82,9 +138,10 @@ class TaggedResult {
 }
 
 class SearchEngine {
-  SearchEngine({required this.state});
+  SearchEngine({required this.state, this.totalCap = kSearchTotalCap});
 
   final AppState state;
+  final Duration totalCap;
 
   int _searchCounter = 0;
   int? _activeSearchId;
@@ -107,6 +164,8 @@ class SearchEngine {
     required Set<String> selectedPlugins,
     required Set<String> selectedTypes,
     String? preferredPluginId,
+    Duration? totalCap,
+    void Function(String pluginId)? onDrop,
     required void Function(String pluginId, PluginSearchPage page) onPage,
     required void Function(String pluginId, Object error) onError,
   }) async {
@@ -130,17 +189,15 @@ class SearchEngine {
     var candidates = allPlugins
         .where((p) => selectedPlugins.isEmpty || selectedPlugins.contains(p.id))
         .toList(growable: false);
-    // Then by selected types.
-    final beforeType = List<ModulePluginWrapper>.from(candidates);
-    final typeFiltered = candidates
-        .where((p) =>
-            p.supportedTypes.isEmpty ||
-            p.supportedTypes.any((t) => selectedTypes.contains(t)))
-        .toList(growable: false);
-    if (typeFiltered.isNotEmpty) {
-      candidates = typeFiltered;
-    } else if (beforeType.isNotEmpty) {
-      candidates = beforeType; // fallback
+    // Then by selected types. No fallback: if nothing can answer, the caller
+    // shows a message instead of searching every module.
+    final types = selectedTypes;
+    if (types.isNotEmpty) {
+      candidates = candidates
+          .where((p) =>
+              p.supportedTypes.isEmpty ||
+              p.supportedTypes.any((t) => types.contains(t)))
+          .toList(growable: false);
     }
 
     // The source selected in the switcher answers first; the rest stream in
@@ -154,6 +211,8 @@ class SearchEngine {
       return a.name.compareTo(b.name);
     });
 
+    final cap = totalCap ?? this.totalCap;
+
     // Every candidate plugin is started at once and each has its own 8 s
     // app-side deadline. A slow or silent module is dropped without delaying
     // the modules that already answered. Results still stream in per plugin.
@@ -163,6 +222,8 @@ class SearchEngine {
             plugin: plugin,
             query: query,
             page: 1,
+            totalCap: cap,
+            onDrop: onDrop,
             onPage: onPage,
             onError: onError,
           )),
@@ -176,16 +237,42 @@ class SearchEngine {
     required Plugin plugin,
     required String query,
     required int page,
+    required Duration totalCap,
+    void Function(String pluginId)? onDrop,
     required void Function(String, PluginSearchPage) onPage,
     required void Function(String, Object) onError,
   }) async {
     if (searchId != _activeSearchId) return;
     final token = SearchCancelToken();
     _pluginTokens[plugin.id] = token;
-    try {
-      final items = await _searchWithRetry(plugin, query, page);
-      if (searchId != _activeSearchId) return;
-      if (token.isCancelled) return;
+    final completer = Completer<void>();
+    late Timer dropTimer;
+    late Timer capTimer;
+    bool dropped = false;
+
+    void finish() {
+      if (!completer.isCompleted) completer.complete();
+    }
+
+    token.onCancel(finish);
+
+    dropTimer = Timer(kSearchTimeout, () {
+      if (searchId != _activeSearchId || token.isCancelled || completer.isCompleted) return;
+      dropped = true;
+      if (onDrop != null) {
+        onDrop(plugin.id);
+      } else {
+        onError(plugin.id, TimeoutException('Timed out'));
+      }
+    });
+    capTimer = Timer(totalCap, finish);
+
+    plugin.search(query, page: page).then((items) {
+      dropTimer.cancel();
+      if (searchId != _activeSearchId || token.isCancelled) {
+        finish();
+        return;
+      }
       onPage(
         plugin.id,
         PluginSearchPage(
@@ -196,25 +283,21 @@ class SearchEngine {
           hasMore: items.length >= 10,
         ),
       );
-    } on Object catch (e) {
-      if (searchId != _activeSearchId) return;
-      if (token.isCancelled) return;
-      onError(plugin.id, e);
-    } finally {
-      _pluginTokens.remove(plugin.id);
-    }
-  }
+      finish();
+    }, onError: (Object e) {
+      dropTimer.cancel();
+      if (searchId != _activeSearchId || token.isCancelled) {
+        finish();
+        return;
+      }
+      if (!dropped) onError(plugin.id, e);
+      finish();
+    });
 
-  /// One automatic retry after a per-plugin timeout, so a single slow host
-  /// cannot hold a plugin's block open for half a minute.
-  Future<List<MediaItem>> _searchWithRetry(
-    Plugin plugin,
-    String query,
-    int page,
-  ) async {
-    // A module that takes over 8 s is dropped from this search. Do not retry
-    // it: the other modules already answered and the slow one only adds wait.
-    return plugin.search(query, page: page).timeout(kSearchTimeout);
+    await completer.future;
+    dropTimer.cancel();
+    capTimer.cancel();
+    _pluginTokens.remove(plugin.id);
   }
 
   /// Loads the next page for a single plugin. Returns null if already loading (double-tap lock).
@@ -257,8 +340,23 @@ class SearchEngine {
 /// Minimal cancel token.
 class SearchCancelToken {
   bool _cancelled = false;
+  final List<void Function()> _listeners = <void Function()>[];
   bool get isCancelled => _cancelled;
-  void cancel() => _cancelled = true;
+  void onCancel(void Function() cb) {
+    if (_cancelled) {
+      cb();
+    } else {
+      _listeners.add(cb);
+    }
+  }
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    for (final cb in List<void Function()>.from(_listeners)) {
+      cb();
+    }
+    _listeners.clear();
+  }
 }
 
 /// Wrapper to expose Plugin.search uniformly. ModulePlugin already implements Plugin.search;

@@ -161,6 +161,26 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   late MediaItem _currentItem;
   late StreamSource _source;
+
+  String get _sourceInfoLine {
+    final parts = <String>[];
+    final server = _source.serverName?.trim() ?? '';
+    if (server.isNotEmpty) parts.add(server);
+    final label = _source.label?.trim() ?? '';
+    if (label.isNotEmpty && label != server) parts.add(label);
+    final fileName = _source.torrentFileName?.trim();
+    if (fileName != null && fileName.isNotEmpty) {
+      parts.add(fileName);
+    } else {
+      try {
+        final name = Uri.parse(_source.url).pathSegments.last;
+        if (name.isNotEmpty && !name.endsWith('.m3u8')) parts.add(Uri.decodeComponent(name));
+      } on Object {
+        // URL parsing is only a hint.
+      }
+    }
+    return parts.join(' · ');
+  }
   final List<TorrentSession> _torrentSessions = <TorrentSession>[];
   List<StreamSource> _sources = const <StreamSource>[];
   int _sourceIndex = 0;
@@ -2729,6 +2749,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                   videoState: vs,
                   player: _player,
                   title: _currentItem.title,
+                  infoLine: _sourceInfoLine,
                   episodeLabel: _currentEpisode?.label,
                   onBack: () => Navigator.of(context).maybePop(),
                   onDownload: _download,

@@ -270,3 +270,20 @@ Future<void> _editSource(
     showSnack(context, 'Stremio add-on saved.');
   }
 }
+
+class StremioAddonsScreen extends StatelessWidget {
+  const StremioAddonsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Stremio add-ons')),
+      body: ListView(
+        padding: EdgeInsets.only(bottom: 24),
+        children: [
+          StremioSourcesPanel(),
+        ],
+      ),
+    );
+  }
+}

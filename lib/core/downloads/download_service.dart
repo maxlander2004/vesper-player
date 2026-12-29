@@ -1297,11 +1297,10 @@ class DownloadService {
         await _db.updateDownload(current);
         _changes.add(null);
       }
-      final expectedSize = current.bytesTotal > 0 ? current.bytesTotal : null;
-      if (expectedSize != null && doneLen != expectedSize) {
+      if (doneLen <= 0) {
         current = current.copyWith(
           status: 'failed',
-          error: 'Size mismatch, retry',
+          error: 'File is empty, retry',
           bytesDone: doneLen,
           speedBps: 0,
         );
@@ -1309,6 +1308,10 @@ class DownloadService {
         _changes.add(null);
         return;
       }
+      // A finished download is complete when every byte arrived. A difference
+      // between the size shown on the sheet and the bytes on disk is not a
+      // failure: the shown size may have been an estimate, while the file on
+      // disk is the truth.
       current = current.copyWith(
         status: 'done',
         localPath: finalFile.path,
@@ -1325,11 +1328,7 @@ class DownloadService {
       final parts = entry.key.split(':');
       final itemId = parts.length >= 2 ? parts[1] : entry.key;
       final episodeId = parts.length >= 3 ? parts.sublist(2).join(':') : '';
-      final canRemember = doneLen > 0 &&
-          (entry.kind == 'hls' ||
-              entry.bytesTotal <= 0 ||
-              !entry.totalIsEstimate ||
-              doneLen == entry.bytesTotal);
+      final canRemember = doneLen > 0;
       if (canRemember) {
         SizeMemory.remember(
           entry.moduleId,

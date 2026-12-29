@@ -624,6 +624,7 @@ class _DetailScreenState extends State<DetailScreen> {
     int maxBytes = 0,
     String? episodeLabel,
     String? episodeId,
+    DownloadMatchInfo? matchInfo,
   }) async {
     if (sources.isEmpty) return null;
     if (!kDownloadStartV2) {
@@ -643,6 +644,7 @@ class _DetailScreenState extends State<DetailScreen> {
         episodeId: episodeId,
         episodeLabel: episodeLabel,
         autoPopSingleQuality: false,
+        matchInfo: matchInfo,
       ),
     );
   }
@@ -831,11 +833,33 @@ class _DetailScreenState extends State<DetailScreen> {
         showSnack(context, shortDownloadReason(attemptReason));
         return;
       }
+      final detailTitle = _detail?.title ?? widget.item.title;
+      final detailYear = _detail?.year ?? _yearFromPayload(widget.item);
+      final detailType = widget.module.contentType;
+      final detailRuntime = runtimeMinutesFromPayload(
+        _payloadMap(widget.item),
+      );
+      final sourceTitle = queueItem.title;
+      final sourceYear = _yearFromPayload(queueItem);
+      final sourceType = _payloadType(queueItem);
+      final sourceRuntime = runtimeMinutesFromPayload(_payloadMap(queueItem));
+      final matchInfo = DownloadMatchInfo(
+        detailTitle: detailTitle,
+        detailYear: detailYear,
+        detailType: detailType,
+        detailRuntimeMinutes: detailRuntime,
+        sourceTitle: sourceTitle,
+        sourceYear: sourceYear,
+        sourceType: sourceType,
+        sourceRuntimeMinutes: sourceRuntime,
+        sourceLabel: routedLabel,
+      );
       _SourceChoice? choice;
       choice = await _pickSource(
         sources,
         episodeLabel: episode.title,
         episodeId: episode.id,
+        matchInfo: matchInfo,
       );
       if (choice == null || !mounted) return;
       final reason = choice.variant?.reason ?? '';
@@ -890,6 +914,30 @@ class _DetailScreenState extends State<DetailScreen> {
       setState(() => _busy = false);
       showSnack(context, shortDownloadReason(error));
     }
+  }
+
+  Map<String, dynamic> _payloadMap(MediaItem item) {
+    if (item.payload.isEmpty) return const <String, dynamic>{};
+    return Map<String, dynamic>.from(item.payload);
+  }
+
+  int? _yearFromPayload(MediaItem item) {
+    final payload = _payloadMap(item);
+    for (final key in const ['year', 'releaseDate', 'release_date']) {
+      final value = payload[key]?.toString() ?? '';
+      final match = RegExp(r'(19|20)\d{2}').firstMatch(value);
+      if (match != null) return int.tryParse(match.group(0)!);
+    }
+    final subtitle = item.subtitle ?? '';
+    final match = RegExp(r'(19|20)\d{2}').firstMatch(subtitle);
+    return match == null ? null : int.tryParse(match.group(0)!);
+  }
+
+  String? _payloadType(MediaItem item) {
+    final payload = _payloadMap(item);
+    final type = (payload['type'] ?? payload['contentType'] ?? '').toString().trim();
+    if (type.isNotEmpty) return type;
+    return item.payload.isEmpty ? null : null;
   }
 
   Future<void> _downloadAll() => _downloadBulk(_detail?.episodes ?? const []);
@@ -2289,6 +2337,7 @@ class SourcePickerSheet extends StatefulWidget {
     this.episodeLabel,
     this.directQualityPicker = kDirectQualityPicker,
     this.autoPopSingleQuality = false,
+    this.matchInfo,
   });
 
   final List<StreamSource> sources;
@@ -2303,6 +2352,8 @@ class SourcePickerSheet extends StatefulWidget {
   final bool directQualityPicker;
   /// Whether a single distinct quality auto-starts. Defaults to true.
   final bool autoPopSingleQuality;
+  /// Optional title/year/type/runtime check shown before download.
+  final DownloadMatchInfo? matchInfo;
 
   @override
   State<SourcePickerSheet> createState() => _SourcePickerSheetState();
@@ -2767,6 +2818,27 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
                       color: scheme.onSurfaceVariant,
                     ),
                   ),
+                  if (widget.matchInfo != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Source matched: ${widget.matchInfo!.sourceTitle ?? ''}'
+                      '${widget.matchInfo!.sourceYear == null ? '' : ' (${widget.matchInfo!.sourceYear})'}'
+                      '${widget.matchInfo!.sourceType == null ? '' : ' · ${widget.matchInfo!.sourceType}'}'
+                      '${formatRuntimeMinutes(widget.matchInfo!.sourceRuntimeMinutes).isEmpty ? '' : ' · ${formatRuntimeMinutes(widget.matchInfo!.sourceRuntimeMinutes)}'}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    if (downloadTitleWarning(widget.matchInfo!) != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        downloadTitleWarning(widget.matchInfo!)!,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: Colors.orangeAccent,
+                        ),
+                      ),
+                    ],
+                  ],
                 ],
               ),
             ),

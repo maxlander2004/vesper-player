@@ -65,6 +65,8 @@ class SearchScreenState extends State<SearchScreen> {
 
   late SearchEngine _engine;
   TmdbSuggestionService? _tmdb;
+  Set<String> _pendingPlugins = <String>{};
+  String? _filterMessage;
 
   // Text + suggestions
   String _type = 'all';
@@ -94,6 +96,7 @@ class SearchScreenState extends State<SearchScreen> {
   @override
   void initState() {
     super.initState();
+    _engine = SearchEngine(state: context.read<AppState>());
     WidgetsBinding.instance.addPostFrameCallback((_) => _bootstrap());
   }
 
@@ -133,7 +136,6 @@ class SearchScreenState extends State<SearchScreen> {
     final state = context.read<AppState>();
     await state.ensureSourcesLoaded();
     if (!mounted) return;
-    _engine = SearchEngine(state: state);
     _selectedPlugins = widget.initialSelectedPlugins != null
         ? Set<String>.from(widget.initialSelectedPlugins!)
         : _allPluginIds(state);
@@ -334,9 +336,8 @@ class SearchScreenState extends State<SearchScreen> {
       setState(() => _sourcesLoading = false);
     }
     final all = _allPluginIds(state);
-    _selectedPlugins = _selectedPlugins.isEmpty
-        ? all
-        : ({..._selectedPlugins.where(all.contains), ...all});
+    final valid = _selectedPlugins.where(all.contains).toSet();
+    _selectedPlugins = valid.isEmpty ? all : valid;
     if (query.isEmpty || all.isEmpty) return;
     _suggestTimer?.cancel();
     _suggestRequest++;
@@ -349,6 +350,21 @@ class SearchScreenState extends State<SearchScreen> {
     final request = ++_searchRequest;
     _engine.cancel();
     final selected = _resolvePlugins(state);
+    final filterEmpty = selected.isEmpty;
+    if (filterEmpty) {
+      final online = await _isOnline();
+      if (!mounted || request != _searchRequest) return;
+      setState(() {
+        _resultsQuery = query;
+        _suggestions = const [];
+        _tmdbItems = const [];
+        _searching = false;
+        _offline = !online;
+        _filterMessage = 'No installed module can answer this filter. Try All plugins or All.';
+        _blocks.clear();
+      });
+      return;
+    }
     final blocks = <String, _PluginBlock>{};
     for (final module in selected) {
       blocks[module.moduleId] = _PluginBlock(
@@ -364,6 +380,8 @@ class SearchScreenState extends State<SearchScreen> {
       _tmdbItems = const [];
       _searching = true;
       _offline = !online;
+      _filterMessage = null;
+      _pendingPlugins = selected.map((m) => m.moduleId).toSet();
       _blocks
         ..clear()
         ..addAll(blocks);
@@ -392,9 +410,16 @@ class SearchScreenState extends State<SearchScreen> {
       selectedPlugins: _selectedPlugins,
       selectedTypes: types,
       preferredPluginId: context.read<PluginManager>().active?.id,
+      onDrop: (pluginId) {
+        if (!mounted || request != _searchRequest) return;
+        setState(() {
+          _blocks.remove(pluginId);
+        });
+      },
       onPage: (pluginId, page) {
         if (!mounted || request != _searchRequest) return;
         setState(() {
+          _pendingPlugins.remove(pluginId);
           final block = _blocks[pluginId] ??= _PluginBlock(name: pluginId);
           block
             ..loading = false
@@ -417,15 +442,17 @@ class SearchScreenState extends State<SearchScreen> {
       },
       onError: (pluginId, error) {
         if (!mounted || request != _searchRequest) return;
-        // A module that timed out or failed is dropped from this search and
-        // leaves nothing behind: no spinner, no grey cards, no empty row.
         setState(() {
+          _pendingPlugins.remove(pluginId);
           _blocks.remove(pluginId);
         });
       },
     );
     if (!mounted || id != _searchRequest) return;
-    setState(() => _searching = false);
+    setState(() {
+      _searching = false;
+      _pendingPlugins.clear();
+    });
   }
 
   List<InstalledModule> _resolvePlugins(AppState state) {
@@ -448,7 +475,7 @@ class SearchScreenState extends State<SearchScreen> {
             : (ct == 'image' ? <String>{'movie'} : <String>{'movie', 'series'});
         return supported.any(types.contains);
       }).toList(growable: false);
-      if (filtered.isNotEmpty) modules = filtered;
+      modules = filtered;
     }
     final preferred = context.read<PluginManager>().active?.id;
     final sorted = List<InstalledModule>.from(modules)
@@ -517,10 +544,10 @@ class SearchScreenState extends State<SearchScreen> {
     }
   }
 
-  Future<void> _loadMore(String pluginId) async {
+  Future<({List<MediaItem> items, bool hasMore})?> _loadMore(String pluginId) async {
     final query = _resultsQuery;
     final block = _blocks[pluginId];
-    if (query == null || block == null || block.loadingMore) return;
+    if (query == null || block == null || block.loadingMore) return null;
     final state = context.read<AppState>();
     InstalledModule? module;
     for (final m in state.enabledModules) {
@@ -530,7 +557,7 @@ class SearchScreenState extends State<SearchScreen> {
       }
     }
     module ??= state.stremioModuleById(pluginId);
-    if (module == null) return;
+    if (module == null) return null;
     setState(() => block.loadingMore = true);
     final page = await _engine.loadMore(
       query: query,
@@ -540,7 +567,7 @@ class SearchScreenState extends State<SearchScreen> {
         for (final item in block.items) '$pluginId:${item.id}',
       },
     );
-    if (!mounted) return;
+    if (!mounted) return null;
     setState(() {
       block.loadingMore = false;
       if (page != null) {
@@ -549,6 +576,8 @@ class SearchScreenState extends State<SearchScreen> {
         block.hasMore = page.hasMore;
       }
     });
+    if (page == null) return null;
+    return (items: List<MediaItem>.from(block.items), hasMore: block.hasMore);
   }
 
   Widget _buildGroupedRows(
@@ -567,6 +596,16 @@ class SearchScreenState extends State<SearchScreen> {
         if (_searching)
           const SliverToBoxAdapter(
             child: LinearProgressIndicator(minHeight: 2),
+          ),
+        if (_searching && _pendingPlugins.isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+              child: Text(
+                '${_pendingPlugins.length} still searching…',
+                style: const TextStyle(fontSize: 11.5, color: Colors.white54),
+              ),
+            ),
           ),
         for (final id in visible) ...[
           SliverToBoxAdapter(
@@ -692,7 +731,11 @@ class SearchScreenState extends State<SearchScreen> {
 
   Future<void> _openPluginPicker() async {
     final state = context.read<AppState>();
-    final plugins = List<InstalledModule>.from(state.enabledModules)
+    final plugins = <InstalledModule>[
+      ...state.enabledModules,
+      for (final source in state.stremioSources)
+        if (source.enabled && source.hasUrl) state.stremioModuleForAddon(source),
+    ]
       ..sort((a, b) => a.name.compareTo(b.name));
     var temp = Set<String>.from(
       _selectedPlugins.isEmpty ? _allPluginIds(state) : _selectedPlugins,
@@ -1035,6 +1078,28 @@ class SearchScreenState extends State<SearchScreen> {
 
   Widget _buildResults(AppState state) {
     final blocks = _blocks;
+    if (_filterMessage != null) {
+      return ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          const SizedBox(height: 24),
+          const Icon(Icons.filter_alt_off, size: 40, color: Colors.white24),
+          const SizedBox(height: 14),
+          Text(
+            _filterMessage!,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 18),
+          Center(
+            child: FilledButton(
+              onPressed: _searchAllPlugins,
+              child: const Text('Search all plugins'),
+            ),
+          ),
+        ],
+      );
+    }
     final anyItems = blocks.values.any((b) => b.items.isNotEmpty);
     final allDone = !_searching && blocks.values.every((b) => !b.loading);
     final allFailed = allDone && blocks.values.every((b) => b.error != null);
@@ -1045,6 +1110,7 @@ class SearchScreenState extends State<SearchScreen> {
         offline: _offline,
         anyPluginAnswered: blocks.values.any((b) => b.error == null && b.loading == false && b.items.isEmpty),
         onSearchAll: _searchAllPlugins,
+        onRetry: () => _runSearch(_resultsQuery ?? ''),
       );
     }
 
@@ -1077,6 +1143,16 @@ class SearchScreenState extends State<SearchScreen> {
           if (_searching)
             const SliverToBoxAdapter(
               child: LinearProgressIndicator(minHeight: 2),
+            ),
+          if (_searching && _pendingPlugins.isNotEmpty)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                child: Text(
+                  '${_pendingPlugins.length} still searching…',
+                  style: const TextStyle(fontSize: 11.5, color: Colors.white54),
+                ),
+              ),
             ),
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
@@ -1120,6 +1196,16 @@ class SearchScreenState extends State<SearchScreen> {
         if (_searching)
           const SliverToBoxAdapter(
             child: LinearProgressIndicator(minHeight: 2),
+          ),
+        if (_searching && _pendingPlugins.isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+              child: Text(
+                '${_pendingPlugins.length} still searching…',
+                style: const TextStyle(fontSize: 11.5, color: Colors.white54),
+              ),
+            ),
           ),
         for (final id in visible)
           SliverMainAxisGroup(
@@ -1694,12 +1780,14 @@ class _NoResults extends StatelessWidget {
     required this.offline,
     required this.anyPluginAnswered,
     required this.onSearchAll,
+    required this.onRetry,
   });
 
   final String query;
   final bool offline;
   final bool anyPluginAnswered;
   final VoidCallback onSearchAll;
+  final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -1731,7 +1819,14 @@ class _NoResults extends StatelessWidget {
         ),
         const SizedBox(height: 18),
         Center(
-          child: FilledButton.icon(
+          child: FilledButton(
+            onPressed: onRetry,
+            child: const Text('Tap to retry'),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Center(
+          child: TextButton.icon(
             onPressed: onSearchAll,
             icon: const Icon(Icons.travel_explore),
             label: const Text('Search all plugins'),
@@ -1961,7 +2056,7 @@ class _FullResultsScreen extends StatefulWidget {
   final List<MediaItem> items;
   final bool hasMore;
   final int nextPage;
-  final Future<void> Function() onLoadMore;
+  final Future<({List<MediaItem> items, bool hasMore})?> Function() onLoadMore;
   final void Function(MediaItem item) onOpen;
 
   @override
@@ -2002,12 +2097,15 @@ class _FullResultsScreenState extends State<_FullResultsScreen> {
   Future<void> _loadMore() async {
     if (_loadingMore || !_hasMore) return;
     setState(() => _loadingMore = true);
-    await widget.onLoadMore();
+    final result = await widget.onLoadMore();
     if (!mounted) return;
-    // Reflect any changes made to the underlying block by re-reading? We rely on
-    // the caller's block; here we simply append nothing new locally. Instead
-    // the parent updates _blocks; we cannot see it. Keep simple: stop spinner.
-    setState(() => _loadingMore = false);
+    setState(() {
+      _loadingMore = false;
+      if (result != null) {
+        _items = List<MediaItem>.from(result.items);
+        _hasMore = result.hasMore;
+      }
+    });
   }
 
   @override

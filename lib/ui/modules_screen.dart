@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_state.dart';
+import '../core/catalogue/repository_source.dart';
 import '../core/db/app_database.dart';
 import '../core/models.dart';
 import '../core/downloads/source_diagnostics.dart';
@@ -17,7 +18,18 @@ class ModulesScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Models')),
+      appBar: AppBar(
+        title: const Text('Models'),
+        actions: [
+          IconButton(
+            tooltip: 'Stremio add-ons',
+            icon: const Icon(Icons.extension),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const StremioAddonsScreen()),
+            ),
+          ),
+        ],
+      ),
       body: const ModulesPanel(),
     );
   }
@@ -33,13 +45,72 @@ class ModulesPanel extends StatefulWidget {
 }
 
 class _ModulesPanelState extends State<ModulesPanel> {
+  String _sourceTab = 'primary';
   String? _installing;
+  String? _updateAllMessage;
   bool _updatingAll = false;
   int _updateAllCurrent = 0;
   int _updateAllTotal = 0;
   String _updateAllName = '';
   List<String> _updateAllFailures = const <String>[];
   List<CatalogueModule> _failedUpdateModules = const <CatalogueModule>[];
+
+  bool _isSecondaryModule(String moduleId) => moduleId.contains('@');
+
+  String _normalizeUrl(String? url) => (url ?? '').trim().toLowerCase();
+
+  List<RepositorySource> _secondarySources(AppState state) =>
+      state.repositorySources.skip(1).toList(growable: false);
+
+  RepositorySource? _primarySource(AppState state) =>
+      state.repositorySources.isEmpty ? null : state.repositorySources.first;
+
+  bool _moduleMatchesTab(CatalogueModule module, String tab, AppState state) {
+    final sourceUrl = _normalizeUrl(module.sourceUrl);
+    final primaryUrl = _normalizeUrl(_primarySource(state)?.url);
+    final secondaryUrls = _secondarySources(state)
+        .map((s) => _normalizeUrl(s.url))
+        .toSet();
+    if (tab == 'primary') {
+      return module.sourceIsPrimary ||
+          (primaryUrl.isNotEmpty && sourceUrl == primaryUrl) ||
+          (primaryUrl.isEmpty && !secondaryUrls.contains(sourceUrl));
+    }
+    return secondaryUrls.contains(sourceUrl);
+  }
+
+  List<CatalogueModule> _catalogueForTab(AppState state, String tab) {
+    final seen = <String>{};
+    final out = <CatalogueModule>[];
+    for (final module in state.browseable.where((m) => _moduleMatchesTab(m, tab, state))) {
+      if (seen.contains(module.moduleId)) continue;
+      // keep newest version per module id within this tab
+      final existingIndex = out.indexWhere((m) => m.moduleId == module.moduleId);
+      if (existingIndex >= 0) {
+        if (compareVersions(module.version, out[existingIndex].version) > 0) {
+          out[existingIndex] = module;
+        }
+      } else {
+        out.add(module);
+        seen.add(module.moduleId);
+      }
+    }
+    return out;
+  }
+
+  List<InstalledModule> _installedForTab(AppState state, String tab) {
+    final seen = <String>{};
+    final out = <InstalledModule>[];
+    for (final module in state.installed) {
+      final secondary = _isSecondaryModule(module.moduleId);
+      if (tab == 'primary' && secondary) continue;
+      if (tab == 'secondary' && !secondary) continue;
+      if (seen.contains(module.moduleId)) continue;
+      seen.add(module.moduleId);
+      out.add(module);
+    }
+    return out;
+  }
 
   List<CatalogueModule> _updatableModules(AppState state) {
     final catalogue = state.browseable;
@@ -90,11 +161,12 @@ class _ModulesPanelState extends State<ModulesPanel> {
       _updateAllFailures = failures;
       _failedUpdateModules = failedModules;
     });
-    if (failures.isEmpty) {
-      showSnack(context, 'All modules updated');
-    } else {
-      showSnack(context, '${failures.length} modules failed');
-    }
+    if (!mounted) return;
+    setState(() {
+      _updateAllMessage = failures.isEmpty
+          ? 'All modules updated.'
+          : '${failures.length} modules failed: ${failures.join(', ')}';
+    });
   }
 
 
@@ -263,10 +335,44 @@ class _ModulesPanelState extends State<ModulesPanel> {
       );
     }
 
-    final catalogue = state.browseable;
-
-    final updatable = _updatableModules(state);
+    final catalogue = _catalogueForTab(state, _sourceTab);
+    final updatable = _updatableModules(state)
+        .where((m) => _moduleMatchesTab(m, _sourceTab, state))
+        .toList(growable: false);
+    final installed = _installedForTab(state, _sourceTab);
     final children = <Widget>[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+            child: SegmentedButton<String>(
+              segments: const [
+                ButtonSegment<String>(value: 'primary', label: Text('Primary')),
+                ButtonSegment<String>(value: 'secondary', label: Text('Secondary')),
+              ],
+              selected: <String>{_sourceTab},
+              onSelectionChanged: (value) =>
+                  setState(() => _sourceTab = value.first),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+            child: Text(
+              _sourceTab == 'primary'
+                  ? 'Primary link: ${_primarySource(state)?.url ?? state.snapshot?.repositoryUrl ?? ''}'
+                  : 'Secondary link: ${_secondarySources(state).map((s) => s.url).join(', ')}',
+              style: const TextStyle(color: Colors.white54, fontSize: 11.5),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          if (_sourceTab == 'secondary' && _secondarySources(state).isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: EmptyState(
+                icon: Icons.link_off,
+                title: 'No secondary repository',
+                body: 'Add a secondary repository in Settings, then come back here.',
+              ),
+            ),
           const Padding(
             padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
             child: Text(
@@ -309,8 +415,14 @@ class _ModulesPanelState extends State<ModulesPanel> {
                 ],
               ),
             ),
-          const SectionHeader('Stremio add-ons'),
-          const StremioSourcesPanel(),
+          if (_updateAllMessage != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: Text(
+                _updateAllMessage!,
+                style: const TextStyle(color: Color(0xFF39D2A4)),
+              ),
+            ),
           SectionHeader(
             'Catalogue',
             trailing: Text(
@@ -318,11 +430,6 @@ class _ModulesPanelState extends State<ModulesPanel> {
               style: const TextStyle(color: Colors.white38, fontSize: 11.5),
             ),
           ),
-          if (snapshot.warnings.isNotEmpty)
-            NoticeCard(
-              title: '${snapshot.warnings.length} catalogue warnings',
-              body: snapshot.warnings.take(3).join('\n\n'),
-            ),
           for (final module in catalogue)
             ListTile(
               leading: _icon(module.iconUrl),
@@ -374,9 +481,9 @@ class _ModulesPanelState extends State<ModulesPanel> {
                       );
                     }(),
             ),
-          if (state.installed.isNotEmpty) ...[
+          if (installed.isNotEmpty) ...[
             const SectionHeader('Installed'),
-            for (final module in state.installed)
+            for (final module in installed)
               ListTile(
                 leading: _icon(module.iconUrl),
                 title: Text(

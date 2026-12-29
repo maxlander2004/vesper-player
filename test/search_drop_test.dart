@@ -46,6 +46,46 @@ void main() {
     expect(visibleSearchSections(sections).map((s) => s.id), ['fast']);
   });
 
+  test('all modules timing out leaves a No results state and stops progress', () {
+    expect(
+      searchViewPhase(
+        hasQuery: true,
+        searching: false,
+        hasItems: false,
+        filterEmpty: false,
+      ),
+      SearchViewPhase.noResults,
+    );
+    expect(
+      searchViewPhase(
+        hasQuery: true,
+        searching: true,
+        hasItems: false,
+        filterEmpty: false,
+      ),
+      SearchViewPhase.loading,
+    );
+  });
+
+  test('a module answering at 20 s still delivers its result', () async {
+    final results = <String>[];
+    final drops = <String>[];
+    await runParallelSearchTasksWithLateAnswers<String>(
+      [
+        () => Future<String>.delayed(
+              const Duration(milliseconds: 20),
+              () => 'ONE PIECE',
+            ),
+      ],
+      dropAfter: const Duration(milliseconds: 8),
+      totalCap: const Duration(milliseconds: 100),
+      onResult: (_, value) => results.add(value),
+      onError: (i, e) => drops.add('dropped'),
+    );
+    expect(results, ['ONE PIECE']);
+    expect(drops, isNotEmpty);
+  });
+
   test('first real result paints before the slow modules finish', () async {
     final fast = Completer<String>();
     final slow = Completer<String>();

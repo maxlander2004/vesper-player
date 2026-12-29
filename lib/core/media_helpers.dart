@@ -150,3 +150,96 @@ bool isUnplayableLink(String url) {
   }
   return false;
 }
+
+/// Minutes from a payload or duration string. Returns null when unknown.
+int? runtimeMinutesFromPayload(Map<String, dynamic>? payload) {
+  if (payload == null) return null;
+  for (final key in const ['runtime', 'runtimeMinutes', 'duration', 'length']) {
+    final raw = payload[key];
+    if (raw == null) continue;
+    if (raw is num) return raw.round();
+    final text = raw.toString().trim().toLowerCase();
+    final hm = RegExp(r'(\d+)\s*h\s*(\d+)?').firstMatch(text);
+    if (hm != null) {
+      final h = int.tryParse(hm.group(1) ?? '') ?? 0;
+      final m = int.tryParse(hm.group(2) ?? '0') ?? 0;
+      return h * 60 + m;
+    }
+    final mins = RegExp(r'(\d+)\s*min').firstMatch(text);
+    if (mins != null) return int.tryParse(mins.group(1) ?? '');
+    final secs = int.tryParse(text);
+    if (secs != null && secs > 300) return (secs / 60).round();
+  }
+  return null;
+}
+
+/// What a source matched before a download starts.
+class DownloadMatchInfo {
+  const DownloadMatchInfo({
+    this.detailTitle,
+    this.detailYear,
+    this.detailType,
+    this.detailRuntimeMinutes,
+    this.sourceTitle,
+    this.sourceYear,
+    this.sourceType,
+    this.sourceRuntimeMinutes,
+    this.sourceLabel,
+  });
+
+  final String? detailTitle;
+  final int? detailYear;
+  final String? detailType;
+  final int? detailRuntimeMinutes;
+  final String? sourceTitle;
+  final int? sourceYear;
+  final String? sourceType;
+  final int? sourceRuntimeMinutes;
+  final String? sourceLabel;
+}
+
+String _normalizeTitle(String? value) =>
+    (value ?? '').toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+/// Short warning when a source looks like a different title or runtime.
+String? downloadTitleWarning(DownloadMatchInfo info) {
+  final detailTitle = _normalizeTitle(info.detailTitle);
+  final sourceTitle = _normalizeTitle(info.sourceTitle);
+  final titleMismatch = detailTitle.isNotEmpty &&
+      sourceTitle.isNotEmpty &&
+      detailTitle != sourceTitle &&
+      !sourceTitle.contains(detailTitle) &&
+      !detailTitle.contains(sourceTitle);
+  final yearMismatch = info.detailYear != null &&
+      info.sourceYear != null &&
+      (info.detailYear! - info.sourceYear!).abs() > 1;
+  final typeMismatch = info.detailType != null &&
+      info.sourceType != null &&
+      info.detailType!.toLowerCase() != info.sourceType!.toLowerCase();
+  final runtimeMismatch = info.detailRuntimeMinutes != null &&
+      info.sourceRuntimeMinutes != null &&
+      (info.detailRuntimeMinutes! - info.sourceRuntimeMinutes!).abs() > 5;
+  final liveActionMismatch = (info.sourceLabel ?? '').toLowerCase().contains('live action') &&
+      (info.detailType ?? '').toLowerCase().contains('anime');
+  if (!(titleMismatch ||
+      yearMismatch ||
+      typeMismatch ||
+      runtimeMismatch ||
+      liveActionMismatch)) {
+    return null;
+  }
+  final type = (info.sourceType ?? 'source').toLowerCase();
+  final runtime = info.sourceRuntimeMinutes == null
+      ? ''
+      : ' ${info.sourceRuntimeMinutes! ~/ 60}h ${info.sourceRuntimeMinutes! % 60}m';
+  return 'Source looks like a different title: $type$runtime'.trim();
+}
+
+String formatRuntimeMinutes(int? minutes) {
+  if (minutes == null || minutes <= 0) return '';
+  final h = minutes ~/ 60;
+  final m = minutes % 60;
+  if (h == 0) return '${m}m';
+  if (m == 0) return '${h}h';
+  return '${h}h ${m}m';
+}

@@ -166,7 +166,7 @@ class AppState extends ChangeNotifier {
   /// the UI: an absent entry simply means "not probed yet".
   final Map<String, PluginSourceDiagnostics> moduleHealth =
       <String, PluginSourceDiagnostics>{};
-  static const int _maxLiveRuntimes = 4;
+  static const int _maxLiveRuntimes = 25;
 
   /// Every live module runtime, so the UI can attach all of their WebViews.
   List<ModuleRuntime> get liveRuntimes => List<ModuleRuntime>.unmodifiable(

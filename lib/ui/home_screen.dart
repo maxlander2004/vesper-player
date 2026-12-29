@@ -19,7 +19,7 @@ import 'detail_screen.dart';
 import 'player_screen.dart';
 import 'floating_plugin_switcher.dart';
 import 'section_screen.dart';
-import 'search_screen.dart';
+import 'home_search_screen.dart';
 import 'settings_screen.dart';
 import 'modules_screen.dart';
 import 'widgets.dart';
@@ -205,6 +205,24 @@ class _HomeScreenState extends State<HomeScreen>
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => DetailScreen(module: target, item: _mediaFrom(item)),
+      ),
+    );
+  }
+
+  void _openHomeSearch() {
+    final manager = context.read<PluginManager>();
+    final active = manager.active;
+    if (active == null) {
+      showSnack(context, 'No source selected on Home.');
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => HomeSearchScreen(
+          plugin: active,
+          sourceName: active.name,
+          onOpen: _openDetail,
+        ),
       ),
     );
   }
@@ -639,6 +657,35 @@ class _HomeScreenState extends State<HomeScreen>
           child: CustomScrollView(
             controller: _scrollController,
             slivers: [
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                  child: InkWell(
+                    onTap: _openHomeSearch,
+                    borderRadius: BorderRadius.circular(16),
+                    child: Container(
+                      height: 48,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF15161E),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.search, color: Colors.white54),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Search in ${context.read<PluginManager>().active?.name ?? 'this source'}',
+                              style: const TextStyle(color: Colors.white54),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
               if (_featuredItems.isNotEmpty)
                 SliverToBoxAdapter(
                   child: _Hero(
@@ -856,18 +903,7 @@ class _HeroCarouselState extends State<_HeroCarousel> {
             left: 16,
             child: IconButton(
               icon: const Icon(Icons.search, color: Colors.white),
-              onPressed: () {
-                final activeId = context.read<PluginManager>().active?.id;
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => SearchScreen(
-                      initialSelectedPlugins: activeId == null
-                          ? null
-                          : <String>{activeId},
-                    ),
-                  ),
-                );
-              },
+              onPressed: null,
             ),
           ),
           const Positioned(

@@ -504,16 +504,8 @@ class SettingsScreen extends StatelessWidget {
               '· ${state.stremioHomeSources.length} Home sources',
             ),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => showModalBottomSheet<void>(
-              context: context,
-              showDragHandle: true,
-              isScrollControlled: true,
-              builder: (_) => const SafeArea(
-                child: SizedBox(
-                  height: 640,
-                  child: SingleChildScrollView(child: StremioSourcesPanel()),
-                ),
-              ),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const StremioAddonsScreen()),
             ),
           ),
           SwitchListTile(

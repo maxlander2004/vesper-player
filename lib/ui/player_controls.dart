@@ -34,6 +34,7 @@ class SynthetiqControls extends StatefulWidget {
     required this.videoState,
     required this.player,
     required this.title,
+    this.infoLine,
     required this.episodeLabel,
     required this.onBack,
     required this.onDownload,
@@ -70,6 +71,7 @@ class SynthetiqControls extends StatefulWidget {
   final VideoState videoState;
   final Player player;
   final String title;
+  final String? infoLine;
   final String? episodeLabel;
   final VoidCallback onBack;
   final VoidCallback onDownload;
@@ -949,13 +951,26 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
               Expanded(
                 child: GestureDetector(
                   onLongPress: widget.onTitleLongPress,
-                  child: Text(
-                    widget.episodeLabel == null
-                        ? widget.title
-                        : '${widget.title} · ${widget.episodeLabel}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        widget.episodeLabel == null
+                            ? widget.title
+                            : '${widget.title} · ${widget.episodeLabel}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white),
+                      ),
+                      if (widget.infoLine != null && widget.infoLine!.trim().isNotEmpty)
+                        Text(
+                          widget.infoLine!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white54, fontSize: 10.5),
+                        ),
+                    ],
                   ),
                 ),
               ),
