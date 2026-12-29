@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -34,6 +35,7 @@ class _SplashScreenState extends State<SplashScreen>
 
   SplashContext? _ctx;
   bool _skipped = false;
+  Timer? _safety;
 
   @override
   void initState() {
@@ -58,7 +60,7 @@ class _SplashScreenState extends State<SplashScreen>
 
     _main = AnimationController(
       vsync: this,
-      duration: Duration(milliseconds: short ? 800 : 3200),
+      duration: Duration(milliseconds: short ? 600 : 2000),
     );
     _fade = AnimationController(
       vsync: this,
@@ -87,6 +89,10 @@ class _SplashScreenState extends State<SplashScreen>
       }
     });
     _main.forward();
+    // Safety net so the splash can never hang the app.
+    _safety = Timer(const Duration(seconds: 4), () {
+      if (mounted && !_skipped) _skip();
+    });
   }
 
   void _startFadeOut() {
@@ -108,6 +114,7 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   void dispose() {
+    _safety?.cancel();
     _main.dispose();
     _fade.dispose();
     super.dispose();
