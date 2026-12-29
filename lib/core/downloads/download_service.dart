@@ -2103,7 +2103,7 @@ class DownloadService {
           token,
           piece: i,
           extraHeaders: extra,
-          maxAttempts: 5,
+          maxAttempts: 3,
           isStopped: () => stopWorkers,
           onRetry: (retry, wait, reason) =>
               onPieceRetry(i, retry, wait, reason),
@@ -2353,7 +2353,7 @@ class DownloadService {
             entry.headers,
             token,
             extraHeaders: extra,
-            maxAttempts: 5,
+            maxAttempts: 3,
           );
           if (seg.keyMethod == 'AES-128' && seg.keyUrl != null) {
             // Reuse the same key cache is not shared; fetch directly.

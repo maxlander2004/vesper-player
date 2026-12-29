@@ -112,7 +112,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       },
       child: Scaffold(
       extendBody: true,
-      appBar: _index == 1
+      appBar: (_index == 0 || _index == 1 || _index == 2)
           ? null
           : AppBar(
         title: Text(

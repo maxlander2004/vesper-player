@@ -10,6 +10,7 @@ import '../core/telemetry.dart';
 import '../core/feature_flags.dart';
 import '../core/db/app_database.dart';
 import '../core/models.dart';
+import '../core/media_helpers.dart';
 import '../core/plugin/home_cache.dart';
 import '../core/plugin/plugin.dart';
 import '../core/plugin/plugin_manager.dart';
@@ -1684,7 +1685,7 @@ class _HeroState extends State<_Hero> {
                       children: [
                         Text(
                           item.year != null
-                              ? '${item.title} (${item.year})'
+                              ? titleWithYear(item.title, item.year)
                               : item.title,
                           textAlign: TextAlign.center,
                           style: const TextStyle(

@@ -173,6 +173,83 @@ int? runtimeMinutesFromPayload(Map<String, dynamic>? payload) {
   return null;
 }
 
+/// Returns [title] with the year appended once. If [title] already ends with
+/// "(YYYY)" for [year], it is returned unchanged, so a source title that
+/// already carries the year is not doubled.
+String titleWithYear(String title, int? year) {
+  final trimmed = title.trim();
+  if (year == null) return trimmed;
+  final suffix = '($year)';
+  if (trimmed.endsWith(suffix)) return trimmed;
+  if (RegExp(r'\(\d{4}\)$').hasMatch(trimmed) &&
+      trimmed.substring(trimmed.length - 5, trimmed.length - 1) == '$year') {
+    return trimmed;
+  }
+  return '$trimmed ($year)';
+}
+
+/// Alias kept for callers that prefer a "display" name.
+String displayTitleWithYear(String title, int? year) => titleWithYear(title, year);
+
+/// True when [title] already ends with "(YYYY)".
+bool titleAlreadyHasYear(String title, int year) {
+  return title.trim().endsWith('($year)');
+}
+
+/// Minimum bytes below which a download is treated as junk.
+bool isJunkDownloadSize(int bytes, {required bool isMovie}) {
+  if (bytes <= 0) return false;
+  final min = isMovie ? 30 * 1024 * 1024 : 20 * 1024 * 1024;
+  return bytes < min;
+}
+
+/// True when the matched source title does not match the requested title.
+bool downloadTitleMismatch(DownloadMatchInfo info) {
+  final detail = _normalizeTitle(info.detailTitle);
+  final source = _normalizeTitle(info.sourceTitle);
+  if (detail.isEmpty || source.isEmpty) return false;
+  if (detail == source) return false;
+  if (source.contains(detail) || detail.contains(source)) return false;
+  return true;
+}
+
+/// Short reason when a download source must be refused, or null when it is
+/// acceptable. Covers wrong type (movie for an episode), wrong title and junk
+/// size.
+String? downloadRefusalReason(
+  DownloadMatchInfo info, {
+  int? sizeBytes,
+  bool? seriesEpisode,
+}) {
+  final detailType = (info.detailType ?? '').toLowerCase();
+  final sourceType = (info.sourceType ?? '').toLowerCase();
+  final isSeries = seriesEpisode ??
+      (detailType.contains('series') ||
+          detailType.contains('tv') ||
+          detailType.contains('anime'));
+  if (isSeries && sourceType == 'movie') {
+    return 'No working download from this source: wrong type (movie for an episode)';
+  }
+  if (downloadTitleMismatch(info)) {
+    return 'No working download from this source: wrong title';
+  }
+  if (sizeBytes != null && sizeBytes > 0) {
+    final isMovie = !isSeries && detailType == 'movie';
+    if (isJunkDownloadSize(sizeBytes, isMovie: isMovie)) {
+      return 'No working download from this source: file too small';
+    }
+  }
+  return null;
+}
+
+/// Alias for [downloadRefusalReason].
+String? refuseDownloadSource(
+  DownloadMatchInfo info, {
+  int? sizeBytes,
+  bool? seriesEpisode,
+}) =>
+    downloadRefusalReason(info, sizeBytes: sizeBytes, seriesEpisode: seriesEpisode);
+
 /// What a source matched before a download starts.
 class DownloadMatchInfo {
   const DownloadMatchInfo({
