@@ -1,10 +1,13 @@
 {
   "version": "0.5.26",
-  "build": 10408,
+  "build": 10409,
   "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.26/Vesper-Player-v0.5.26.apk",
-  "sha256": "530cfb2345b4ef1ba6d835f12a50ff9cd58c5345b108f28a14cd7a8811ed1e23",
+  "sha256": "9542fa063f72071411acddee394c19e8e33621947b1b5aec80fedd8e909ab560",
   "sizeBytes": 167684216,
   "changelog": [
+    "Merge remote-tracking branch 'origin/main'",
+    "Align smoke test expectations with current UI",
+    "Refresh check.json for v0.5.26 [skip ci]",
     "Merge remote-tracking branch 'origin/main'",
     "Skip splash in smoke tests",
     "Refresh check.json for v0.5.26 [skip ci]",
