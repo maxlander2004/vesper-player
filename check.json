@@ -1,15 +1,11 @@
 {
-  "version": "0.5.28",
-  "build": 10412,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.28/Vesper-Player-v0.5.28.apk",
-  "sha256": "617cf32c0b7e63e56e7113fa7425f8480f5715a2e4cbef1724208a5ad4c30680",
-  "sizeBytes": 167700606,
+  "version": "0.5.29",
+  "build": 10413,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.29/Vesper-Player-v0.5.29.apk",
+  "sha256": "440faff07a3b9c96c6d9f932a3e895f46071570d42517ad9e32ebabd20b1af2c",
+  "sizeBytes": 167766144,
   "changelog": [
-    "Vesper Player v0.5.28: year dedupe, single top bar, download refusal and junk-size guards",
-    "Refresh check.json for v0.5.25 [skip ci]",
-    "Merge branch 'main' of https://github.com/maxlander2004/vesper-player",
-    "Vesper Player v0.5.25: look and feel, tappable primary/secondary tags, home/search/library/settings redesign",
-    "Refresh check.json for v0.5.27 [skip ci]",
-    "Refresh check.json for v0.5.26 [skip ci]"
+    "Vesper Player v0.5.29: status-bar safe area, bottom bar contrast, primary/secondary plugin switch",
+    "Refresh check.json for v0.5.28 [skip ci]"
   ]
 }
