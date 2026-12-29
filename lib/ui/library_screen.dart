@@ -95,10 +95,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
       );
     }
 
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+    return SafeArea(
+      top: true,
+      bottom: false,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
           child: Row(
             children: [
               Container(
@@ -237,6 +240,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 ),
         ),
       ],
+      ),
     );
   }
 

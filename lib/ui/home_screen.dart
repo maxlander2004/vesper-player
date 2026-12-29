@@ -647,10 +647,13 @@ class _HomeScreenState extends State<HomeScreen>
     final moduleId = active?.id;
     final hasSections = _sections.isNotEmpty;
 
-    return Container(
-      color: const Color(0xFF0B0C10),
-      child: Stack(
-      children: [
+    return SafeArea(
+      top: true,
+      bottom: false,
+      child: Container(
+        color: const Color(0xFF0B0C10),
+        child: Stack(
+        children: [
         FadeTransition(
           opacity: _opacity,
           child: RefreshIndicator(
@@ -842,6 +845,7 @@ class _HomeScreenState extends State<HomeScreen>
           ),
       ],
     ),
+      ),
     );
   }
 }

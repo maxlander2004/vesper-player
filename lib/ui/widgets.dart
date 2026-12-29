@@ -250,6 +250,96 @@ class NoticeCard extends StatelessWidget {
   }
 }
 
+/// True when a plugin belongs in the Secondary list.
+///
+/// Modules from the secondary repository carry a `@` suffix. Stremio add-ons
+/// are Secondary only when their role is Secondary Home.
+bool isSecondaryPluginId(String pluginId, {String? stremioRole}) {
+  if (pluginId.startsWith('@stremio/')) {
+    return stremioRole == 'secondaryHome';
+  }
+  return pluginId.contains('@');
+}
+
+/// Two-part segmented switch: Primary | Secondary.
+class PluginSourceSwitch extends StatelessWidget {
+  const PluginSourceSwitch({
+    super.key,
+    required this.showSecondary,
+    required this.onChanged,
+  });
+
+  final bool showSecondary;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFF111318),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white12),
+      ),
+      padding: const EdgeInsets.all(3),
+      child: Row(
+        children: [
+          Expanded(
+            child: _PluginSourceHalf(
+              label: 'Primary',
+              active: !showSecondary,
+              onTap: () => onChanged(false),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: _PluginSourceHalf(
+              label: 'Secondary',
+              active: showSecondary,
+              onTap: () => onChanged(true),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PluginSourceHalf extends StatelessWidget {
+  const _PluginSourceHalf({
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: BoxDecoration(
+          color: active ? const Color(0xFF2EC4F1) : Colors.transparent,
+          borderRadius: BorderRadius.circular(9),
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          label,
+          style: TextStyle(
+            color: active ? const Color(0xFF0B0C10) : Colors.white60,
+            fontWeight: FontWeight.w700,
+            fontSize: 13,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 void showSnack(BuildContext context, String message) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()

@@ -741,6 +741,7 @@ class SearchScreenState extends State<SearchScreen> {
       _selectedPlugins.isEmpty ? _allPluginIds(state) : _selectedPlugins,
     );
     final all = _allPluginIds(state);
+    var showSecondary = false;
     final changed = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -778,33 +779,64 @@ class SearchScreenState extends State<SearchScreen> {
                         ],
                       ),
                     ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                      child: PluginSourceSwitch(
+                        showSecondary: showSecondary,
+                        onChanged: (value) =>
+                            setSheet(() => showSecondary = value),
+                      ),
+                    ),
                     Expanded(
-                      child: ListView(
-                        children: [
-                          for (final plugin in plugins)
-                            CheckboxListTile(
-                              title: Row(
-                                children: [
-                                  Expanded(child: Text(plugin.name)),
-                                  const SizedBox(width: 8),
-                                  _sourceTagForModule(
-                                    plugin.moduleId,
-                                    onTap: () => _togglePluginSource(context, plugin),
-                                  ),
-                                ],
+                      child: Builder(
+                        builder: (context) {
+                          final visible = plugins
+                              .where((p) =>
+                                  _isSecondaryModule(state, p) ==
+                                  showSecondary)
+                              .toList(growable: false);
+                          if (visible.isEmpty) {
+                            return Center(
+                              child: Text(
+                                showSecondary
+                                    ? 'No secondary plugins'
+                                    : 'No primary plugins',
+                                style: const TextStyle(color: Colors.white60),
                               ),
-                              value: temp.contains(plugin.moduleId),
-                              onChanged: (value) {
-                                setSheet(() {
-                                  if (value == true) {
-                                    temp.add(plugin.moduleId);
-                                  } else {
-                                    temp.remove(plugin.moduleId);
-                                  }
-                                });
-                              },
-                            ),
-                        ],
+                            );
+                          }
+                          return ListView(
+                            children: [
+                              for (final plugin in visible)
+                                CheckboxListTile(
+                                  title: Row(
+                                    children: [
+                                      Expanded(child: Text(plugin.name)),
+                                      const SizedBox(width: 8),
+                                      _sourceTagForModule(
+                                        plugin.moduleId,
+                                        onTap: () async {
+                                          await _togglePluginSource(
+                                              context, plugin);
+                                          setSheet(() {});
+                                        },
+                                      ),
+                                    ],
+                                  ),
+                                  value: temp.contains(plugin.moduleId),
+                                  onChanged: (value) {
+                                    setSheet(() {
+                                      if (value == true) {
+                                        temp.add(plugin.moduleId);
+                                      } else {
+                                        temp.remove(plugin.moduleId);
+                                      }
+                                    });
+                                  },
+                                ),
+                            ],
+                          );
+                        },
                       ),
                     ),
                     Padding(
@@ -2205,6 +2237,19 @@ Future<void> _togglePluginSource(
   } on Object catch (e) {
     if (context.mounted) showSnack(context, e.toString());
   }
+}
+
+bool _isSecondaryModule(AppState state, InstalledModule module) {
+  if (StremioRef.isModuleId(module.moduleId)) {
+    final addonId = StremioRef.addonIdFromModuleId(module.moduleId);
+    for (final source in state.stremioSources) {
+      if (source.id == addonId) {
+        return source.role == StremioRoles.secondaryHome;
+      }
+    }
+    return false;
+  }
+  return module.moduleId.contains('@');
 }
 
 Widget _sourceTagForModule(String moduleId, {VoidCallback? onTap}) {

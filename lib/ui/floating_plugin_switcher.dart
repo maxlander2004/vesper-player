@@ -7,7 +7,6 @@ import 'package:provider/provider.dart';
 
 import '../core/app_state.dart';
 import '../core/db/app_database.dart';
-import '../core/models.dart';
 import '../core/plugin/plugin.dart';
 import '../core/plugin/plugin_manager.dart';
 import 'widgets.dart';
@@ -149,16 +148,41 @@ class _FloatingPluginSwitcherState extends State<FloatingPluginSwitcher> {
   }
 }
 
-class _PluginMenu extends StatelessWidget {
+class _PluginMenu extends StatefulWidget {
   const _PluginMenu({required this.manager, this.onOpenSettings});
 
   final PluginManager manager;
   final VoidCallback? onOpenSettings;
 
   @override
+  State<_PluginMenu> createState() => _PluginMenuState();
+}
+
+class _PluginMenuState extends State<_PluginMenu> {
+  bool _showSecondary = false;
+
+  bool _isSecondary(BuildContext context, String pluginId) {
+    String? role;
+    if (StremioRef.isModuleId(pluginId)) {
+      final state = context.read<AppState>();
+      final addonId = StremioRef.addonIdFromModuleId(pluginId);
+      for (final source in state.stremioSources) {
+        if (source.id == addonId) {
+          role = source.role;
+          break;
+        }
+      }
+    }
+    return isSecondaryPluginId(pluginId, stremioRole: role);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final plugins = manager.plugins;
-    final activeId = manager.active?.id;
+    final plugins = widget.manager.plugins;
+    final activeId = widget.manager.active?.id;
+    final filtered = plugins
+        .where((p) => _isSecondary(context, p.id) == _showSecondary)
+        .toList(growable: false);
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
@@ -181,6 +205,11 @@ class _PluginMenu extends StatelessWidget {
               'Installed plugins',
               style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
             ),
+            const SizedBox(height: 10),
+            PluginSourceSwitch(
+              showSecondary: _showSecondary,
+              onChanged: (value) => setState(() => _showSecondary = value),
+            ),
             const SizedBox(height: 8),
             if (plugins.isEmpty)
               Padding(
@@ -195,7 +224,7 @@ class _PluginMenu extends StatelessWidget {
                     FilledButton(
                       onPressed: () {
                         Navigator.of(context).pop();
-                        onOpenSettings?.call();
+                        widget.onOpenSettings?.call();
                       },
                       child: const Text('Open Settings'),
                     ),
@@ -205,39 +234,57 @@ class _PluginMenu extends StatelessWidget {
             else
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 320),
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    for (final plugin in plugins)
-                      Builder(
-                        builder: (context) {
-                          final isActive = plugin.id == activeId;
-                          return ListTile(
-                            leading: Icon(plugin.icon, color: Colors.white70),
-                            title: Row(
-                              children: [
-                                Expanded(child: Text(plugin.name)),
-                                const SizedBox(width: 8),
-                                _sourceTagForPlugin(
-                                  plugin.id,
-                                  onTap: () => _togglePluginSource(context, plugin),
-                                ),
-                              ],
+                child: filtered.isEmpty
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 24),
+                        child: Center(
+                          child: Text(
+                            _showSecondary
+                                ? 'No secondary plugins'
+                                : 'No primary plugins',
+                            style: const TextStyle(color: Colors.white60),
+                          ),
+                        ),
+                      )
+                    : ListView(
+                        shrinkWrap: true,
+                        children: [
+                          for (final plugin in filtered)
+                            Builder(
+                              builder: (context) {
+                                final isActive = plugin.id == activeId;
+                                return ListTile(
+                                  leading:
+                                      Icon(plugin.icon, color: Colors.white70),
+                                  title: Row(
+                                    children: [
+                                      Expanded(child: Text(plugin.name)),
+                                      const SizedBox(width: 8),
+                                      _sourceTagForPlugin(
+                                        plugin.id,
+                                        onTap: () async {
+                                          await _togglePluginSource(
+                                              context, plugin);
+                                          if (mounted) setState(() {});
+                                        },
+                                      ),
+                                    ],
+                                  ),
+                                  trailing: isActive
+                                      ? const Icon(Icons.check,
+                                          color: Color(0xFF2979FF))
+                                      : null,
+                                  onTap: () {
+                                    // Close first: selecting must never hold the sheet
+                                    // open while SharedPreferences or a WebView loads.
+                                    Navigator.of(context).pop();
+                                    unawaited(widget.manager.select(plugin.id));
+                                  },
+                                );
+                              },
                             ),
-                            trailing: isActive
-                                ? const Icon(Icons.check, color: Color(0xFF2979FF))
-                                : null,
-                            onTap: () {
-                              // Close first: selecting must never hold the sheet
-                              // open while SharedPreferences or a WebView loads.
-                              Navigator.of(context).pop();
-                              unawaited(manager.select(plugin.id));
-                            },
-                          );
-                        },
+                        ],
                       ),
-                  ],
-                ),
               ),
           ],
         ),
@@ -245,6 +292,7 @@ class _PluginMenu extends StatelessWidget {
     );
   }
 }
+
 
 Future<void> _togglePluginSource(
   BuildContext context,

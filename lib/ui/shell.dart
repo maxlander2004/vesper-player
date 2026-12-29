@@ -191,29 +191,30 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               onDestinationSelected: (value) => setState(() => _index = value),
               destinations: [
                 const NavigationDestination(
-                  icon: Icon(Icons.home_outlined),
-                  selectedIcon: Icon(Icons.home),
+                  icon: Icon(Icons.home_outlined, color: Color(0xFFB0B3C1)),
+                  selectedIcon: Icon(Icons.home, color: Color(0xFF2EC4F1)),
                   label: 'Home',
                 ),
                 const NavigationDestination(
-                  icon: Icon(Icons.search),
+                  icon: Icon(Icons.search, color: Color(0xFFB0B3C1)),
+                  selectedIcon: Icon(Icons.search, color: Color(0xFF2EC4F1)),
                   label: 'Search',
                 ),
                 const NavigationDestination(
-                  icon: Icon(Icons.bookmark_border),
-                  selectedIcon: Icon(Icons.bookmark),
+                  icon: Icon(Icons.bookmark_border, color: Color(0xFFB0B3C1)),
+                  selectedIcon: Icon(Icons.bookmark, color: Color(0xFF2EC4F1)),
                   label: 'Library',
                 ),
                 NavigationDestination(
                   icon: running > 0
-                      ? Badge.count(count: running, child: const Icon(Icons.download_outlined))
-                      : const Icon(Icons.download_outlined),
-                  selectedIcon: const Icon(Icons.download),
+                      ? Badge.count(count: running, child: const Icon(Icons.download_outlined, color: Color(0xFFB0B3C1)))
+                      : const Icon(Icons.download_outlined, color: Color(0xFFB0B3C1)),
+                  selectedIcon: const Icon(Icons.download, color: Color(0xFF2EC4F1)),
                   label: 'Downloads',
                 ),
                 const NavigationDestination(
-                  icon: Icon(Icons.live_tv_outlined),
-                  selectedIcon: Icon(Icons.live_tv),
+                  icon: Icon(Icons.live_tv_outlined, color: Color(0xFFB0B3C1)),
+                  selectedIcon: Icon(Icons.live_tv, color: Color(0xFF2EC4F1)),
                   label: 'Live',
                 ),
               ],
