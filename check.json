@@ -1,11 +1,11 @@
 {
-  "version": "0.5.21",
-  "build": 10397,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.21/Vesper-Player-v0.5.21.apk",
-  "sha256": "5f3e565c8d2d72f0a6f060c601b36af9d9544f9c97786efb63d208f78517721b",
+  "version": "0.5.22",
+  "build": 10398,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.22/Vesper-Player-v0.5.22.apk",
+  "sha256": "8fe27cf1aac6102856e27819bd5bfc7160db0b84c867c27068be560bba93f579",
   "sizeBytes": 166887554,
   "changelog": [
-    "Speed up Home images, search, cold start, playback and downloads for v0.5.21",
-    "Refresh check.json for v0.5.20 [skip ci]"
+    "Drop silent Search modules after 8s and remove empty skeleton rows for v0.5.22",
+    "Refresh check.json for v0.5.21 [skip ci]"
   ]
 }
