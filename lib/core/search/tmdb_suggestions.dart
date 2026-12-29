@@ -142,7 +142,7 @@ class TmdbSuggestionService {
         year: date.length >= 4 ? date.substring(0, 4) : null,
         posterUrl: poster.isEmpty
             ? null
-            : 'https://image.tmdb.org/t/p/w185$poster',
+            : 'https://image.tmdb.org/t/p/w300$poster',
       ));
     }
     return out;

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'cached_image.dart';
 
 /// A poster tile with a title underneath and an optional badge for state
 /// (downloaded, installed, conflicted).
@@ -115,17 +116,11 @@ class _PosterImage extends StatelessWidget {
     );
     final source = url;
     if (source == null || source.isEmpty) return fallback;
-    return Image.network(
-      source,
+    return CachedPosterImage(
+      url: source,
+      title: title,
       fit: BoxFit.cover,
-      // Posters never need more than ~360 px on a phone; decoding a full
-      // 1080p file for a 120 px card is what made long rows stutter.
       cacheWidth: 360,
-      errorBuilder: (_, __, ___) => fallback,
-      loadingBuilder: (context, child, progress) {
-        if (progress == null) return child;
-        return const ColoredBox(color: Color(0xFF1C1E27));
-      },
     );
   }
 }

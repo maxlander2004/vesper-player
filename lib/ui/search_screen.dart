@@ -8,6 +8,8 @@ import 'package:provider/provider.dart';
 import '../core/app_state.dart';
 import '../core/db/app_database.dart';
 import '../core/models.dart';
+import '../core/media_helpers.dart';
+import '../core/plugin/plugin_manager.dart';
 import '../core/plugin/stremio_addon.dart';
 import '../core/module/network_health.dart';
 import '../core/search/search_engine.dart';
@@ -70,6 +72,7 @@ class SearchScreenState extends State<SearchScreen> {
   List<SearchSuggestion> _suggestions = const [];
   List<TmdbSuggestion> _tmdbItems = const [];
   Timer? _suggestTimer;
+  Timer? _searchDebounce;
   int _suggestRequest = 0;
 
   // History + trending
@@ -82,6 +85,7 @@ class SearchScreenState extends State<SearchScreen> {
   final Map<String, _PluginBlock> _blocks = <String, _PluginBlock>{};
   int _searchRequest = 0;
   bool _searching = false;
+  bool _sourcesLoading = false;
   bool _offline = false;
   final List<SeenTitle> _seenResults = <SeenTitle>[];
 
@@ -104,6 +108,7 @@ class SearchScreenState extends State<SearchScreen> {
   @override
   void dispose() {
     _suggestTimer?.cancel();
+    _searchDebounce?.cancel();
     _engine.cancel();
     _tmdb?.cancel();
     _controller.dispose();
@@ -126,6 +131,8 @@ class SearchScreenState extends State<SearchScreen> {
     if (_booted || !mounted) return;
     _booted = true;
     final state = context.read<AppState>();
+    await state.ensureSourcesLoaded();
+    if (!mounted) return;
     _engine = SearchEngine(state: state);
     _selectedPlugins = widget.initialSelectedPlugins != null
         ? Set<String>.from(widget.initialSelectedPlugins!)
@@ -192,6 +199,7 @@ class SearchScreenState extends State<SearchScreen> {
   void _onChanged(String value) {
     final query = value.trim();
     _suggestTimer?.cancel();
+    _searchDebounce?.cancel();
     _suggestRequest++;
     if (_resultsQuery != null || _searching) {
       _engine.cancel();
@@ -206,6 +214,13 @@ class SearchScreenState extends State<SearchScreen> {
       });
       return;
     }
+    // Wait for a short pause in typing before asking the modules. 350 ms is
+    // short enough to feel live and long enough that every letter does not
+    // start a new module request.
+    _searchDebounce = Timer(const Duration(milliseconds: 350), () {
+      if (!mounted || _controller.text.trim() != query) return;
+      unawaited(_runSearch(query, fromTyping: true));
+    });
     final request = _suggestRequest;
     // History and local titles are synchronous, so they show on the keystroke.
     setState(() {
@@ -301,6 +316,7 @@ class SearchScreenState extends State<SearchScreen> {
   void _submitField() {
     final query = _controller.text.trim();
     if (query.isEmpty) return;
+    _searchDebounce?.cancel();
     _runSearch(query);
   }
 
@@ -308,9 +324,15 @@ class SearchScreenState extends State<SearchScreen> {
   // Results
   // ---------------------------------------------------------------------------
 
-  Future<void> _runSearch(String rawQuery) async {
+  Future<void> _runSearch(String rawQuery, {bool fromTyping = false}) async {
     final query = rawQuery.trim();
     final state = context.read<AppState>();
+    if (!state.sourcesLoaded) {
+      if (mounted) setState(() => _sourcesLoading = true);
+      await state.ensureSourcesLoaded();
+      if (!mounted) return;
+      setState(() => _sourcesLoading = false);
+    }
     final all = _allPluginIds(state);
     _selectedPlugins = _selectedPlugins.isEmpty
         ? all
@@ -318,9 +340,11 @@ class SearchScreenState extends State<SearchScreen> {
     if (query.isEmpty || all.isEmpty) return;
     _suggestTimer?.cancel();
     _suggestRequest++;
-    _focus.unfocus();
-    _controller.text = query;
-    _controller.selection = TextSelection.collapsed(offset: query.length);
+    if (!fromTyping) {
+      _focus.unfocus();
+      _controller.text = query;
+      _controller.selection = TextSelection.collapsed(offset: query.length);
+    }
 
     final request = ++_searchRequest;
     _engine.cancel();
@@ -361,11 +385,13 @@ class SearchScreenState extends State<SearchScreen> {
     }
 
     final types = _typesForChip[_type] ?? const <String>{};
+    final moduleQuery = cleanModuleQuery(query);
     final id = await _engine.search(
       searchId: request,
-      query: query,
+      query: moduleQuery,
       selectedPlugins: _selectedPlugins,
       selectedTypes: types,
+      preferredPluginId: context.read<PluginManager>().active?.id,
       onPage: (pluginId, page) {
         if (!mounted || request != _searchRequest) return;
         setState(() {
@@ -425,8 +451,16 @@ class SearchScreenState extends State<SearchScreen> {
       }).toList(growable: false);
       if (filtered.isNotEmpty) modules = filtered;
     }
+    final preferred = context.read<PluginManager>().active?.id;
     final sorted = List<InstalledModule>.from(modules)
-      ..sort((a, b) => a.name.compareTo(b.name));
+      ..sort((a, b) {
+        if (preferred != null) {
+          final ap = a.moduleId == preferred ? 0 : 1;
+          final bp = b.moduleId == preferred ? 0 : 1;
+          if (ap != bp) return ap - bp;
+        }
+        return a.name.compareTo(b.name);
+      });
     return sorted;
   }
 
@@ -465,7 +499,7 @@ class SearchScreenState extends State<SearchScreen> {
     final request = _searchRequest;
     try {
       final items = await ModulePluginWrapper(module, state)
-          .search(query)
+          .search(cleanModuleQuery(query))
           .timeout(kSearchTimeout);
       if (!mounted || request != _searchRequest) return;
       setState(() {
@@ -1030,8 +1064,32 @@ class SearchScreenState extends State<SearchScreen> {
         slivers: [
           if (_offline)
             const SliverToBoxAdapter(child: _OfflineNote()),
+          if (_sourcesLoading)
+            const SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('Loading sources...'),
+              ),
+            ),
           if (_searching && tiles.isEmpty)
             const SliverToBoxAdapter(child: _PluginSkeleton()),
+          if (_searching && tiles.isNotEmpty)
+            const SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    SizedBox(width: 8),
+                    Text('Loading more sources…'),
+                  ],
+                ),
+              ),
+            ),
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
             sliver: SliverGrid(

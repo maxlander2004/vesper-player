@@ -138,6 +138,17 @@ class AppState extends ChangeNotifier {
   String? catalogueError;
   String appVersion = '0.1.0';
 
+  /// True once the installed modules and Stremio add-ons have been read from
+  /// storage. Home, Search and Detail wait for this instead of starting with an
+  /// empty source list (which used to say "Can't find source" on a cold start).
+  bool sourcesLoaded = false;
+  final Completer<void> _sourcesReady = Completer<void>();
+
+  Future<void> ensureSourcesLoaded() async {
+    if (sourcesLoaded) return;
+    await _sourcesReady.future;
+  }
+
   ModuleRuntime? _runtime;
   final Set<String> _installingModules = <String>{};
 
@@ -321,6 +332,8 @@ class AppState extends ChangeNotifier {
     installed = all
         .where((m) => isAllowedModuleKind(installedModuleMetadata(m)))
         .toList(growable: false);
+    sourcesLoaded = true;
+    if (!_sourcesReady.isCompleted) _sourcesReady.complete();
   }
 
   Set<String> get installedIds => installed.map((m) => m.moduleId).toSet();

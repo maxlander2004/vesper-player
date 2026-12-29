@@ -17,6 +17,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../core/app_state.dart';
 import '../core/live_playback.dart';
+import '../core/media_helpers.dart';
 import '../core/server_preference.dart';
 import '../core/video_quality.dart';
 import '../core/downloads/stream_size.dart';
@@ -469,9 +470,10 @@ class _PlayerScreenState extends State<PlayerScreen>
   void _startLiveFirstFrameTimeout() {
     if (!_isLive || _sawVideo) return;
     _liveFirstFrameTimer?.cancel();
-    _liveFirstFrameTimer = Timer(const Duration(seconds: 30), () {
+    _liveFirstFrameTimer = Timer(kLiveStallTimeout, () {
       if (!mounted || _sawVideo || !_isLive) return;
-      unawaited(_handleDeadLiveChannel('No video frame within 30s'));
+      unawaited(_handleDeadLiveChannel(
+          'No video frame within ${kLiveStallTimeout.inSeconds}s'));
     });
   }
 
@@ -1461,9 +1463,11 @@ class _PlayerScreenState extends State<PlayerScreen>
     // Never skip when there is only one channel in the list.
     if (_episodes.length <= 1) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Channel not working')),
-        );
+        setState(() {
+          _error = 'Channel not responding. Tap to retry.';
+          _errorDetails = _detailsText(error);
+          _statusText = null;
+        });
       }
       return;
     }

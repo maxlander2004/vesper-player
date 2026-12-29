@@ -11,6 +11,7 @@ import '../core/app_state.dart';
 import '../core/deep_link.dart';
 import '../core/db/app_database.dart';
 import '../core/models.dart';
+import '../core/media_helpers.dart';
 import '../core/module/module_runtime.dart';
 import '../core/module/network_health.dart';
 import '../core/plugin/plugin_router.dart';
@@ -82,6 +83,8 @@ class _DetailScreenState extends State<DetailScreen> {
       _errorReason = null;
     });
     final state = context.read<AppState>();
+    await state.ensureSourcesLoaded();
+    if (!mounted) return;
     var attempt = 0;
     while (true) {
       try {
@@ -339,8 +342,17 @@ class _DetailScreenState extends State<DetailScreen> {
     Episode? episode,
   ) async {
     final state = context.read<AppState>();
-    final primary =
-        await state.resolveStreams(widget.module, item, episode);
+    await state.ensureSourcesLoaded();
+    var primary = await state
+        .resolveStreams(widget.module, item, episode)
+        .timeout(const Duration(seconds: 60), onTimeout: () => const <StreamSource>[]);
+    if (primary.isEmpty) {
+      // One fresh resolve with a new link before giving up on a slow module.
+      primary = await state
+          .resolveStreams(widget.module, item, episode, refresh: true)
+          .timeout(const Duration(seconds: 60), onTimeout: () => const <StreamSource>[]);
+    }
+    primary = primary.where((s) => !isUnplayableLink(s.url)).toList(growable: false);
     final distinctQualities = primary
         .map((s) => s.quality.trim().toLowerCase())
         .where((q) => q.isNotEmpty)
@@ -386,10 +398,18 @@ class _DetailScreenState extends State<DetailScreen> {
       String? routedLabel;
       String? routedReason;
       RoutedSources? routed;
-      var rawSources = await _sourcesWithRetry(widget.item, episode).timeout(
-        const Duration(seconds: 45),
-        onTimeout: () => const <StreamSource>[],
-      );
+      var stillTimer = Timer(const Duration(seconds: 12), () {
+        if (mounted && _busy) setState(() => _busyLabel = 'Still trying…');
+      });
+      List<StreamSource> rawSources;
+      try {
+        rawSources = await _sourcesWithRetry(widget.item, episode).timeout(
+          const Duration(seconds: 130),
+          onTimeout: () => const <StreamSource>[],
+        );
+      } finally {
+        stillTimer.cancel();
+      }
       // The active plugin produced nothing: try the backup plugins in the
       // user's priority order and say which one answered.
       if (kPlaybackRoutingV2 &&
@@ -414,17 +434,11 @@ class _DetailScreenState extends State<DetailScreen> {
       if (!mounted) return;
       setState(() => _busy = false);
       if (rawSources.isEmpty) {
-        final reasons = (routed?.attempts ?? const <PluginAttempt>[])
+        final attemptReason = (routed?.attempts ?? const <PluginAttempt>[])
             .where((a) => !a.ok)
-            .map((a) => '${a.label}: ${a.reason}')
-            .toList(growable: false);
-        showSnack(
-          context,
-          reasons.isEmpty
-              ? 'No plugin returned a playable stream. '
-                  'Check the plugin or try another source.'
-              : 'No plugin returned a source:\n${reasons.join('\n')}',
-        );
+            .map((a) => a.reason)
+            .firstOrNull;
+        showSnack(context, shortPlaybackReason(attemptReason));
         return;
       }
       final sources = List<StreamSource>.from(rawSources)
@@ -783,6 +797,7 @@ class _DetailScreenState extends State<DetailScreen> {
       _busyLabel = 'Preparing download…';
     });
     try {
+      await state.ensureSourcesLoaded();
       var sources = await _sourcesWithRetry(widget.item, episode);
       String? chosenPluginId;
       MediaItem queueItem = widget.item;
@@ -809,16 +824,11 @@ class _DetailScreenState extends State<DetailScreen> {
       if (!mounted) return;
       setState(() => _busy = false);
       if (sources.isEmpty) {
-        final reasons = (routed?.attempts ?? const <PluginAttempt>[])
+        final attemptReason = (routed?.attempts ?? const <PluginAttempt>[])
             .where((a) => !a.ok && a.reason != 'no close match')
-            .map((a) => '${a.label}: ${a.reason}')
-            .toList(growable: false);
-        showSnack(
-          context,
-          reasons.isEmpty
-              ? 'No downloadable source for this episode in ${widget.module.name}.'
-              : 'No plugin returned a source:\n${reasons.join('\n')}',
-        );
+            .map((a) => a.reason)
+            .firstOrNull;
+        showSnack(context, shortDownloadReason(attemptReason));
         return;
       }
       _SourceChoice? choice;
@@ -878,7 +888,7 @@ class _DetailScreenState extends State<DetailScreen> {
     } on Object catch (error) {
       if (!mounted) return;
       setState(() => _busy = false);
-      showSnack(context, error.toString());
+      showSnack(context, shortDownloadReason(error));
     }
   }
 

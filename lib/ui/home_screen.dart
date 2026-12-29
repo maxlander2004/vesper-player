@@ -14,6 +14,7 @@ import '../core/plugin/home_cache.dart';
 import '../core/plugin/plugin.dart';
 import '../core/plugin/plugin_manager.dart';
 import '../core/plugin/stremio_addon.dart';
+import 'cached_image.dart';
 import 'detail_screen.dart';
 import 'player_screen.dart';
 import 'floating_plugin_switcher.dart';
@@ -109,6 +110,8 @@ class _HomeScreenState extends State<HomeScreen>
     final token = ++_loadToken;
     final manager = context.read<PluginManager>();
     final state = context.read<AppState>();
+    await state.ensureSourcesLoaded();
+    if (!mounted) return;
     unawaited(state.reloadContinueWatching());
     final activeId = manager.active?.id;
     final cacheKey = activeId;
@@ -1574,12 +1577,11 @@ class _HeroState extends State<_Hero> {
                 fit: StackFit.expand,
                 children: [
                   if (image != null && image.isNotEmpty)
-                    Image.network(
-                      image,
+                    CachedPosterImage(
+                      url: image,
+                      title: item.title,
                       fit: BoxFit.cover,
                       cacheWidth: 1080,
-                      errorBuilder: (_, __, ___) =>
-                          Container(color: const Color(0xFF1C1E27)),
                     )
                   else
                     Container(color: const Color(0xFF1C1E27)),

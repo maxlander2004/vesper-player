@@ -9,11 +9,31 @@ import '../plugin/module_plugin.dart';
 import '../plugin/plugin.dart';
 import '../plugin/stremio_plugin.dart';
 
-/// A plugin search is given this long before one retry is attempted.
-const Duration kSearchTimeout = Duration(seconds: 10);
+/// A plugin search is given this long. A module that takes longer is dropped
+/// from this search instead of holding the rest back. A slow host must never
+/// make the whole search wait for it.
+const Duration kSearchTimeout = Duration(seconds: 8);
 
 /// How many plugins are queried at the same time.
 const int kSearchParallelism = 4;
+
+/// Runs module search tasks in parallel and delivers each result the moment it
+/// is ready. A task that takes longer than [timeout] is dropped from this
+/// search so it cannot hold the other modules back.
+Future<void> runParallelSearchTasks<T>(
+  Iterable<Future<T> Function()> tasks, {
+  required void Function(T value) onResult,
+  required void Function(Object error) onError,
+  Duration timeout = kSearchTimeout,
+}) async {
+  await Future.wait(tasks.map((task) async {
+    try {
+      onResult(await task().timeout(timeout));
+    } on Object catch (e) {
+      onError(e);
+    }
+  }));
+}
 
 /// One page of results from a single plugin.
 class PluginSearchPage {
@@ -66,6 +86,7 @@ class SearchEngine {
     required String query,
     required Set<String> selectedPlugins,
     required Set<String> selectedTypes,
+    String? preferredPluginId,
     required void Function(String pluginId, PluginSearchPage page) onPage,
     required void Function(String pluginId, Object error) onError,
   }) async {
@@ -102,8 +123,16 @@ class SearchEngine {
       candidates = beforeType; // fallback
     }
 
-    // Sort A-Z.
-    candidates.sort((a, b) => a.name.compareTo(b.name));
+    // The source selected in the switcher answers first; the rest stream in
+    // as they answer. Inside each group, sort A-Z.
+    candidates.sort((a, b) {
+      if (preferredPluginId != null) {
+        final ap = a.id == preferredPluginId ? 0 : 1;
+        final bp = b.id == preferredPluginId ? 0 : 1;
+        if (ap != bp) return ap - bp;
+      }
+      return a.name.compareTo(b.name);
+    });
 
     // Every candidate plugin is searched. They run a few at a time because
     // each keeps its own WebView alive; results still stream in per plugin.
@@ -151,7 +180,7 @@ class SearchEngine {
     final token = SearchCancelToken();
     _pluginTokens[plugin.id] = token;
     try {
-      final items = await _searchWithRetry(searchId, plugin, query, page);
+      final items = await _searchWithRetry(plugin, query, page);
       if (searchId != _activeSearchId) return;
       if (token.isCancelled) return;
       onPage(
@@ -176,22 +205,13 @@ class SearchEngine {
   /// One automatic retry after a per-plugin timeout, so a single slow host
   /// cannot hold a plugin's block open for half a minute.
   Future<List<MediaItem>> _searchWithRetry(
-    int searchId,
     Plugin plugin,
     String query,
     int page,
   ) async {
-    try {
-      return await plugin
-          .search(query, page: page)
-          .timeout(kSearchTimeout);
-    } on Object {
-      // Never spend a second attempt on a search the user has moved past.
-      if (searchId != _activeSearchId) rethrow;
-      return await plugin
-          .search(query, page: page)
-          .timeout(kSearchTimeout);
-    }
+    // A module that takes over 8 s is dropped from this search. Do not retry
+    // it: the other modules already answered and the slow one only adds wait.
+    return plugin.search(query, page: page).timeout(kSearchTimeout);
   }
 
   /// Loads the next page for a single plugin. Returns null if already loading (double-tap lock).

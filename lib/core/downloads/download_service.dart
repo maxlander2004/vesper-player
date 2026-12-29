@@ -18,6 +18,7 @@ import '../torrent/torrent_tracker.dart';
 import '../feature_flags.dart';
 import '../log.dart';
 import '../models.dart';
+import '../media_helpers.dart';
 import 'download_notifications.dart';
 import 'free_space.dart';
 import 'hls_variant_choice.dart';
@@ -86,14 +87,10 @@ class _SegmentFailure implements Exception {
         text.contains('expired');
   }
 
-  /// What the row shows: "piece 143 · HTTP 403".
+  /// What the row shows: a short plain reason, never a raw status code.
   String get short {
-    final bits = <String>[
-      if (piece != null) 'piece $piece',
-      if (status > 0) 'HTTP $status',
-      if (status <= 0 && message.isNotEmpty) message,
-    ];
-    return bits.isEmpty ? 'piece failed' : bits.join(' · ');
+    final reason = shortDownloadReason(message.isEmpty ? 'HTTP $status' : message);
+    return piece == null ? reason : 'piece $piece · $reason';
   }
 
   /// One diagnostics line: piece, host, status, type, bytes, headers, time.
@@ -1358,7 +1355,7 @@ class DownloadService {
     } on Object catch (error) {
       current = current.copyWith(
         status: 'failed',
-        error: _short(error),
+        error: _shortReason(error),
       );
       await _db.updateDownload(current);
     } finally {
@@ -1724,20 +1721,11 @@ class DownloadService {
           entry.copyWith(resumeToken: newMeta, status: 'running'));
     }
 
-    // Handle 200-instead-of-206 while a partial exists: never overwrite.
-    if (existing > 0 && response.statusCode != 206) {
-      // Server did not honor Range. Keep the partial and ask.
-      final reason =
-          'Restart: server returned ${response.statusCode} to a Range request';
-      if (id != null) {
-        await _db.updateDownload(entry.copyWith(
-          status: 'paused',
-          bytesDone: existing,
-          error: 'Waiting - server doesn\'t support resume',
-          debugLog: '${entry.debugLog ?? ''}\n$reason',
-        ));
-      }
-      throw _PauseSignal();
+    // A 200 answer to a Range request means the server is resending the whole
+    // file. HTTP 200 is a success: restart this file from zero instead of
+    // failing or pausing the download.
+    if (existing > 0 && response.statusCode == 200) {
+      existing = 0;
     }
 
     // If the Content-Range TOTAL differs from the stored total, the file changed.
@@ -3199,6 +3187,8 @@ class DownloadService {
     final text = error.toString();
     return text.length <= 180 ? text : '${text.substring(0, 180)}...';
   }
+
+  String _shortReason(Object error) => shortDownloadReason(error);
 
   /// Best-effort migration of legacy (segmented) downloads into a single file.
   /// Only completed rows whose saved path is an .m3u8 index are touched; the
