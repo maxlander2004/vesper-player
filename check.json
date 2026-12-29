@@ -1,10 +1,11 @@
 {
-  "version": "0.5.26",
-  "build": 10409,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.26/Vesper-Player-v0.5.26.apk",
-  "sha256": "9542fa063f72071411acddee394c19e8e33621947b1b5aec80fedd8e909ab560",
-  "sizeBytes": 167684216,
+  "version": "0.5.27",
+  "build": 10410,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.27/Vesper-Player-v0.5.27.apk",
+  "sha256": "4cef190633248da1cf948f17ba453bc96f7f046ca42b6863f5ea36d39ed97d93",
+  "sizeBytes": 167684223,
   "changelog": [
+    "Restore splash duration to 3.2s per spec",
     "Merge remote-tracking branch 'origin/main'",
     "Align smoke test expectations with current UI",
     "Refresh check.json for v0.5.26 [skip ci]",
