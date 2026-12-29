@@ -1,12 +1,15 @@
 {
-  "version": "0.5.24",
-  "build": 10401,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.24/Vesper-Player-v0.5.24.apk",
-  "sha256": "752846a8fd9424c23ef4add15d9c12c1c1d76a4f281ef02126bf344c1e68fca6",
-  "sizeBytes": 166904104,
+  "version": "0.5.26",
+  "build": 10406,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.26/Vesper-Player-v0.5.26.apk",
+  "sha256": "1fb411803ab1a21ee6ade0653f0f7ffb8a6fa3e7479cf7a23e8a409982121bc0",
+  "sizeBytes": 167684225,
   "changelog": [
-    "Vesper Player v0.5.24: light blue caps module headings and plugin source tags",
-    "Refresh check.json for v0.5.23 [skip ci]",
-    "Refresh check.json for v0.5.23 [skip ci]"
+    "Fix shell bottom bar parentheses",
+    "Shorten splash and add safety skip",
+    "Declare splash logo asset in pubspec",
+    "Vesper Player v0.5.26: animated time-aware splash intro",
+    "Vesper Player v0.5.25: instrumentation, remove Home search icon, glass bottom bar",
+    "Refresh check.json for v0.5.24 [skip ci]"
   ]
 }
