@@ -6,6 +6,7 @@ import 'core/deep_link.dart';
 import 'core/db/app_database.dart';
 import 'ui/detail_screen.dart';
 import 'ui/shell.dart';
+import 'ui/splash_screen.dart';
 
 /// Dark by default, with a small accent set borrowed from the catalogue icons:
 /// violet for actions, teal for "downloaded and local".
@@ -41,7 +42,7 @@ class VesperApp extends StatelessWidget {
       ),
       theme: _theme(),
       darkTheme: _theme(),
-      home: const Shell(),
+      home: const _AppRoot(),
       onGenerateRoute: (settings) => _routeFor(context, settings),
     );
   }
@@ -104,6 +105,31 @@ class VesperApp extends StatelessWidget {
       ),
       snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
       listTileTheme: const ListTileThemeData(iconColor: Colors.white70),
+    );
+  }
+}
+
+
+class _AppRoot extends StatefulWidget {
+  const _AppRoot();
+
+  static bool _shown = false;
+
+  @override
+  State<_AppRoot> createState() => _AppRootState();
+}
+
+class _AppRootState extends State<_AppRoot> {
+  bool _showSplash = !_AppRoot._shown;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_showSplash) return const Shell();
+    return SplashScreen(
+      onDone: () {
+        _AppRoot._shown = true;
+        if (mounted) setState(() => _showSplash = false);
+      },
     );
   }
 }

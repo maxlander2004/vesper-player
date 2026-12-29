@@ -21,6 +21,7 @@ import 'modules_screen.dart';
 import 'update_check_row.dart';
 import 'stremio_sources_panel.dart';
 import 'widgets.dart';
+import 'splash_screen.dart';
 
 /// Slider for how many downloads transfer at once (1–8). It keeps the dragged
 /// value locally so the slider follows the finger smoothly and only writes the
@@ -1150,6 +1151,14 @@ class SettingsScreen extends StatelessWidget {
           ),
           const Divider(),
           const SectionHeader('About'),
+          ListTile(
+            title: const Text('Splash preview'),
+            subtitle: const Text('Preview the intro animation.'),
+            trailing: const Icon(Icons.play_circle_outline),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const SplashPreviewScreen()),
+            ),
+          ),
           const Padding(
             padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
             child: Text(
