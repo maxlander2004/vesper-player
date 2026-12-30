@@ -1,12 +1,11 @@
 {
-  "version": "0.5.38",
-  "build": 10423,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.38/Vesper-Player-v0.5.38.apk",
-  "sha256": "3ab0e5eb470fe2b2e64e6fcfa16f4a131e596ad40482a7549d4cdab092ddb2c9",
-  "sizeBytes": 167929980,
+  "version": "0.5.39",
+  "build": 10424,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.39/Vesper-Player-v0.5.39.apk",
+  "sha256": "543ba7f48d432116fa41bdfc1d23e2e24f9d0e18fea00cee99fea6d95e24ff17",
+  "sizeBytes": 168028292,
   "changelog": [
-    "Merge branch 'main' of https://github.com/maxlander2004/vesper-player",
-    "Vesper Player v0.5.38: home retry, playback headers, timing debug, failed-state fix",
-    "Refresh check.json for v0.5.37 [skip ci]"
+    "Vesper Player v0.5.39: unified title matching, episode-exact routing and safer downloads",
+    "Refresh check.json for v0.5.38 [skip ci]"
   ]
 }
