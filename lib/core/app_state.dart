@@ -1016,7 +1016,7 @@ class AppState extends ChangeNotifier {
     bool ok;
     try {
       final sources = await resolveStreams(module, item, null)
-          .timeout(const Duration(seconds: 6));
+          .timeout(const Duration(seconds: 20));
       if (sources.any(streamSourceNeedsAccount)) {
         ok = false;
       } else {

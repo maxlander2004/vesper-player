@@ -416,7 +416,11 @@ class SearchScreenState extends State<SearchScreen> {
       onDrop: (pluginId) {
         if (!mounted || request != _searchRequest) return;
         setState(() {
-          _blocks.remove(pluginId);
+          final block = _blocks[pluginId];
+          if (block != null) {
+            block.loading = true;
+            block.error = null;
+          }
         });
       },
       onPage: (pluginId, page) {
@@ -427,7 +431,10 @@ class SearchScreenState extends State<SearchScreen> {
         if (!mounted || request != _searchRequest) return;
         setState(() {
           _pendingPlugins.remove(pluginId);
-          _blocks.remove(pluginId);
+          final block = _blocks[pluginId] ??= _PluginBlock(name: pluginId);
+          block
+            ..loading = false
+            ..error = _shortError(error);
         });
       },
     );
@@ -504,30 +511,9 @@ class SearchScreenState extends State<SearchScreen> {
       }
     }
     module ??= state.stremioModuleById(pluginId);
-    final visible = <MediaItem>[];
-    var hidden = 0;
-    if (module == null) {
-      visible.addAll(page.items);
-    } else if (isAccountGatedName(module.name, id: module.moduleId)) {
-      // Account-gated modules are refused on use ("needs an account"). They
-      // are not counted as "no stream" and do not increment the hidden line.
-      // Keep their titles out of the list only when clearly unplayable; here
-      // they are hidden without a no-stream count.
-      hidden += 0;
-    } else {
-      final checks = await Future.wait(
-        page.items.map((item) => state.itemHasStream(module!, item)),
-      );
-      for (var i = 0; i < page.items.length; i++) {
-        // Keep the title unless the module clearly answered "no stream".
-        // A timeout, error, cancel or unknown answer keeps it in the results.
-        if (checks[i] == false) {
-          hidden++;
-        } else {
-          visible.add(page.items[i]);
-        }
-      }
-    }
+    // Show the module's rows as soon as it answers. The stream-availability
+    // check runs in the background so a slow module cannot delay the cards.
+    final visible = List<MediaItem>.from(page.items);
     if (!mounted || request != _searchRequest) return;
     setState(() {
       _pendingPlugins.remove(pluginId);
@@ -538,7 +524,6 @@ class SearchScreenState extends State<SearchScreen> {
         ..items = visible
         ..nextPage = page.page + 1
         ..hasMore = page.hasMore;
-      _hiddenStreamCount += hidden;
     });
     for (final item in visible) {
       _seenResults.add(SeenTitle(
@@ -551,6 +536,39 @@ class SearchScreenState extends State<SearchScreen> {
     if (_seenResults.length > 200) {
       _seenResults.removeRange(0, _seenResults.length - 200);
     }
+    if (module != null &&
+        !isAccountGatedName(module.name, id: module.moduleId)) {
+      unawaited(_filterHiddenStreams(request, pluginId, page.items, module));
+    }
+  }
+
+  Future<void> _filterHiddenStreams(
+    int request,
+    String pluginId,
+    List<MediaItem> items,
+    InstalledModule module,
+  ) async {
+    final state = context.read<AppState>();
+    final checks = await Future.wait(
+      items.map((item) => state.itemHasStream(module, item)),
+    );
+    if (!mounted || request != _searchRequest) return;
+    var hidden = 0;
+    final visible = <MediaItem>[];
+    for (var i = 0; i < items.length; i++) {
+      if (checks[i] == false) {
+        hidden++;
+      } else {
+        visible.add(items[i]);
+      }
+    }
+    if (hidden == 0) return;
+    setState(() {
+      final block = _blocks[pluginId];
+      if (block == null) return;
+      block.items = visible;
+      _hiddenStreamCount += hidden;
+    });
   }
 
   Future<void> _retryPlugin(String pluginId) async {
