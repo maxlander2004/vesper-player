@@ -481,6 +481,18 @@ class _DetailScreenState extends State<DetailScreen> {
       }
       if (!mounted) return;
       setState(() => _busy = false);
+      // Stream guard: refuse a stream whose title does not match the opened
+      // title (e.g. a backup module that returned a different film). Throw
+      // the stream away and fall through to the no-stream message instead of
+      // ever sending the wrong movie to the player.
+      if (!streamTitlesMatch(
+        widget.item.title,
+        playItem.title,
+        openedYear: _detail?.year ?? _yearFromPayload(widget.item),
+        streamYear: _yearFromPayload(playItem),
+      )) {
+        rawSources = const <StreamSource>[];
+      }
       if (rawSources.any(streamSourceNeedsAccount)) {
         final moduleName = moduleDisplayName(
           (routed?.module ?? widget.module).name,
@@ -503,24 +515,6 @@ class _DetailScreenState extends State<DetailScreen> {
             season: episode?.season,
             episode: episode?.number,
           ),
-        );
-        return;
-      }
-      // Stream guard: refuse a stream whose title does not match the opened
-      // title (e.g. a backup module that returned a different film).
-      if (!streamTitlesMatch(
-        widget.item.title,
-        playItem.title,
-        openedYear: _detail?.year ?? _yearFromPayload(widget.item),
-        streamYear: _yearFromPayload(playItem),
-      )) {
-        final moduleName = moduleDisplayName(
-          playModule.name,
-          version: playModule.version,
-        );
-        showSnack(
-          context,
-          wrongTitleMessage(moduleName, playItem.title),
         );
         return;
       }

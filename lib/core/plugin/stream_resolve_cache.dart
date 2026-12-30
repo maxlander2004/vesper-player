@@ -20,10 +20,11 @@ class StreamResolveCache {
     required String pluginId,
     required String itemId,
     String? episodeId,
+    String title = '',
     String quality = 'auto',
     String audio = '',
   }) =>
-      '$pluginId|$itemId|${episodeId ?? ''}|$quality|$audio';
+      '$pluginId|$itemId|$title|${episodeId ?? ''}|$quality|$audio';
 
   /// A still-fresh cached answer, or null.
   List<StreamSource>? cached(String key) {
@@ -40,6 +41,7 @@ class StreamResolveCache {
     required String pluginId,
     required String itemId,
     String? episodeId,
+    String title = '',
     String quality = 'auto',
     String audio = '',
     bool refresh = false,
@@ -49,6 +51,7 @@ class StreamResolveCache {
       pluginId: pluginId,
       itemId: itemId,
       episodeId: episodeId,
+      title: title,
       quality: quality,
       audio: audio,
     );

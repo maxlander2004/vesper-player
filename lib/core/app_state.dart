@@ -993,6 +993,7 @@ class AppState extends ChangeNotifier {
       pluginId: module.moduleId,
       itemId: item.id,
       episodeId: episode?.id,
+      title: item.title,
       quality: defaultQuality,
       refresh: refresh,
       load: load,
@@ -1008,7 +1009,7 @@ class AppState extends ChangeNotifier {
   /// from search.
   Future<bool> itemHasStream(InstalledModule module, MediaItem item) async {
     if (isAccountGatedName(module.name, id: module.moduleId)) return false;
-    final key = '${module.moduleId}|${item.id}';
+    final key = '${module.moduleId}|${item.id}|${item.title}';
     if (streamAvailability.containsKey(key)) {
       return streamAvailability[key]!;
     }
