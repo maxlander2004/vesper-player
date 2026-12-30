@@ -1,13 +1,12 @@
 {
-  "version": "0.5.36",
-  "build": 10421,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.36/Vesper-Player-v0.5.36.apk",
-  "sha256": "ccd60a47d17474a04afc317a72cc69218a3d749616d955470703ba14964c7793",
-  "sizeBytes": 167929989,
+  "version": "0.5.37",
+  "build": 10422,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.37/Vesper-Player-v0.5.37.apk",
+  "sha256": "1ef5eedcb99013395200bbd4b919ea377e4a2ce3333ab1dda00575ee67ac6681",
+  "sizeBytes": 167929985,
   "changelog": [
     "Merge branch 'main' of https://github.com/maxlander2004/vesper-player",
-    "Vesper Player v0.5.36: keep slow modules visible and show results as they answer",
-    "Refresh check.json for v0.5.35 [skip ci]",
-    "Refresh check.json for v0.5.35 [skip ci]"
+    "Vesper Player v0.5.37: audit report and version bump",
+    "Refresh check.json for v0.5.36 [skip ci]"
   ]
 }
