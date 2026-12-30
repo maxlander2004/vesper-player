@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 
 import 'models.dart';
+import 'title_matcher.dart';
 
 /// A live channel that shows no picture after this long is treated as dead.
 const Duration kLiveStallTimeout = Duration(seconds: 15);
@@ -207,12 +208,19 @@ bool isJunkDownloadSize(int bytes, {required bool isMovie}) {
 
 /// True when the matched source title does not match the requested title.
 bool downloadTitleMismatch(DownloadMatchInfo info) {
-  final detail = _normalizeTitle(info.detailTitle);
-  final source = _normalizeTitle(info.sourceTitle);
-  if (detail.isEmpty || source.isEmpty) return false;
-  if (detail == source) return false;
-  if (source.contains(detail) || detail.contains(source)) return false;
-  return true;
+  final detail = info.detailTitle ?? '';
+  final source = info.sourceTitle ?? '';
+  if (normalizeTitle(detail).isEmpty || normalizeTitle(source).isEmpty) {
+    return true;
+  }
+  return !titlesSame(
+    detail,
+    source,
+    yearA: info.detailYear,
+    yearB: info.sourceYear,
+    typeA: info.detailType,
+    typeB: info.sourceType,
+  );
 }
 
 /// Short reason when a download source must be refused, or null when it is
@@ -324,8 +332,7 @@ String formatRuntimeMinutes(int? minutes) {
 }
 
 /// Normalises a title for comparison: lower case, punctuation removed.
-String normalizeStreamTitle(String value) =>
-    value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+String normalizeStreamTitle(String value) => normalizeTitle(value);
 
 /// True when the stream's title matches the title the user opened. Case and
 /// punctuation are ignored; containment counts as a match so a slightly longer
@@ -335,15 +342,17 @@ bool streamTitlesMatch(
   String streamTitle, {
   int? openedYear,
   int? streamYear,
+  String? openedType,
+  String? streamType,
 }) {
-  final a = normalizeStreamTitle(openedTitle);
-  final b = normalizeStreamTitle(streamTitle);
-  if (a.isEmpty || b.isEmpty) return true;
-  var ok = a == b || a.contains(b) || b.contains(a);
-  if (ok && openedYear != null && streamYear != null) {
-    if ((openedYear - streamYear).abs() > 1) ok = false;
-  }
-  return ok;
+  return titlesSame(
+    openedTitle,
+    streamTitle,
+    yearA: openedYear,
+    yearB: streamYear,
+    typeA: openedType,
+    typeB: streamType,
+  );
 }
 
 /// Aliases kept for callers that use a different name.

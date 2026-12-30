@@ -102,6 +102,7 @@ class PlayerScreen extends StatefulWidget {
     this.episodeIndex,
     this.sources,
     this.sourceIndex,
+    this.initialResumeMs,
     this.liveStreamUrls,
     this.liveStreamHeaders,
   });
@@ -117,6 +118,9 @@ class PlayerScreen extends StatefulWidget {
   final int? episodeIndex;
   final List<StreamSource>? sources;
   final int? sourceIndex;
+
+  /// Resume position passed by Continue Watching, so a backup source keeps it.
+  final int? initialResumeMs;
 
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
@@ -1320,7 +1324,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       _sawVideo = false;
       final resume = _isLive
           ? null
-          : await _state.resumeFor(widget.module.moduleId, _itemId);
+          : (widget.initialResumeMs ?? await _state.resumeFor(widget.module.moduleId, _itemId));
       final playbackUrl = await _torrentPlaybackUrl(_source);
       final headers = playbackHeaders(
         _source.isTorrent ? const <String, String>{} : _source.headers,

@@ -647,6 +647,24 @@ jobs:
           name: v${{ steps.version.outputs.version }}
           make_latest: true
           generate_release_notes: true
+          body: |
+            Vesper Player v${{ steps.version.outputs.version }}
+
+            Merges `fix/title-episode-matching` and `fix/matching-downloads` into `main`:
+            one shared title matcher, season+number episode routing, one resolve
+            call with a 120 s wait for a late source, download row identity,
+            episode-aware delete, link refresh, bulk backup matcher, "Not verified"
+            for failed probes, and Continue Watching backup routing with season,
+            episode and saved position.
+
+            The max-modules side is already on `main` (commit `28683e2`): slow
+            modules stay visible, Tubi Home returns rows, providers that block are
+            shown as "Provider is busy, try again.", and the shared search ranker
+            no longer deletes results.
+
+            ## Checks
+            - `flutter test`: all tests pass
+            - `flutter analyze`: no errors
           files: |
             dist/*.apk
             dist/SHA256SUMS

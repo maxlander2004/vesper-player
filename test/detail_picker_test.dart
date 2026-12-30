@@ -113,7 +113,7 @@ void main() {
     expect(find.text('Sizes are final.'), findsOneWidget);
   });
 
-  testWidgets('a failed probe hides the quality', (tester) async {
+  testWidgets('a failed probe shows Not verified and stays selectable', (tester) async {
     SourceInfoService.instance.debugSetResult(
       _source('720p').url,
       '720p',
@@ -128,8 +128,62 @@ void main() {
     );
     await _pumpSheet(tester, [_source('720p')]);
 
-    expect(find.text('720p'), findsNothing);
-    expect(find.text('Unavailable'), findsNothing);
+    expect(find.text('720p'), findsOneWidget);
+    expect(find.text('Not verified'), findsOneWidget);
+    final tile = tester.widget<ListTile>(find.byType(ListTile).first);
+    expect(tile.onTap, isNotNull);
+  });
+
+  testWidgets('a failed probe with a real file stays visible and selectable',
+      (tester) async {
+    final source = _source('720p');
+    SourceInfoService.instance.debugSetResult(
+      source.url,
+      '720p',
+      const ProbeResult(
+        total: 0,
+        isEstimate: false,
+        source: 'none',
+        debugLog: '',
+        status: 'unreachable',
+        reason: 'Probe failed',
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: FilledButton(
+                onPressed: () => showModalBottomSheet<void>(
+                  context: context,
+                  builder: (_) => SourcePickerSheet(
+                    sources: [source],
+                    pluginId: 'test',
+                    defaultQuality: 'auto',
+                    directQualityPicker: true,
+                    autoPopSingleQuality: false,
+                  ),
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(find.text('720p'), findsOneWidget);
+    expect(find.text('Not verified'), findsOneWidget);
+
+    final tile = tester.widget<ListTile>(find.byType(ListTile).first);
+    expect(tile.onTap, isNotNull);
+    await tester.tap(find.byType(ListTile).first);
+    await tester.pumpAndSettle();
+    // The choice was accepted and the sheet closed.
+    expect(find.text('Not verified'), findsNothing);
+    expect(find.text('Open'), findsOneWidget);
   });
 
   testWidgets('a real stream with an unreadable size stays tappable', (tester) async {

@@ -11,6 +11,7 @@ import '../core/app_state.dart';
 import '../core/deep_link.dart';
 import '../core/db/app_database.dart';
 import '../core/models.dart';
+import '../core/title_matcher.dart';
 import '../core/media_helpers.dart';
 import '../core/module/module_runtime.dart';
 import '../core/module/network_health.dart';
@@ -39,10 +40,19 @@ bool _showAllStremioQualities(BuildContext context) {
 }
 
 class DetailScreen extends StatefulWidget {
-  const DetailScreen({super.key, required this.module, required this.item});
+  const DetailScreen({
+    super.key,
+    required this.module,
+    required this.item,
+    this.onOpenPlayer,
+  });
 
   final InstalledModule module;
   final MediaItem item;
+
+  /// Test seam: when set, Play hands the built player screen to this callback
+  /// instead of pushing a native player route.
+  final void Function(PlayerScreen screen)? onOpenPlayer;
 
   @override
   State<DetailScreen> createState() => _DetailScreenState();
@@ -162,28 +172,66 @@ class _DetailScreenState extends State<DetailScreen> {
 
   Future<void> _tryAnotherSource() async {
     final state = context.read<AppState>();
-    final title = widget.item.title;
-    InstalledModule? bestModule;
-    MediaItem? bestItem;
+    final wanted = TitleIdentity.fromMediaItem(
+      widget.item,
+      type: widget.module.contentType,
+    );
+    final query = cleanModuleQuery(stripYearFromTitle(widget.item.title));
+    final candidates = <({InstalledModule module, MediaItem item})>[];
     for (final m in state.enabledModules
         .where((m) => m.moduleId != widget.module.moduleId)) {
       try {
-        final items = await state.withRuntime(m, (r) => r.search(title));
-        if (items.isNotEmpty) {
-          bestModule = m;
-          bestItem = items.first;
-          break;
+        final items = await state.withRuntime(m, (r) => r.search(query));
+        for (final item in items) {
+          final candidate = TitleIdentity.fromMediaItem(
+            item,
+            type: m.contentType,
+          );
+          if (sameTitle(wanted, candidate)) {
+            candidates.add((module: m, item: item));
+          }
         }
-      } on Exception catch (error) { debugPrint('detail_screen: search backup module: $error'); }
+      } on Exception catch (error) {
+        debugPrint('detail_screen: search backup module: $error');
+      }
     }
     if (!mounted) return;
-    if (bestModule == null || bestItem == null) {
+    if (candidates.isEmpty) {
       showSnack(context, 'No other source found for this title.');
       return;
     }
+    final picked = candidates.length == 1
+        ? candidates.first
+        : await showModalBottomSheet<({InstalledModule module, MediaItem item})>(
+            context: context,
+            showDragHandle: true,
+            builder: (sheetContext) => SafeArea(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(20, 4, 20, 8),
+                    child: Text('Choose the exact title'),
+                  ),
+                  for (final c in candidates)
+                    ListTile(
+                      title: Text(c.item.title),
+                      subtitle: Text([
+                        if (TitleIdentity.fromMediaItem(c.item).year != null)
+                          '${TitleIdentity.fromMediaItem(c.item).year}',
+                        c.module.contentType,
+                        c.module.name,
+                      ].join(' · ')),
+                      onTap: () => Navigator.of(sheetContext).pop(c),
+                    ),
+                ],
+              ),
+            ),
+          );
+    if (picked == null || !mounted) return;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
-        builder: (_) => DetailScreen(module: bestModule!, item: bestItem!),
+        builder: (_) => DetailScreen(module: picked.module, item: picked.item),
       ),
     );
   }
@@ -386,15 +434,10 @@ class _DetailScreenState extends State<DetailScreen> {
   ) async {
     final state = context.read<AppState>();
     await state.ensureSourcesLoaded();
-    var       primary = await state
+    var primary = await state
         .resolveStreams(widget.module, item, episode)
-        .timeout(const Duration(seconds: 15), onTimeout: () => const <StreamSource>[]);
-    if (primary.isEmpty) {
-      // One fresh resolve with a new link before giving up on a slow module.
-      primary = await state
-        .resolveStreams(widget.module, item, episode, refresh: true)
-        .timeout(const Duration(seconds: 15), onTimeout: () => const <StreamSource>[]);
-    }
+        .timeout(const Duration(seconds: 120),
+            onTimeout: () => const <StreamSource>[]);
     primary = primary.where((s) => !isUnplayableLink(s.url)).toList(growable: false);
     final distinctQualities = primary
         .map((s) => s.quality.trim().toLowerCase())
@@ -446,6 +489,7 @@ class _DetailScreenState extends State<DetailScreen> {
       String? routedLabel;
       String? routedReason;
       RoutedSources? routed;
+      Episode? playEpisode = episode;
       var stillTimer = Timer(const Duration(seconds: 12), () {
         if (mounted && _busy) setState(() => _busyLabel = 'Still trying…');
       });
@@ -467,12 +511,16 @@ class _DetailScreenState extends State<DetailScreen> {
         routed = await state.router.routeSources(
           _detail?.title ?? widget.item.title,
           episodeNumber: episode?.number,
+          seasonNumber: episode?.season,
+          year: _detail?.year ?? _yearFromPayload(widget.item),
+          type: widget.module.contentType,
           scope: state.downloadPluginScope,
         );
         if (routed != null && routed.sources.isNotEmpty) {
           rawSources = routed.sources;
           playModule = routed.module;
           playItem = routed.item;
+          if (routed.episode != null) playEpisode = routed.episode;
           if (routed.usedFallback) {
             routedLabel = routed.label;
             routedReason = routed.primaryReason;
@@ -485,12 +533,16 @@ class _DetailScreenState extends State<DetailScreen> {
       // title (e.g. a backup module that returned a different film). Throw
       // the stream away and fall through to the no-stream message instead of
       // ever sending the wrong movie to the player.
-      if (!streamTitlesMatch(
-        widget.item.title,
-        playItem.title,
-        openedYear: _detail?.year ?? _yearFromPayload(widget.item),
-        streamYear: _yearFromPayload(playItem),
-      )) {
+      if (routed != null &&
+          playItem.id != widget.item.id &&
+          !streamTitlesMatch(
+            widget.item.title,
+            playItem.title,
+            openedYear: _detail?.year ?? _yearFromPayload(widget.item),
+            streamYear: _yearFromPayload(playItem),
+            openedType: widget.module.contentType,
+            streamType: routed.module.contentType,
+          )) {
         rawSources = const <StreamSource>[];
       }
       if (rawSources.any(streamSourceNeedsAccount)) {
@@ -555,23 +607,25 @@ class _DetailScreenState extends State<DetailScreen> {
           'Using $routedLabel (plugin failed: $routedReason)',
         );
       }
+      final player = PlayerScreen(
+        module: playModule,
+        item: playItem,
+        episode: playEpisode,
+        source: picked,
+        sources: sources,
+        sourceIndex: sources.indexOf(picked),
+        episodes: playModule.moduleId == widget.module.moduleId
+            ? _detail?.episodes
+            : null,
+        episodeIndex:
+            playModule.moduleId == widget.module.moduleId ? epIndex : null,
+      );
+      if (widget.onOpenPlayer != null) {
+        widget.onOpenPlayer!(player);
+        return;
+      }
       await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => PlayerScreen(
-            module: playModule,
-            item: playItem,
-            episode:
-                playModule.moduleId == widget.module.moduleId ? episode : null,
-            source: picked,
-            sources: sources,
-            sourceIndex: sources.indexOf(picked),
-            episodes: playModule.moduleId == widget.module.moduleId
-                ? _detail?.episodes
-                : null,
-            episodeIndex:
-                playModule.moduleId == widget.module.moduleId ? epIndex : null,
-          ),
-        ),
+        MaterialPageRoute<void>(builder: (_) => player),
       );
     } on Object catch (error) {
       if (!mounted) return;
@@ -888,6 +942,9 @@ class _DetailScreenState extends State<DetailScreen> {
         routed = await state.router.routeSources(
           _detail?.title ?? widget.item.title,
           episodeNumber: episode.number,
+          seasonNumber: episode.season,
+          year: _detail?.year ?? _yearFromPayload(widget.item),
+          type: widget.module.contentType,
           scope: state.downloadPluginScope,
         );
         if (routed != null && routed.sources.isNotEmpty) {
@@ -922,15 +979,19 @@ class _DetailScreenState extends State<DetailScreen> {
       final detailTitle = _detail?.title ?? widget.item.title;
       // Stream guard: refuse a download whose source title differs from the
       // opened title.
-      if (!streamTitlesMatch(
-        detailTitle,
-        queueItem.title,
-        openedYear: _detail?.year ?? _yearFromPayload(widget.item),
-        streamYear: _yearFromPayload(queueItem),
-      )) {
+      if (routed != null &&
+          queueItem.id != widget.item.id &&
+          !streamTitlesMatch(
+            detailTitle,
+            queueItem.title,
+            openedYear: _detail?.year ?? _yearFromPayload(widget.item),
+            streamYear: _yearFromPayload(queueItem),
+            openedType: widget.module.contentType,
+            streamType: routed.module.contentType,
+          )) {
         final moduleName = moduleDisplayName(
-          (routed?.module ?? widget.module).name,
-          version: (routed?.module ?? widget.module).version,
+          routed.module.name,
+          version: routed.module.version,
         );
         showSnack(
           context,
@@ -990,7 +1051,12 @@ class _DetailScreenState extends State<DetailScreen> {
       if (!await _confirmSpace(choice.probe?.total ?? 0) || !mounted) return;
       await state.queueDownload(
         moduleId: chosenPluginId ?? widget.module.moduleId,
-        itemId: '${queueItem.id}:${episode.id}',
+        itemId: '${queueItem.id}:${episode.id}${choice.source.isDub ? ':dub' : ''}',
+        libraryItemId: queueItem.id,
+        episodeId: episode.id,
+        season: episode.season,
+        episodeNumber: episode.number,
+        audio: choice.source.audio,
         title: '${_detail?.title ?? widget.item.title} - ${episode.title}${choice.source.isDub ? ' · Dub' : ''}',
         source: choice.source,
         poster: _detail?.backdrop ?? widget.item.poster,
@@ -1176,14 +1242,16 @@ class _DetailScreenState extends State<DetailScreen> {
     );
   }
 
-  Future<List<(Episode, List<StreamSource>)>> _resolveSourcesParallel(
+  Future<List<(Episode, List<StreamSource>, InstalledModule, MediaItem)>>
+      _resolveSourcesParallel(
     List<Episode> episodes,
     int limit,
   ) async {
     final state = context.read<AppState>();
-    final results = List<(Episode, List<StreamSource>)>.generate(
+    final results =
+        List<(Episode, List<StreamSource>, InstalledModule, MediaItem)>.generate(
       episodes.length,
-      (i) => (episodes[i], const <StreamSource>[]),
+      (i) => (episodes[i], const <StreamSource>[], widget.module, widget.item),
     );
     if (episodes.isEmpty) return results;
     var next = 0;
@@ -1193,17 +1261,30 @@ class _DetailScreenState extends State<DetailScreen> {
         if (index >= episodes.length) return;
         final episode = episodes[index];
         var sources = await _sourcesWithRetry(widget.item, episode);
+        var useModule = widget.module;
+        var useItem = widget.item;
         if (sources.isEmpty && state.backupPlugins) {
           final routed = await state.router.routeSources(
             _detail?.title ?? widget.item.title,
             episodeNumber: episode.number,
+            seasonNumber: episode.season,
+            year: _detail?.year ?? _yearFromPayload(widget.item),
+            type: widget.module.contentType,
             scope: state.downloadPluginScope,
           );
           if (routed != null && routed.sources.isNotEmpty) {
-            sources = routed.sources;
+            final wanted = TitleIdentity.fromMediaItem(widget.item,
+                type: widget.module.contentType);
+            final got =
+                TitleIdentity.fromMediaItem(routed.item, type: routed.module.contentType);
+            if (sameTitle(wanted, got)) {
+              sources = routed.sources;
+              useModule = routed.module;
+              useItem = routed.item;
+            }
           }
         }
-        results[index] = (episode, sources);
+        results[index] = (episode, sources, useModule, useItem);
       }
     }
 
@@ -1309,7 +1390,7 @@ class _DetailScreenState extends State<DetailScreen> {
       final wantedHeight = parseRequestedHeight(quality);
       var switched = 0;
       var unverified = 0;
-      for (final (episode, rawSources) in resolved) {
+      for (final (episode, rawSources, sourceModule, sourceItem) in resolved) {
         if (rawSources.isEmpty) {
           skipped++;
           continue;
@@ -1338,12 +1419,17 @@ class _DetailScreenState extends State<DetailScreen> {
           if (chosenHeight <= 0) episodeUnverified = true;
           try {
             await state.queueDownload(
-              moduleId: widget.module.moduleId,
-              itemId: '${widget.item.id}:${episode.id}${variant.keySuffix}',
+              moduleId: sourceModule.moduleId,
+              itemId: '${sourceItem.id}:${episode.id}${variant.keySuffix}',
+              libraryItemId: sourceItem.id,
+              episodeId: episode.id,
+              season: episode.season,
+              episodeNumber: episode.number,
+              audio: chosen.audio,
               title: '${detail.title} - ${episode.title}${variant.titleSuffix}',
               source: chosen,
-              poster: detail.backdrop ?? widget.item.poster,
-              payload: jsonEncode(widget.item.toJson()),
+              poster: detail.backdrop ?? sourceItem.poster,
+              payload: jsonEncode(sourceItem.toJson()),
               quality: quality == 'smallest'
                   ? 'smallest'
                   : (chosenHeight > 0
@@ -2421,6 +2507,7 @@ class _QualityEntry {
     required this.isEstimate,
     required this.loading,
     required this.available,
+    this.notVerified = false,
     this.audioTag,
   });
 
@@ -2431,6 +2518,7 @@ class _QualityEntry {
   final bool isEstimate;
   final bool loading;
   final bool available;
+  final bool notVerified;
   final String? audioTag;
 }
 
@@ -2504,33 +2592,9 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
   }
 
   Future<String> _dedupeKey(StreamSource source) async {
-    final host = Uri.tryParse(source.url)?.host ?? '';
-    if (!source.isHls) return '$host|${source.url}';
-    try {
-      final dio = Dio(BaseOptions(
-        connectTimeout: const Duration(seconds: 6),
-        receiveTimeout: const Duration(seconds: 6),
-        followRedirects: true,
-      ));
-      final response = await dio.get<String>(
-        source.url,
-        options: Options(
-          responseType: ResponseType.plain,
-          headers: source.headers,
-          validateStatus: (status) => status != null && status < 500,
-        ),
-      );
-      final text = response.data ?? '';
-      if (text.contains('#EXT-X-STREAM-INF')) {
-        final variants = parseHlsVariants(text);
-        final signature =
-            variants.map((v) => '${v.height}x${v.bandwidth}').join(',');
-        return '$host|$signature';
-      }
-      return '$host|${text.hashCode}';
-    } on Exception catch (error) { debugPrint('detail_screen: compute source signature: $error');
-      return '$host|${source.url}';
-    }
+    // Merge only the exact same URL. Two different servers on one host can
+    // expose the same quality ladder and are still two separate sources.
+    return source.url.trim();
   }
 
   Future<void> _prepareRow(_PickerRow row) async {
@@ -3163,10 +3227,9 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
       if (matches.isEmpty) continue;
       final row = _bestRowIn(matches, q);
       final probe = row.resultFor(q);
-      // Hide qualities whose probe failed; never show an "Unavailable" row.
-      if (probe != null && !probe.ok && !row.loading) continue;
+      final notVerified = probe != null && !probe.ok && !row.loading;
       var loading = row.loading && probe == null;
-      var available = probe == null || probe.ok == true;
+      var available = probe == null || probe.ok == true || notVerified;
       var total = probe?.hasSize == true ? probe!.total : 0;
       var estimate = probe?.isEstimate ?? false;
       String? audioTag;
@@ -3199,6 +3262,7 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
         isEstimate: estimate,
         loading: loading,
         available: available,
+        notVerified: notVerified,
         audioTag: audioTag,
       ));
     }
@@ -3253,6 +3317,7 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
   }
 
   String _entrySizeText(_QualityEntry entry) {
+    if (entry.notVerified) return 'Not verified';
     if (!entry.available) return 'Unavailable';
     if (entry.total <= 0) return 'Quality unknown';
     return '${entry.isEstimate ? '~' : ''}${formatBytes(entry.total)}';

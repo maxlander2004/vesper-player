@@ -30,6 +30,7 @@ import 'module/webview_runtime.dart';
 import 'plugin/home_cache.dart';
 import 'plugin/plugin.dart';
 import 'plugin/plugin_router.dart';
+import 'title_matcher.dart';
 import 'plugin/stremio_addon.dart';
 import 'plugin/stremio_runtime.dart';
 import 'plugin/stremio_service.dart';
@@ -539,6 +540,9 @@ class AppState extends ChangeNotifier {
   Future<RoutedSources?> routeStremioSources(
     String query, {
     int? episodeNumber,
+    int? seasonNumber,
+    int? year,
+    String? type,
     String scope = 'primary',
   }) async {
     final home = stremioHomeSources;
@@ -550,18 +554,21 @@ class AppState extends ChangeNotifier {
     for (final source in pool) {
       try {
         final items = await stremio
-            .search(source: source, query: query)
+            .search(source: source, query: cleanModuleQuery(query))
             .timeout(const Duration(seconds: 12));
         MediaItem? best;
-        var bestScore = 0.0;
+        final wanted = TitleIdentity(
+          title: stripYearFromTitle(query),
+          year: year ?? yearFromTitle(query),
+          type: type,
+        );
         for (final item in items) {
-          final score = titleSimilarity(query, item.title);
-          if (score > bestScore) {
-            best = item;
-            bestScore = score;
-          }
+          final candidate = TitleIdentity.fromMediaItem(item, type: type);
+          if (!sameTitle(wanted, candidate)) continue;
+          best = item;
+          break;
         }
-        if (best == null || bestScore < 0.25) continue;
+        if (best == null) continue;
         final runtime = StremioModuleRuntime(
           addon: source,
           service: stremio,
@@ -574,8 +581,12 @@ class AppState extends ChangeNotifier {
               .detail(best)
               .timeout(const Duration(seconds: 12));
           episode = detail.episodes
-              .where((e) => e.number == episodeNumber)
+              .where((e) =>
+                  e.number == episodeNumber &&
+                  (seasonNumber == null ||
+                      sameEpisode(e, seasonNumber, episodeNumber)))
               .firstOrNull;
+          if (episode == null) continue;
         }
         final sources = await runtime
             .sources(best, episode: episode)
@@ -588,6 +599,7 @@ class AppState extends ChangeNotifier {
           usedFallback: true,
           primaryReason: 'module plugins gave no stream',
           attempts: const <PluginAttempt>[],
+          episode: episode,
         );
       } on Object catch (e, s) {
         AppLog.caught('route a Stremio add-on', e, s);
@@ -972,7 +984,9 @@ class AppState extends ChangeNotifier {
           // Some film modules model the title as one episode but resolve the
           // stream from the title page. If the episode href gives nothing,
           // retry with the item href before declaring the plugin empty.
-          if (episode != null) {
+          if (episode != null &&
+              normalizeMediaType(TitleIdentity.fromMediaItem(item).type) ==
+                  'movie') {
             final titleSources = await runtime.sources(item);
             if (titleSources.isNotEmpty) {
               return List<StreamSource>.from(titleSources);
@@ -1255,6 +1269,11 @@ class AppState extends ChangeNotifier {
     required StreamSource source,
     String? poster,
     String? payload,
+    String? libraryItemId,
+    String? episodeId,
+    int? season,
+    int? episodeNumber,
+    String? audio,
     String? quality,
     ProbeResult? probe,
     List<StreamSource> altSources = const [],
@@ -1289,6 +1308,11 @@ class AppState extends ChangeNotifier {
         wifiOnly: wifiOnly,
         poster: poster,
         payload: payload ?? '{}',
+        itemId: libraryItemId ?? '',
+        episodeId: episodeId ?? '',
+        season: season,
+        episodeNumber: episodeNumber,
+        audio: audio ?? '',
         probe: probe,
         altSources: altSources,
         chosenPluginId: chosenPluginId,
@@ -1420,25 +1444,36 @@ class AppState extends ChangeNotifier {
       final item = MediaItem.fromJson(Map<String, dynamic>.from(decoded));
       final runtime = await runtimeFor(module);
       Episode? episode;
-      if (StremioRef.isModuleId(module.moduleId)) {
-        // Key shape: `<moduleId>:<composite item id>:<episode id>`.
-        final marker = '${entry.moduleId}:${item.id}:';
-        if (entry.key.startsWith(marker)) {
-          final epId = entry.key.substring(marker.length);
-          if (epId.isNotEmpty) episode = Episode(id: epId, title: '');
-        }
+      final storedEpisodeId = entry.episodeId.trim();
+      if (storedEpisodeId.isNotEmpty) {
+        episode = Episode(
+          id: storedEpisodeId,
+          title: '',
+          season: entry.season ?? 1,
+          number: entry.episodeNumber ?? 0,
+        );
       } else {
+        // Old rows: best-effort parse.
         final parts = entry.key.split(':');
-        final itemId = parts.length > 1 ? parts.sublist(1).join(':') : '';
-        if (itemId.contains(':')) {
-          final idx = itemId.lastIndexOf(':');
-          episode = Episode(id: itemId.substring(idx + 1), title: '');
+        if (parts.length >= 3) {
+          final epId = parts.last == 'dub' || parts.last == 'original'
+              ? parts[parts.length - 2]
+              : parts.last;
+          if (epId.isNotEmpty) episode = Episode(id: epId, title: '');
         }
       }
       final sources = await runtime.sources(item, episode: episode);
       if (sources.isEmpty) return null;
-      var chosen = sources.first;
-      for (final s in sources) {
+      final wantedAudio = entry.audio.trim().toLowerCase();
+      var pool = sources;
+      if (wantedAudio.isNotEmpty) {
+        final sameAudio = sources
+            .where((s) => (s.audio.trim().isEmpty ? 'original' : s.audio) == wantedAudio)
+            .toList(growable: false);
+        if (sameAudio.isNotEmpty) pool = sameAudio;
+      }
+      var chosen = pool.first;
+      for (final s in pool) {
         if (s.quality == entry.quality) {
           chosen = s;
           break;

@@ -1,8 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import '../app_state.dart';
 import '../db/app_database.dart';
 import '../models.dart';
+import '../title_matcher.dart';
+import '../media_helpers.dart';
+import '../module/module_runtime.dart';
 
 /// How one plugin answered a routed request.
 class PluginAttempt {
@@ -50,11 +55,15 @@ class RoutedSources {
     required this.usedFallback,
     required this.primaryReason,
     required this.attempts,
+    this.episode,
   });
 
   final InstalledModule module;
   final MediaItem item;
   final List<StreamSource> sources;
+  /// The exact episode that answered (season and number matched), when the
+  /// request named one.
+  final Episode? episode;
   final bool usedFallback;
   final String primaryReason;
   final List<PluginAttempt> attempts;
@@ -115,20 +124,26 @@ class PluginRouter {
   Future<({MediaItem item, double score})?> _tryModule(
     InstalledModule module,
     String query,
-    Duration timeout,
-  ) async {
-    final items = await _search(module, query, timeout);
+    Duration timeout, {
+    int? year,
+    String? type,
+  }) async {
+    final items = await _search(module, cleanModuleQuery(query), timeout);
+    final wanted = TitleIdentity(
+      title: stripYearFromTitle(query),
+      year: year ?? yearFromTitle(query),
+      type: type,
+    );
     ({MediaItem item, double score})? best;
     for (final item in items) {
       if (item.title.trim().isEmpty) continue;
-      final score = titleSimilarity(query, item.title);
+      final candidate = TitleIdentity.fromMediaItem(item, type: type);
+      if (!sameTitle(wanted, candidate)) continue;
+      final score = (wanted.year != null && candidate.year == wanted.year) ? 1.0 : 0.9;
       if (best == null || score > best.score) {
         best = (item: item, score: score);
       }
     }
-    // Reject a result that shares almost nothing with the title: a backup
-    // plugin's unrelated result must not silently replace the requested show.
-    if (best == null || best.score < 0.25) return null;
     return best;
   }
 
@@ -136,6 +151,8 @@ class PluginRouter {
   Future<PluginMatch?> routeTitle(
     String query, {
     String scope = 'primary',
+    int? year,
+    String? type,
   }) async {
     lastAttempts = const <PluginAttempt>[];
     final ordered = state.pluginsByPriority;
@@ -144,7 +161,7 @@ class PluginRouter {
     final attempts = <PluginAttempt>[];
     var primaryReason = '';
     try {
-      final result = await _tryModule(primary, query, primaryTimeout);
+      final result = await _tryModule(primary, query, primaryTimeout, year: year, type: type);
       if (result != null) {
         attempts.add(PluginAttempt(module: primary, ok: true));
         return PluginMatch(
@@ -180,7 +197,7 @@ class PluginRouter {
 
     final futures = backups.map((module) async {
       try {
-        final result = await _tryModule(module, query, backupTimeout);
+        final result = await _tryModule(module, query, backupTimeout, year: year, type: type);
         return (
           module: module,
           result: result,
@@ -223,14 +240,20 @@ class PluginRouter {
   Future<RoutedSources?> routeSources(
     String query, {
     int? episodeNumber,
+    int? seasonNumber,
+    int? year,
+    String? type,
     String scope = 'primary',
   }) async {
-    final match = await routeTitle(query, scope: scope);
+    final match = await routeTitle(query, scope: scope, year: year, type: type);
     if (match == null) {
       // No module plugin answered: try the enabled Stremio stream add-ons.
       final stremio = await state.routeStremioSources(
         query,
         episodeNumber: episodeNumber,
+        seasonNumber: seasonNumber,
+        year: year,
+        type: type,
         scope: scope,
       );
       if (stremio != null) return stremio;
@@ -245,36 +268,17 @@ class PluginRouter {
         attempts: lastAttempts,
       );
     }
+    RoutedSources result;
     try {
-      final runtime = await state.runtimeFor(match.module).timeout(primaryTimeout);
-      final detail = await runtime.detail(match.item).timeout(primaryTimeout);
-      Episode? episode;
-      if (episodeNumber != null) {
-        episode = detail.episodes
-            .where((e) => e.number == episodeNumber)
-            .firstOrNull;
-      }
-      final sources = await runtime
-          .sources(match.item, episode: episode)
-          .timeout(primaryTimeout);
-      if (sources.isEmpty) {
-        final stremio = await state.routeStremioSources(
-          query,
-          episodeNumber: episodeNumber,
-          scope: scope,
-        );
-        if (stremio != null) return stremio;
-      }
-      return RoutedSources(
-        module: match.module,
-        item: match.item,
-        sources: sources,
-        usedFallback: match.usedFallback,
-        primaryReason: match.primaryReason,
-        attempts: match.attempts,
+      result = await _sourcesForMatch(
+        match,
+        query,
+        episodeNumber: episodeNumber,
+        seasonNumber: seasonNumber,
+        scope: scope,
       );
     } on Object catch (error) {
-      return RoutedSources(
+      result = RoutedSources(
         module: match.module,
         item: match.item,
         sources: const <StreamSource>[],
@@ -285,6 +289,146 @@ class PluginRouter {
         attempts: match.attempts,
       );
     }
+    if (result.sources.isNotEmpty) return result;
+
+    // The matched plugin had no stream for this title or episode. Ask the
+    // other enabled plugins, in priority order, with the same title, year,
+    // type, season and episode. A backup must match the exact episode.
+    if (state.backupPlugins) {
+      final backups = state.pluginsByPriority
+          .where((m) => m.moduleId != match.module.moduleId)
+          .toList(growable: false);
+      for (final module in backups) {
+        try {
+          final timeout = backupTimeout;
+          final backupMatch = await _tryModule(
+            module,
+            query,
+            timeout,
+            year: year,
+            type: type,
+          );
+          if (backupMatch == null) continue;
+          final backup = await _sourcesForMatch(
+            PluginMatch(
+              module: module,
+              item: backupMatch.item,
+              usedFallback: true,
+              primaryReason: result.primaryReason,
+              attempts: lastAttempts,
+            ),
+            query,
+            episodeNumber: episodeNumber,
+            seasonNumber: seasonNumber,
+            scope: scope,
+          );
+          if (backup.sources.isNotEmpty) return backup;
+        } on Object {
+          // Try the next backup module.
+        }
+      }
+    }
+
+    final stremio = await state.routeStremioSources(
+      query,
+      episodeNumber: episodeNumber,
+      seasonNumber: seasonNumber,
+      year: year,
+      type: type,
+      scope: scope,
+    );
+    if (stremio != null) return stremio;
+    return result;
+  }
+
+  Future<RoutedSources> _sourcesForMatch(
+    PluginMatch match,
+    String query, {
+    int? episodeNumber,
+    int? seasonNumber,
+    required String scope,
+  }) async {
+    final timeout = timeoutFor(match.module);
+    final runtime = await state.runtimeFor(match.module).timeout(timeout);
+    final detail = await runtime.detail(match.item).timeout(timeout);
+    if (episodeNumber != null) {
+      return _withEpisodeSources(
+        query: query,
+        match: match,
+        detail: detail,
+        episodeNumber: episodeNumber,
+        seasonNumber: seasonNumber,
+        runtime: runtime,
+      );
+    }
+    final sources = await runtime
+        .sources(match.item, episode: null)
+        .timeout(timeout);
+    return RoutedSources(
+      module: match.module,
+      item: match.item,
+      sources: sources,
+      usedFallback: match.usedFallback,
+      primaryReason: match.primaryReason,
+      attempts: match.attempts,
+    );
+  }
+
+  Duration timeoutFor(InstalledModule module) {
+    try {
+      final file = File('${module.installPath}/module.json');
+      if (file.existsSync()) {
+        final json = jsonDecode(file.readAsStringSync());
+        if (json is Map) {
+          final ms = json['timeoutMs'] ?? json['timeout_ms'];
+          final value = ms is num ? ms.toInt() : int.tryParse('${ms ?? ''}');
+          if (value != null && value > 0) return Duration(milliseconds: value);
+        }
+      }
+    } on Object {
+      // Fall back to the bridge limit.
+    }
+    return const Duration(seconds: 120);
+  }
+
+  Future<RoutedSources> _withEpisodeSources({
+    required String query,
+    required PluginMatch match,
+    required MediaDetail detail,
+    required int episodeNumber,
+    int? seasonNumber,
+    required ModuleRuntime runtime,
+  }) async {
+    final episode = detail.episodes
+        .where((e) =>
+            e.number == episodeNumber &&
+            (seasonNumber == null || sameEpisode(e, seasonNumber, episodeNumber)))
+        .firstOrNull;
+    if (episode == null) {
+      return RoutedSources(
+        module: match.module,
+        item: match.item,
+        sources: const <StreamSource>[],
+        usedFallback: match.usedFallback,
+        primaryReason: seasonNumber == null
+            ? 'no episode $episodeNumber'
+            : 'no episode S${seasonNumber}E$episodeNumber',
+        attempts: match.attempts,
+        episode: null,
+      );
+    }
+    final sources = await runtime
+        .sources(match.item, episode: episode)
+        .timeout(timeoutFor(match.module));
+    return RoutedSources(
+      module: match.module,
+      item: match.item,
+      sources: sources,
+      usedFallback: match.usedFallback,
+      primaryReason: match.primaryReason,
+      attempts: match.attempts,
+      episode: episode,
+    );
   }
 }
 
@@ -308,26 +452,7 @@ String shortReason(Object error) {
   return trimmed.length <= 80 ? trimmed : '${trimmed.substring(0, 80)}…';
 }
 
-/// Token-overlap title similarity in [0, 1], with a containment bonus so
-/// "One Piece" matches "One Piece (1999)".
-double titleSimilarity(String a, String b) {
-  String norm(String s) => s
-      .toLowerCase()
-      .replaceAll(RegExp(r'[^a-z0-9\s]'), ' ')
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .trim();
-  final na = norm(a);
-  final nb = norm(b);
-  if (na.isEmpty || nb.isEmpty) return 0;
-  if (na == nb) return 1;
-  final ta = na.split(' ').where((t) => t.isNotEmpty).toSet();
-  final tb = nb.split(' ').where((t) => t.isNotEmpty).toSet();
-  if (ta.isEmpty || tb.isEmpty) return 0;
-  final shared = ta.intersection(tb).length;
-  final union = ta.union(tb).length;
-  var score = union == 0 ? 0.0 : shared / union;
-  if (na.contains(nb) || nb.contains(na)) {
-    score = (score + 0.35).clamp(0.0, 1.0);
-  }
-  return score;
+/// Backwards-compatible score: 1 when identities match, otherwise 0.
+double titleSimilarity(String a, String b, {int? yearA, int? yearB, String? typeA, String? typeB}) {
+  return titlesSame(a, b, yearA: yearA, yearB: yearB, typeA: typeA, typeB: typeB) ? 1.0 : 0.0;
 }

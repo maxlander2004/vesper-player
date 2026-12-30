@@ -1,11 +1,11 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_state.dart';
 import '../core/continue_watching_card_data.dart';
+import '../core/continue_watching_playback.dart';
 import '../core/telemetry.dart';
 import '../core/feature_flags.dart';
 import '../core/db/app_database.dart';
@@ -339,26 +339,6 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _openContinueWatching(ContinueWatchingEntry entry) async {
     final state = context.read<AppState>();
-    final module = state.installed.where((m) => m.moduleId == entry.moduleId).firstOrNull ??
-        state.stremioModuleById(entry.moduleId);
-    if (module == null) {
-      showSnack(context, 'Plugin not installed for this title.');
-      return;
-    }
-    MediaItem item;
-    try {
-      item = MediaItem.fromJson(
-          jsonDecode(entry.payload ?? '{}') as Map<String, dynamic>);
-    } on Exception catch (error) { debugPrint('home_screen: decode continue-watching item: $error');
-      item = MediaItem(id: entry.itemId, title: entry.title, poster: entry.poster);
-    }
-    Episode? episode;
-    if (entry.episodeJson != null) {
-      try {
-        episode = Episode.fromJson(
-            jsonDecode(entry.episodeJson!) as Map<String, dynamic>);
-      } on Exception catch (error) { debugPrint('home_screen: decode episode json: $error'); }
-    }
     // Opening is a real wait (detail + stream), so show one honest state and
     // remove it before the player is pushed.
     var dialogOpen = false;
@@ -377,131 +357,27 @@ class _HomeScreenState extends State<HomeScreen>
     }
 
     try {
-      // Backfill missing episode_json by loading details in the background.
-      List<Episode> episodes = const <Episode>[];
-      int episodeIndex = 0;
-      if (episode == null) {
-        try {
-          final runtime = await state.runtimeFor(module);
-          final detail = await runtime.detail(item);
-          if (detail.episodes.isNotEmpty) {
-            Episode? found;
-            if (entry.episodeId != null && entry.episodeId!.isNotEmpty) {
-              for (final e in detail.episodes) {
-                if (e.id == entry.episodeId) {
-                  found = e;
-                  break;
-                }
-              }
-            }
-            if (found == null &&
-                entry.season != null &&
-                entry.episodeNumber != null) {
-              for (final e in detail.episodes) {
-                if (e.season == entry.season &&
-                    e.number == entry.episodeNumber) {
-                  found = e;
-                  break;
-                }
-              }
-            }
-            if (found == null && entry.episodeNumber != null) {
-              for (final e in detail.episodes) {
-                if (e.number == entry.episodeNumber) {
-                  found = e;
-                  break;
-                }
-              }
-            }
-            found ??= detail.episodes.first;
-            episode = found;
-            // Write back to the row.
-            unawaited(state.saveProgress(
-              entry.moduleId,
-              entry.itemId,
-              entry.positionMs,
-              entry.durationMs,
-              episodeId: found.id,
-              title: entry.title,
-              subtitle: entry.subtitle,
-              poster: entry.poster,
-              payload: entry.payload,
-              episodeJson: jsonEncode(found.toJson()),
-              season: found.season,
-              episodeNumber: found.number,
-              lastQuality: entry.lastQuality,
-              completed: entry.completed,
-            ));
-          }
-          episodes = detail.episodes;
-        } on Exception catch (error) { debugPrint('home_screen: load detail episodes: $error'); }
-      } else {
-        // Try to load episodes for next/prev without blocking too long.
-        try {
-          final runtime = await state.runtimeFor(module);
-          final detail = await runtime.detail(item);
-          episodes = detail.episodes;
-          final idx = episodes.indexWhere((e) => e.id == episode!.id);
-          if (idx >= 0) episodeIndex = idx;
-        } on Exception catch (error) { debugPrint('home_screen: load detail episodes: $error'); }
-      }
-      if (episode != null) {
-        final idx = episodes.indexWhere((e) => e.id == episode!.id);
-        if (idx >= 0) episodeIndex = idx;
-      }
-
-      var playModule = module;
-      var playItem = item;
-      var sources = await state
-          .resolveStreams(module, item, episode)
-          .timeout(
-            const Duration(seconds: 45),
-            onTimeout: () => const <StreamSource>[],
-          );
-      String? usingLabel;
-      String? primaryReason;
-      // The stored plugin failed: try the backup plugins in priority order.
-      if (kPlaybackRoutingV2 && sources.isEmpty && state.backupPlugins) {
-        final routed = await state.router.routeSources(
-          entry.title,
-          episodeNumber: episode?.number ?? entry.episodeNumber,
-          scope: state.downloadPluginScope,
-        );
-        if (routed != null && routed.sources.isNotEmpty) {
-          sources = routed.sources;
-          playModule = routed.module;
-          playItem = routed.item;
-          if (routed.usedFallback) {
-            usingLabel = routed.label;
-            primaryReason = routed.primaryReason;
-          }
-        }
-      }
+      final result = await prepareContinueWatchingOpen(state, entry);
       if (!mounted) return;
-      if (sources.isEmpty) {
-        unawaited(Telemetry.recordPlaybackFailure(
-          context: 'home',
-          error: 'module returned no playable sources',
-        ));
-        closeDialog();
-        showSnack(
-          context,
-          'No plugin returned a playable stream. Check the plugin or try '
-          'another source.',
-        );
+      closeDialog();
+      if (!result.ok) {
+        if (result.error == kContinueWatchingNoStream) {
+          unawaited(Telemetry.recordPlaybackFailure(
+            context: 'home',
+            error: 'module returned no playable sources',
+          ));
+        }
+        showSnack(context, result.error ?? kContinueWatchingNoStream);
         return;
       }
-      StreamSource chosen = sources.first;
-      if (entry.lastQuality != null &&
-          sources.any((s) => s.quality == entry.lastQuality)) {
-        chosen = sources.firstWhere((s) => s.quality == entry.lastQuality);
-      }
-      final samePlugin = playModule.moduleId == module.moduleId;
-      closeDialog();
-      if (usingLabel != null) {
+      final playModule = result.module!;
+      final playItem = result.item!;
+      final source = result.source!;
+      final samePlugin = playModule.moduleId == entry.moduleId;
+      if (result.usingLabel != null) {
         showSnack(
           context,
-          'Using $usingLabel (primary failed: $primaryReason)',
+          'Using ${result.usingLabel} (primary failed: ${result.primaryReason})',
         );
       }
       await Navigator.of(context).push(
@@ -509,11 +385,14 @@ class _HomeScreenState extends State<HomeScreen>
           builder: (_) => PlayerScreen(
             module: playModule,
             item: playItem,
-            episode: samePlugin ? episode : null,
-            source: chosen,
-            episodes: samePlugin && episodes.isNotEmpty ? episodes : null,
-            episodeIndex:
-                samePlugin && episodes.isNotEmpty ? episodeIndex : null,
+            episode: result.episode,
+            source: source,
+            initialResumeMs: result.resumeMs,
+            episodes:
+                samePlugin && result.episodes.isNotEmpty ? result.episodes : null,
+            episodeIndex: samePlugin && result.episodes.isNotEmpty
+                ? result.episodeIndex
+                : null,
           ),
         ),
       );

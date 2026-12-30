@@ -187,6 +187,11 @@ class DownloadRequest {
     this.wifiOnly = false,
     this.poster,
     this.payload = '{}',
+    this.itemId = '',
+    this.episodeId = '',
+    this.season,
+    this.episodeNumber,
+    this.audio = '',
     this.probe,
     this.altSources = const [],
     this.chosenPluginId,
@@ -206,6 +211,11 @@ class DownloadRequest {
   final bool wifiOnly;
   final String? poster;
   final String payload;
+  final String itemId;
+  final String episodeId;
+  final int? season;
+  final int? episodeNumber;
+  final String audio;
 
   /// Size the source picker already measured, so queuing never probes again.
   final ProbeResult? probe;
@@ -388,6 +398,11 @@ class DownloadService {
       directory: request.directory,
       poster: request.poster,
       payload: _torrentPayloadFor(request.payload, source),
+      itemId: request.itemId,
+      episodeId: request.episodeId,
+      season: request.season,
+      episodeNumber: request.episodeNumber,
+      audio: request.audio,
       subtitlesJson: normalizeSubtitlesJson(source.subtitles),
       altSourcesJson: request.altSources.isEmpty
           ? null
@@ -568,16 +583,38 @@ class DownloadService {
       cancel(id);
       await _db.deleteDownload(id);
     }
-    // Remove the whole job folder.
+    // Delete only this row's own files. Several episodes of a show share one
+    // folder, so never delete the folder recursively.
     final path = entry.localPath;
     if (path != null && path.isNotEmpty) {
       final file = File(path);
       final dir = file.parent;
       if (await dir.exists()) {
+        final names = <String>{p.basename(path)};
+        final jobHash =
+            sha256.convert(utf8.encode(entry.key)).toString().substring(0, 16);
+        final stem = p.basenameWithoutExtension(path);
+        await for (final entity in dir.list(followLinks: false)) {
+          if (entity is! File) continue;
+          final name = p.basename(entity.path);
+          final isOwnPart = name.startsWith('$jobHash.');
+          final isOwnSubtitle = name.startsWith('$stem.') &&
+              const ['.srt', '.vtt', '.ass', '.ssa']
+                  .any((ext) => name.toLowerCase().endsWith(ext));
+          if (isOwnPart || isOwnSubtitle) names.add(name);
+        }
+        for (final name in names) {
+          final own = File(p.join(dir.path, name));
+          try {
+            if (await own.exists()) await own.delete();
+          } on Object {
+            // Keep going; the row is already gone.
+          }
+        }
         try {
-          await dir.delete(recursive: true);
-        } catch (_) {
-          if (await file.exists()) await file.delete();
+          if (await dir.list().isEmpty) await dir.delete();
+        } on Object {
+          // Folder still holds another episode or a file we do not own.
         }
       } else if (await file.exists()) {
         await file.delete();

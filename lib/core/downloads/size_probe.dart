@@ -966,7 +966,7 @@ class SourceInfoService {
   static final SourceInfoService instance = SourceInfoService._();
 
   static const Duration cacheTtl = Duration(minutes: 10);
-  static const Duration deadline = Duration(seconds: 8);
+  static const Duration deadline = Duration(seconds: 20);
   static const int maxConcurrentProbes = 6;
   static const int maxPerHost = 3;
   static const Duration _connectTimeout = Duration(seconds: 6);
@@ -1070,7 +1070,11 @@ class SourceInfoService {
       // name: those are frequently stale or refer to a different variant and
       // produced wildly wrong (multi-GB) sizes. Only a measured Content-Length
       // / Content-Range / HLS estimate / remembered download size is reported.
-      _cache[key] = _CachedProbe(result, DateTime.now());
+      if (result.ok || result.hasSize) {
+        _cache[key] = _CachedProbe(result, DateTime.now());
+      } else {
+        _cache.remove(key);
+      }
       return result;
     } on Object catch (error) {
       final failed = ProbeResult(
@@ -1083,7 +1087,7 @@ class SourceInfoService {
         elapsedMs: DateTime.now().difference(started).inMilliseconds,
         host: host,
       );
-      _cache[key] = _CachedProbe(failed, DateTime.now());
+      _cache.remove(key);
       return failed;
     } finally {
       _release(host);

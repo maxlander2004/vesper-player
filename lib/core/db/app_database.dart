@@ -273,6 +273,11 @@ class DownloadEntry {
     this.poster,
     this.thumbnail,
     this.payload = '{}',
+    this.itemId = '',
+    this.episodeId = '',
+    this.season,
+    this.episodeNumber,
+    this.audio = '',
     this.resumeSegment = 0,
     this.resumeOffset = 0,
     this.subtitlesJson,
@@ -314,6 +319,11 @@ class DownloadEntry {
   final String? poster;
   final String? thumbnail;
   final String payload;
+  final String itemId;
+  final String episodeId;
+  final int? season;
+  final int? episodeNumber;
+  final String audio;
   final int resumeSegment;
   final int resumeOffset;
   final String? subtitlesJson;
@@ -357,6 +367,11 @@ class DownloadEntry {
     String? quality,
     Map<String, String>? headers,
     String? payload,
+    String? itemId,
+    String? episodeId,
+    int? season,
+    int? episodeNumber,
+    String? audio,
     String? status,
     int? bytesDone,
     int? bytesTotal,
@@ -402,6 +417,11 @@ class DownloadEntry {
         error: error ?? this.error,
         headers: headers ?? this.headers,
         payload: payload ?? this.payload,
+        itemId: itemId ?? this.itemId,
+        episodeId: episodeId ?? this.episodeId,
+        season: season ?? this.season,
+        episodeNumber: episodeNumber ?? this.episodeNumber,
+        audio: audio ?? this.audio,
         createdAt: createdAt,
         wifiOnly: wifiOnly ?? this.wifiOnly,
         directory: directory ?? this.directory,
@@ -447,6 +467,11 @@ class DownloadEntry {
         'poster': poster,
         'thumbnail': thumbnail,
         'payload': payload,
+        'item_id': itemId,
+        'episode_id': episodeId,
+        'season': season,
+        'episode_number': episodeNumber,
+        'audio': audio,
         'resume_segment': resumeSegment,
         'resume_offset': resumeOffset,
         'subtitles_json': subtitlesJson,
@@ -494,6 +519,11 @@ class DownloadEntry {
       poster: row['poster'] as String?,
       thumbnail: row['thumbnail'] as String?,
       payload: (row['payload'] as String?) ?? '{}',
+      itemId: (row['item_id'] as String?) ?? '',
+      episodeId: (row['episode_id'] as String?) ?? '',
+      season: (row['season'] as num?)?.toInt(),
+      episodeNumber: (row['episode_number'] as num?)?.toInt(),
+      audio: (row['audio'] as String?) ?? '',
       resumeSegment: (row['resume_segment'] as int?) ?? 0,
       resumeOffset: (row['resume_offset'] as int?) ?? 0,
       subtitlesJson: row['subtitles_json'] as String?,
@@ -525,7 +555,7 @@ class AppDatabase {
     final path = await getDatabasesPath();
     final opened = await openDatabase(
       p.join(path, 'synthetiq.db'),
-      version: 17,
+      version: 18,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -623,7 +653,12 @@ class AppDatabase {
         variant_height INTEGER,
         variant_bandwidth INTEGER,
         variant_reason TEXT,
-        audio_uri TEXT
+        audio_uri TEXT,
+        item_id TEXT,
+        episode_id TEXT,
+        season INTEGER,
+        episode_number INTEGER,
+        audio TEXT
       )
     ''');
     await d.execute('''
@@ -642,6 +677,21 @@ class AppDatabase {
   }
 
   Future<void> _onUpgrade(Database d, int oldVersion, int newVersion) async {
+    if (oldVersion < 18) {
+      for (final col in [
+        'ALTER TABLE downloads ADD COLUMN item_id TEXT',
+        'ALTER TABLE downloads ADD COLUMN episode_id TEXT',
+        'ALTER TABLE downloads ADD COLUMN season INTEGER',
+        'ALTER TABLE downloads ADD COLUMN episode_number INTEGER',
+        'ALTER TABLE downloads ADD COLUMN audio TEXT',
+      ]) {
+        try {
+          await d.execute(col);
+        } on Object {
+          // Column may already exist; ignore.
+        }
+      }
+    }
     if (oldVersion < 17) {
       try {
         await d.execute('ALTER TABLE downloads ADD COLUMN audio_uri TEXT');
