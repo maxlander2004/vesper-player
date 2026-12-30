@@ -1,10 +1,12 @@
 {
-  "version": "0.5.39",
-  "build": 10809,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.39/Vesper-Player-v0.5.39.apk",
-  "sha256": "6a39c9934ae1c44e0235cfab58c0e9569baf0a3a6dcbc6fa1d598f9a06a77a6e",
-  "sizeBytes": 168028288,
+  "version": "0.5.40",
+  "build": 10810,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.40/Vesper-Player-v0.5.40.apk",
+  "sha256": "6195d6d8e4a919967e009a560a2ccac4c3dac87e707d4e980a594cda591e045b",
+  "sizeBytes": 168110202,
   "changelog": [
+    "Android v0.5.40: local HLS header proxy and resilient per-row Home",
+    "Refresh check.json for v0.5.39 [skip ci]",
     "Merge branch 'main' of https://github.com/maxlander2004/vesper-player",
     "Android release: keep APK version code at or above the pubspec build number",
     "Refresh check.json for v0.5.39 [skip ci]"
