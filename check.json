@@ -1,12 +1,8 @@
 {
-  "version": "0.5.41",
-  "build": 10811,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.41/Vesper-Player-v0.5.41.apk",
-  "sha256": "25cbf07def2151eefe5a8a1038338f4c71649e6b2407448260898141aa9126ec",
-  "sizeBytes": 168126572,
-  "changelog": [
-    "Merge remote-tracking branch 'origin/main'",
-    "Fix Search: no stream probe, one row per module, relevance sort, addon filter, debug line",
-    "Refresh check.json for v0.5.40 [skip ci]"
-  ]
+  "version": "0.5.42",
+  "build": 10812,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.42/Vesper-Player-v0.5.42.apk",
+  "sha256": "81fa02fc4367b78556aaa94eef290337965c1d0a56af7208f0545f9b24520b9e",
+  "sizeBytes": 168110199,
+  "changelog": []
 }
