@@ -78,10 +78,22 @@ class HomeSection {
   const HomeSection({
     required this.title,
     required this.items,
+    this.error,
+    this.url,
+    this.status,
   });
 
   final String title;
   final List<ContentItem> items;
+
+  /// Short real reason when this one row failed while other rows worked.
+  final String? error;
+
+  /// The request URL and HTTP status (or null) for the Home debug line.
+  final String? url;
+  final int? status;
+
+  bool get failed => error != null && items.isEmpty;
 }
 
 /// A content source. The Home screen only ever talks to this interface, so

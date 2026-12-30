@@ -660,20 +660,31 @@ jobs:
           body: |
             Vesper Player v${{ steps.version.outputs.version }}
 
-            Merges `fix/title-episode-matching` and `fix/matching-downloads` into `main`:
-            one shared title matcher, season+number episode routing, one resolve
-            call with a 120 s wait for a late source, download row identity,
-            episode-aware delete, link refresh, bulk backup matcher, "Not verified"
-            for failed probes, and Continue Watching backup routing with season,
-            episode and saved position.
+            Playback:
+            - A small local proxy on 127.0.0.1 adds the module headers
+              (User-Agent, Origin, Referer, Accept) to every playlist, key and
+              segment request, and rewrites HLS URLs so variant, key and segment
+              requests also go through the proxy.
+            - On a player read error the app asks the module for a fresh link,
+              retries once through the proxy, then shows a clear error and the
+              next-source picker.
 
-            The max-modules side is already on `main` (commit `28683e2`): slow
-            modules stay visible, Tubi Home returns rows, providers that block are
-            shown as "Provider is busy, try again.", and the shared search ranker
-            no longer deletes results.
+            Home:
+            - Each Home section loads on its own. Working rows stay visible and
+              a failed row shows one short real reason: "The server is too slow",
+              "Provider is busy, try again.", "This provider has no Home data" or
+              "Bad answer from provider".
+            - Modules fall back to a TMDB mirror when api.themoviedb.org is
+              unreachable, MovieDB also uses the provider's own listing, and Movy
+              has longer catalogue timeouts and warm-up headers.
+            - Tap the app version in Settings to see the Home debug line with
+              each section URL and status.
+
+            max-modules changes (commit `695e780`): X-Stream 1.3.5-beta.9,
+            Movy 0.1.0-beta.11, PlavioHD 1.2.3, Raptor 1.2.4, MovieDB 0.1.0-beta.29.
 
             ## Checks
-            - `flutter test`: all tests pass
+            - `flutter test`: 355 tests pass
             - `flutter analyze`: no errors
           files: |
             dist/*.apk

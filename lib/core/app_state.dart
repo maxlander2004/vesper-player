@@ -145,6 +145,14 @@ class AppState extends ChangeNotifier {
   String? catalogueError;
   String appVersion = '0.1.0';
 
+  /// Last Home load's per-section URL and status, shown from the App version
+  /// row in Settings so a failing Home can be reported with one number.
+  List<String> homeDebugLines = const <String>[];
+
+  void setHomeDebug(List<String> lines) {
+    homeDebugLines = List<String>.unmodifiable(lines);
+  }
+
   /// True once the installed modules and Stremio add-ons have been read from
   /// storage. Home, Search and Detail wait for this instead of starting with an
   /// empty source list (which used to say "Can't find source" on a cold start).

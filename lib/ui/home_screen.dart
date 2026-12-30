@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../core/app_state.dart';
 import '../core/continue_watching_card_data.dart';
 import '../core/continue_watching_playback.dart';
+import '../core/home_errors.dart';
 import '../core/telemetry.dart';
 import '../core/feature_flags.dart';
 import '../core/db/app_database.dart';
@@ -143,9 +144,33 @@ class _HomeScreenState extends State<HomeScreen>
       sections = sections
           .map((s) => s.title.contains('·')
               ? s
-              : HomeSection(title: '$activeName · ${s.title}', items: s.items))
+              : HomeSection(
+                  title: '$activeName · ${s.title}',
+                  items: s.items,
+                  error: s.error,
+                  url: s.url,
+                  status: s.status,
+                ))
           .toList(growable: false);
     }
+    final debugLines = <String>[];
+    for (var i = 0; i < sections.length; i++) {
+      final s = sections[i];
+      final status = s.status != null
+          ? '${s.status}'
+          : (s.failed ? 'failed' : (s.items.isNotEmpty ? 'ok' : 'empty'));
+      final reason = s.failed ? ' — ${s.error}' : '';
+      debugLines.add(
+        '${i + 1}. ${s.title} — $status$reason — ${s.url ?? '(no url)'}',
+      );
+    }
+    if (debugLines.isEmpty) {
+      final reason = shortHomeReason(manager.error ?? 'no home data');
+      debugLines.add(
+        '1. ${activeName ?? 'Home'} — failed — $reason — ${manager.error ?? '(no detail)'}',
+      );
+    }
+    state.setHomeDebug(debugLines);
     // Cache even when a switch has moved on: the rows are still the right rows
     // for this plugin, and discarding them would make the next visit reload.
     if (kHomeCacheV2 && cacheKey != null && sections.isNotEmpty) {
@@ -159,7 +184,7 @@ class _HomeScreenState extends State<HomeScreen>
       _loading = false;
       _error = sections.isNotEmpty
           ? null
-          : (manager.error ?? 'Home could not load. Tap to try again.');
+          : shortHomeReason(manager.error ?? 'no home data');
     });
   }
 
@@ -699,15 +724,21 @@ class _HomeScreenState extends State<HomeScreen>
               else ...[
                 for (final section in _sections)
                   SliverToBoxAdapter(
-                    child: _ContentRow(
-                      title: section.title,
-                      items: section.items,
-                      onOpenFull: () => _openSection(section),
-                      onItemTap: _openDetail,
-                      isSaved: (item) =>
-                          moduleId != null && state.isSaved(moduleId, item.id),
-                      onSave: _saveItem,
-                    ),
+                    child: section.failed
+                        ? _FailedHomeSection(
+                            title: section.title,
+                            reason: section.error ?? 'Bad answer from provider',
+                          )
+                        : _ContentRow(
+                            title: section.title,
+                            items: section.items,
+                            onOpenFull: () => _openSection(section),
+                            onItemTap: _openDetail,
+                            isSaved: (item) =>
+                                moduleId != null &&
+                                state.isSaved(moduleId, item.id),
+                            onSave: _saveItem,
+                          ),
                   ),
               ],
               const SliverToBoxAdapter(child: SizedBox(height: 120)),
@@ -1325,6 +1356,49 @@ class _ContinueWatchingCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// One Home row that failed while the others still loaded. It keeps the row
+/// title and shows the short real reason under it instead of blanking Home.
+class _FailedHomeSection extends StatelessWidget {
+  const _FailedHomeSection({required this.title, required this.reason});
+
+  final String title;
+  final String reason;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+              const Icon(Icons.error_outline, color: Colors.white54, size: 20),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            reason,
+            style: const TextStyle(color: Colors.white70, fontSize: 13),
+          ),
+          const SizedBox(height: 8),
+          const Divider(color: Colors.white12, height: 1),
+        ],
       ),
     );
   }

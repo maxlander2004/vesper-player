@@ -61,6 +61,9 @@ class HomeCache {
       .map((section) => HomeSection(
             title: section.title,
             items: section.items.take(maxItems).toList(growable: false),
+            error: section.error,
+            url: section.url,
+            status: section.status,
           ))
       .toList(growable: false);
 
@@ -68,6 +71,9 @@ class HomeCache {
         for (final section in sections)
           {
             'title': section.title,
+            if (section.error != null) 'error': section.error,
+            if (section.url != null) 'url': section.url,
+            if (section.status != null) 'status': section.status,
             'items': [
               for (final item in section.items)
                 {
@@ -121,8 +127,20 @@ class HomeCache {
             isLive: entry['isLive'] == true,
           ));
         }
-        if (items.isNotEmpty) {
-          sections.add(HomeSection(title: title, items: items));
+        final error = row['error']?.toString();
+        final url = row['url']?.toString();
+        final rawStatus = row['status'];
+        final status = rawStatus is num
+            ? rawStatus.toInt()
+            : int.tryParse('${rawStatus ?? ''}');
+        if (items.isNotEmpty || (error != null && error.isNotEmpty)) {
+          sections.add(HomeSection(
+            title: title,
+            items: items,
+            error: error,
+            url: url,
+            status: status,
+          ));
         }
       }
       return sections.isEmpty ? null : sections;

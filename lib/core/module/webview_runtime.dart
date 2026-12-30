@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../db/app_database.dart';
+import '../home_errors.dart';
 import '../log.dart';
 import '../models.dart';
 import '../feature_flags.dart';
@@ -317,7 +318,7 @@ class ModuleWebViewRuntime implements ModuleRuntime {
       }
     }
     if (result.isEmpty && lastError != null) {
-      throw lastError;
+      throw ModuleRuntimeException(shortHomeReason(lastError));
     }
     return result;
   }
@@ -365,7 +366,8 @@ class ModuleWebViewRuntime implements ModuleRuntime {
           (e['items'] != null ||
               e['results'] != null ||
               e['sections'] != null ||
-              e['data'] != null));
+              e['data'] != null ||
+              e['error'] != null));
       if (hasSections) {
         for (final entry in raw) {
           final section = _parseSection(entry);
@@ -601,13 +603,34 @@ class ModuleWebViewRuntime implements ModuleRuntime {
         if (m != null) items.add(contentFromMedia(m));
       }
     }
+    final rawError = map['error'];
+    final errorText = rawError == null ? '' : rawError.toString().trim();
+    final rawStatus = map['status'];
+    final status = rawStatus is num
+        ? rawStatus.toInt()
+        : int.tryParse('${rawStatus ?? ''}');
+    final url = map['url']?.toString();
     if (items.isEmpty) {
+      if (errorText.isNotEmpty) {
+        return HomeSection(
+          title: title,
+          items: const <ContentItem>[],
+          error: shortHomeReason(errorText, status: status),
+          url: url,
+          status: status,
+        );
+      }
       // Maybe the map itself is a single item.
       final m = _item(map);
       if (m != null) items.add(contentFromMedia(m));
     }
     if (items.isEmpty) return null;
-    return HomeSection(title: title, items: items);
+    return HomeSection(
+      title: title,
+      items: items,
+      url: url,
+      status: status,
+    );
   }
 
   String _titleize(String key) {

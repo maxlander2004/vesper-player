@@ -243,6 +243,38 @@ class SettingsScreen extends StatelessWidget {
   /// "Settings" app bar.
   final bool embedded;
 
+  Future<void> _showHomeDebug(BuildContext context, AppState state) async {
+    final lines = state.homeDebugLines;
+    final text = lines.isEmpty
+        ? 'No Home load recorded yet. Open Home first.'
+        : lines.join('\n');
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Home debug'),
+        content: SingleChildScrollView(
+          child: SelectableText(
+            text,
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: text));
+              Navigator.of(dialogContext).pop();
+            },
+            child: const Text('Copy'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _edit(
     BuildContext context,
     String title,
@@ -954,6 +986,7 @@ class SettingsScreen extends StatelessWidget {
                     : '…',
               ),
             ),
+            onTap: () => _showHomeDebug(context, state),
           ),
           ListTile(
             title: const Text('Last backup'),
