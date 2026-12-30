@@ -313,9 +313,22 @@ class _DetailScreenState extends State<DetailScreen> {
 
   DownloadEntry? _downloadEntryFor(Episode episode) {
     final state = context.read<AppState>();
+    for (final e in state.downloadList) {
+      if (e.episodeId.isNotEmpty && e.episodeId == episode.id &&
+          e.itemId == widget.item.id) {
+        return e;
+      }
+    }
+    for (final e in state.downloadList) {
+      if (e.episodeId.isEmpty &&
+          e.itemId == widget.item.id &&
+          e.moduleId == widget.module.moduleId) {
+        return e;
+      }
+    }
     final key = '${widget.module.moduleId}:${widget.item.id}:${episode.id}';
     for (final e in state.downloadList) {
-      if (e.key == key) return e;
+      if (e.key == key || e.key.startsWith('$key')) return e;
     }
     return null;
   }
@@ -397,9 +410,29 @@ class _DetailScreenState extends State<DetailScreen> {
   }
 
   DownloadEntry? _entryFor(Episode episode) {
+    final state = context.read<AppState>();
+    // Match by the fields the download service actually persists, so a row
+    // found here is the same row the Downloads tab and the notification use.
+    // Variant/dub suffixes on the key no longer hide the running download.
+    for (final e in state.downloadList) {
+      if (e.episodeId.isNotEmpty && e.episodeId == episode.id &&
+          e.itemId == widget.item.id &&
+          (e.moduleId == widget.module.moduleId ||
+              e.moduleId == (e.chosenPluginId ?? e.moduleId))) {
+        return e;
+      }
+    }
+    // Movies reported as a single episode often store an empty episode id.
+    for (final e in state.downloadList) {
+      if (e.episodeId.isEmpty &&
+          e.itemId == widget.item.id &&
+          e.moduleId == widget.module.moduleId) {
+        return e;
+      }
+    }
     final key = '${widget.module.moduleId}:${widget.item.id}:${episode.id}';
-    for (final e in context.read<AppState>().downloadList) {
-      if (e.key == key) return e;
+    for (final e in state.downloadList) {
+      if (e.key == key || e.key.startsWith('$key')) return e;
     }
     return null;
   }
@@ -2102,7 +2135,7 @@ class _DetailScreenState extends State<DetailScreen> {
                                       : Icons.downloading,
                               size: 20,
                             ),
-                            onPressed: (_busy || _hasStream == false)
+                            onPressed: _busy
                               ? null
                               : () => _downloadEpisode(episode),
                           ),

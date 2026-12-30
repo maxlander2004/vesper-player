@@ -219,13 +219,6 @@ class SearchScreenState extends State<SearchScreen> {
       });
       return;
     }
-    // Wait for a short pause in typing before asking the modules. 350 ms is
-    // short enough to feel live and long enough that every letter does not
-    // start a new module request.
-    _searchDebounce = Timer(const Duration(milliseconds: 350), () {
-      if (!mounted || _controller.text.trim() != query) return;
-      unawaited(_runSearch(query, fromTyping: true));
-    });
     final request = _suggestRequest;
     // History and local titles are synchronous, so they show on the keystroke.
     setState(() {
@@ -236,8 +229,9 @@ class SearchScreenState extends State<SearchScreen> {
         tmdb: _tmdbItems,
       );
     });
+    if (query.length < 2) return;
     if (!context.read<AppState>().searchSuggestions) return;
-    _suggestTimer = Timer(const Duration(milliseconds: 200), () async {
+    _suggestTimer = Timer(const Duration(milliseconds: 300), () async {
       final tmdb = _tmdb;
       if (tmdb == null) return;
       final items = await tmdb.searchMulti(query);
@@ -713,15 +707,6 @@ class SearchScreenState extends State<SearchScreen> {
           const SliverToBoxAdapter(
             child: LinearProgressIndicator(minHeight: 2),
           ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-            child: Text(
-              _debugLine(blocks, ids),
-              style: const TextStyle(fontSize: 10.5, color: Colors.white38),
-            ),
-          ),
-        ),
         for (final id in ids) ...[
           if (blocks[id] == null)
             const SliverToBoxAdapter(child: SizedBox.shrink())
@@ -1340,15 +1325,6 @@ class SearchScreenState extends State<SearchScreen> {
                 ),
               ),
             ),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-              child: Text(
-                _debugLine(blocks, ids),
-                style: const TextStyle(fontSize: 10.5, color: Colors.white38),
-              ),
-            ),
-          ),
           for (final id in ids)
             if (blocks[id] != null && blocks[id]!.items.isEmpty)
               SliverToBoxAdapter(
@@ -1412,15 +1388,6 @@ class SearchScreenState extends State<SearchScreen> {
               ),
             ),
           ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-            child: Text(
-              _debugLine(blocks, ids),
-              style: const TextStyle(fontSize: 10.5, color: Colors.white38),
-            ),
-          ),
-        ),
         for (final id in ids)
           if (blocks[id] != null && blocks[id]!.items.isEmpty)
             SliverToBoxAdapter(
@@ -1522,7 +1489,7 @@ class _SearchField extends StatelessWidget {
       valueListenable: controller,
       builder: (context, value, _) {
         return Container(
-          height: 56,
+          height: 72,
           decoration: BoxDecoration(
             color: const Color(0xFF15161E),
             borderRadius: BorderRadius.circular(16),
@@ -1626,7 +1593,7 @@ class _HistoryRow extends StatelessWidget {
       onTap: onTap,
       onLongPress: onEdit,
       child: SizedBox(
-        height: 56,
+        height: 72,
         child: Padding(
           padding: const EdgeInsets.only(left: 16, right: 4),
           child: Row(
@@ -1689,7 +1656,7 @@ class _SuggestionRow extends StatelessWidget {
       onTap: onTap,
       onLongPress: onEdit,
       child: SizedBox(
-        height: 56,
+        height: 72,
         child: Padding(
           padding: const EdgeInsets.only(left: 16, right: 4),
           child: Row(
@@ -1699,12 +1666,12 @@ class _SuggestionRow extends StatelessWidget {
                   borderRadius: BorderRadius.circular(6),
                   child: Image.network(
                     suggestion.poster!,
-                    width: 32,
-                    height: 44,
+                    width: 40,
+                    height: 60,
                     fit: BoxFit.cover,
                     errorBuilder: (_, __, ___) => SizedBox(
-                      width: 32,
-                      height: 44,
+                      width: 40,
+                      height: 60,
                       child: Icon(_icon, size: 18, color: Colors.white38),
                     ),
                   ),
