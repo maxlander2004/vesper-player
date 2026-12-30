@@ -88,6 +88,9 @@ class SearchScreenState extends State<SearchScreen> {
   final Map<String, _PluginBlock> _blocks = <String, _PluginBlock>{};
   int _searchRequest = 0;
   int _hiddenStreamCount = 0;
+  int _firstResultMs = -1;
+  int _firstPlayableMs = -1;
+  Stopwatch? _searchStopwatch;
   bool _searching = false;
   bool _sourcesLoading = false;
   bool _offline = false;
@@ -350,6 +353,9 @@ class SearchScreenState extends State<SearchScreen> {
     }
 
     final request = ++_searchRequest;
+    _firstResultMs = -1;
+    _firstPlayableMs = -1;
+    _searchStopwatch = Stopwatch()..start();
     _engine.cancel();
     final selected = _resolvePlugins(state);
     final filterEmpty = selected.isEmpty;
@@ -502,6 +508,9 @@ class SearchScreenState extends State<SearchScreen> {
     PluginSearchPage page,
   ) async {
     if (!mounted || request != _searchRequest) return;
+    if (_firstResultMs < 0 && _searchStopwatch != null) {
+      _firstResultMs = _searchStopwatch!.elapsedMilliseconds;
+    }
     final state = context.read<AppState>();
     InstalledModule? module;
     for (final m in state.enabledModules) {
@@ -562,6 +571,10 @@ class SearchScreenState extends State<SearchScreen> {
         visible.add(items[i]);
       }
     }
+    if (_firstPlayableMs < 0 && checks.any((c) => c == true) && _searchStopwatch != null) {
+      _firstPlayableMs = _searchStopwatch!.elapsedMilliseconds;
+    }
+    if (hidden == 0 && !checks.any((c) => c == true)) return;
     if (hidden == 0) return;
     setState(() {
       final block = _blocks[pluginId];
@@ -669,6 +682,17 @@ class SearchScreenState extends State<SearchScreen> {
               child: Text(
                 '${_pendingPlugins.length} still searching…',
                 style: const TextStyle(fontSize: 11.5, color: Colors.white54),
+              ),
+            ),
+          ),
+        if (_firstResultMs >= 0)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Text(
+                'debug: first result ${_firstResultMs} ms'
+                '${_firstPlayableMs >= 0 ? ', first playable ${_firstPlayableMs} ms' : ''}',
+                style: const TextStyle(fontSize: 10.5, color: Colors.white38),
               ),
             ),
           ),
@@ -1321,6 +1345,17 @@ class SearchScreenState extends State<SearchScreen> {
               child: Text(
                 '${_pendingPlugins.length} still searching…',
                 style: const TextStyle(fontSize: 11.5, color: Colors.white54),
+              ),
+            ),
+          ),
+        if (_firstResultMs >= 0)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Text(
+                'debug: first result ${_firstResultMs} ms'
+                '${_firstPlayableMs >= 0 ? ', first playable ${_firstPlayableMs} ms' : ''}',
+                style: const TextStyle(fontSize: 10.5, color: Colors.white38),
               ),
             ),
           ),

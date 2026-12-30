@@ -3391,7 +3391,7 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
     final pending = row.pending;
     final failed = !pending &&
         row.qualities.isNotEmpty &&
-        row.qualities.every((q) => row.resultFor(q)?.ok != true);
+        row.qualities.every((q) => row.resultFor(q)?.ok == false);
     final qualitySpans = <InlineSpan>[];
     for (var i = 0; i < row.qualities.length; i++) {
       final q = row.qualities[i];

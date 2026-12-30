@@ -157,7 +157,9 @@ class _HomeScreenState extends State<HomeScreen>
       // them; the error is surfaced only when there is nothing to show.
       if (sections.isNotEmpty) _sections = sections;
       _loading = false;
-      _error = sections.isNotEmpty ? null : manager.error;
+      _error = sections.isNotEmpty
+          ? null
+          : (manager.error ?? 'Home could not load. Tap to try again.');
     });
   }
 

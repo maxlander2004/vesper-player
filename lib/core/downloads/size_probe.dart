@@ -112,20 +112,21 @@ Map<String, String> playbackHeaders(Map<String, String> pluginHeaders, String ur
   final pluginHadOrigin = pluginHeaders.keys
       .any((k) => k.toLowerCase() == 'origin');
 
+  final uri = Uri.tryParse(url);
   result.putIfAbsent(
     'User-Agent',
     () => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
         '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
   );
 
-  // Only keep Referer/Origin that the plugin actually supplied. Synthesizing
-  // them from the stream URL sends the wrong host to AES-128 key servers and
-  // to other hosts in the playlist.
-  if (!pluginHadReferer) {
-    result.removeWhere((k, _) => k.toLowerCase() == 'referer');
+  // When the module did not supply a Referer, use the stream host as the
+  // Referer. Many CDNs answer 403 without it. A plugin-supplied Referer is
+  // never overwritten.
+  if (!pluginHadReferer && uri != null && uri.host.isNotEmpty) {
+    result.putIfAbsent('Referer', () => '${uri.scheme}://${uri.host}/');
   }
-  if (!pluginHadOrigin) {
-    result.removeWhere((k, _) => k.toLowerCase() == 'origin');
+  if (!pluginHadOrigin && uri != null && uri.host.isNotEmpty) {
+    result.putIfAbsent('Origin', () => '${uri.scheme}://${uri.host}');
   }
   return result;
 }

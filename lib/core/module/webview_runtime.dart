@@ -254,17 +254,19 @@ class ModuleWebViewRuntime implements ModuleRuntime {
 
     final homeFn = await _firstHomeFunction();
     if (homeFn != null) {
-      try {
-        final raw = _decode(await _invoke(homeFn, const []));
-        _parseHomePayload(raw, result);
-        if (result.isEmpty && !_looksEmptyFeed(raw)) {
-          throw ModuleRuntimeException(
-            '${_module?.name ?? 'This module'} returned a home feed that could not be read.',
-          );
+      for (var attempt = 0; attempt < 2 && result.isEmpty; attempt++) {
+        try {
+          final raw = _decode(await _invoke(homeFn, const []));
+          _parseHomePayload(raw, result);
+          if (result.isEmpty && !_looksEmptyFeed(raw)) {
+            throw ModuleRuntimeException(
+              '${_module?.name ?? 'This module'} returned a home feed that could not be read.',
+            );
+          }
+        } on Object catch (e) {
+          lastError = e;
+          // Fall through to feed fallback below.
         }
-      } on Object catch (e) {
-        lastError = e;
-        // Fall through to feed fallback below.
       }
     }
 
