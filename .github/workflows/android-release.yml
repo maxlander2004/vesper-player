@@ -501,7 +501,12 @@ jobs:
           # Keep two patch digits (0.2.01, not 0.2.1) so the version string in
           # pubspec.yaml survives the round trip to the tag and the APK.
           TAG_VER="${MAJOR}.${MINOR}.$(printf '%02d' $((10#$PATCH + 1)))"
-          PUB_VER="$(sed -n 's/^version: *//p' pubspec.yaml | head -1 | cut -d+ -f1)"
+          PUB_FULL="$(sed -n 's/^version: *//p' pubspec.yaml | head -1)"
+          PUB_VER="${PUB_FULL%%+*}"
+          PUB_BUILD="${PUB_FULL#*+}"
+          case "$PUB_BUILD" in
+            ''|*[!0-9]*) PUB_BUILD=0 ;;
+          esac
           # Numeric compare: the pubspec string wins on a tie so 0.2.01 stays
           # 0.2.01 instead of being rewritten to 0.2.1.
           HIGHER="$(python3 - "$TAG_VER" "$PUB_VER" <<'PY'
@@ -516,7 +521,12 @@ jobs:
           # The owner asked for a normal version number (0.3.1), so use the
           # pubspec value directly instead of the repository's two-digit patch.
           VERSION="$PUB_VER"
+          # The version code must always be higher than the version line in
+          # pubspec.yaml (for example 0.5.38+10808 -> 0.5.39+10809).
           BUILD_NUMBER=$((10000 + GITHUB_RUN_NUMBER))
+          if [ "$PUB_BUILD" -gt "$BUILD_NUMBER" ]; then
+            BUILD_NUMBER="$PUB_BUILD"
+          fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "build_number=$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
           echo "previous_tag=$LATEST_TAG" >> "$GITHUB_OUTPUT"
