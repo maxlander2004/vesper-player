@@ -40,6 +40,48 @@ void main() {
       expect(queue, ['Alpha']);
     });
 
+    test('MovieDB updates from beta.28 to beta.29', () {
+      final queue = buildModuleUpdateQueue(
+        [
+          {
+            'id': 'moviedb-wiki-v1',
+            'title': 'MovieDB',
+            'version': '0.1.0-beta.29',
+          },
+        ],
+        {'moviedb-wiki-v1': '0.1.0-beta.28'},
+      );
+      expect(queue, ['MovieDB']);
+    });
+
+    test('X Stream updates from beta.8 to beta.9', () {
+      final queue = buildModuleUpdateQueue(
+        [
+          {
+            'id': 'xstream-v1',
+            'title': 'X-Stream',
+            'version': '1.3.5-beta.9',
+          },
+        ],
+        {'xstream-v1': '1.3.5-beta.8'},
+      );
+      expect(queue, ['X-Stream']);
+    });
+
+    test('Movy updates from beta.10 to beta.11', () {
+      final queue = buildModuleUpdateQueue(
+        [
+          {
+            'id': 'movy-v1',
+            'title': 'Movy',
+            'version': '0.1.0-beta.11',
+          },
+        ],
+        {'movy-v1': '0.1.0-beta.10'},
+      );
+      expect(queue, ['Movy']);
+    });
+
     test('counts progress', () {
       expect(moduleUpdateProgressLine(3, 7, 'MangaKIO'), 'Updating 3 of 7, MangaKIO');
     });

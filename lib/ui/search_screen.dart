@@ -158,11 +158,30 @@ class SearchScreenState extends State<SearchScreen> {
     if (mounted) setState(() {});
   }
 
-  Set<String> _allPluginIds(AppState state) => <String>{
-        ...state.enabledModules.map((m) => m.moduleId),
-        for (final s in state.stremioSources)
-          if (s.enabled && s.hasUrl) StremioRef.moduleIdFor(s.id),
-      };
+  Set<String> _allPluginIds(AppState state) {
+    final modules = <InstalledModule>[
+      ...state.enabledModules,
+      for (final source in state.stremioSources)
+        if (source.enabled && source.hasUrl) state.stremioModuleForAddon(source),
+    ];
+    // Drop rows that are the same plugin under two sources (e.g. the
+    // installed Yastream module and the builtin Stremio Yastream add-on).
+    final seen = <String>{};
+    final ids = <String>{};
+    for (final module in modules) {
+      if (!seen.add(_pluginBaseName(module))) continue;
+      ids.add(module.moduleId);
+    }
+    return ids;
+  }
+
+  String _pluginBaseName(InstalledModule module) {
+    final base = module.name.toLowerCase().replaceAll(
+      RegExp(r'\s*\([^)]*\)'),
+      '',
+    );
+    return base.replaceAll(RegExp(r'[^a-z0-9]'), '');
+  }
 
   Future<void> _loadHistory() async {
     final state = context.read<AppState>();
@@ -442,12 +461,16 @@ class SearchScreenState extends State<SearchScreen> {
   }
 
   List<InstalledModule> _resolvePlugins(AppState state) {
-    final allModules = <InstalledModule>[
+    final allModulesRaw = <InstalledModule>[
       ...state.enabledModules,
       for (final source in state.stremioSources)
         if (source.enabled && source.hasUrl)
           state.stremioModuleForAddon(source),
     ];
+    final seenPluginNames = <String>{};
+    final allModules = allModulesRaw
+        .where((m) => seenPluginNames.add(_pluginBaseName(m)))
+        .toList(growable: false);
     // Keep the order the user picked the plugins in, so result rows follow
     // the same order and a slow or failed plugin can never be hidden by a
     // name sort.
@@ -864,11 +887,15 @@ class SearchScreenState extends State<SearchScreen> {
 
   Future<void> _openPluginPicker() async {
     final state = context.read<AppState>();
-    final plugins = <InstalledModule>[
+    final pluginsRaw = <InstalledModule>[
       ...state.enabledModules,
       for (final source in state.stremioSources)
         if (source.enabled && source.hasUrl) state.stremioModuleForAddon(source),
-    ]
+    ];
+    final seenPluginNames = <String>{};
+    final plugins = pluginsRaw
+        .where((m) => seenPluginNames.add(_pluginBaseName(m)))
+        .toList(growable: true)
       ..sort((a, b) => a.name.compareTo(b.name));
     var temp = Set<String>.from(
       _selectedPlugins.isEmpty ? _allPluginIds(state) : _selectedPlugins,
