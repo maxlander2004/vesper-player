@@ -1,11 +1,8 @@
 {
-  "version": "0.5.34",
-  "build": 10418,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.34/Vesper-Player-v0.5.34.apk",
-  "sha256": "143ebe4df30265d66d6f57a0b9f15569d3ba9f628e1b22b0ad0aedbfe16540c5",
-  "sizeBytes": 167929981,
-  "changelog": [
-    "Vesper Player v0.5.34: stop hiding search results on timeout or unknown stream answer",
-    "Refresh check.json for v0.5.33 [skip ci]"
-  ]
+  "version": "0.5.35",
+  "build": 10420,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.35/Vesper-Player-v0.5.35.apk",
+  "sha256": "e9b89c25bb54f976337b727060414f4b743132c297517239c44f66f58e36b854",
+  "sizeBytes": 167913598,
+  "changelog": []
 }
