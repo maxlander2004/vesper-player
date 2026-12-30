@@ -178,6 +178,36 @@ bool sameTitle(TitleIdentity a, TitleIdentity b) {
   return namesA.any(namesB.contains);
 }
 
+/// Strict form: title, year and type must all match exactly. Used when
+/// offering a source from another module on a title page, so two different
+/// titles that merely share a word can never be merged.
+bool sameTitleExact(TitleIdentity a, TitleIdentity b) {
+  if (a.tmdbId.isNotEmpty && b.tmdbId.isNotEmpty) return a.tmdbId == b.tmdbId;
+  if (a.imdbId.isNotEmpty && b.imdbId.isNotEmpty) return a.imdbId == b.imdbId;
+
+  final typeA = normalizeMediaType(a.type);
+  final typeB = normalizeMediaType(b.type);
+  if (typeA == null || typeB == null || typeA != typeB) return false;
+  if (a.year == null || b.year == null || a.year != b.year) return false;
+
+  if (a.isAnimation != null &&
+      b.isAnimation != null &&
+      a.isAnimation != b.isAnimation) {
+    return false;
+  }
+
+  final namesA = <String>{
+    normalizeTitle(stripYearFromTitle(a.title)),
+    ...a.alternativeTitles.map((t) => normalizeTitle(stripYearFromTitle(t))),
+  }..removeWhere((t) => t.isEmpty);
+  final namesB = <String>{
+    normalizeTitle(stripYearFromTitle(b.title)),
+    ...b.alternativeTitles.map((t) => normalizeTitle(stripYearFromTitle(t))),
+  }..removeWhere((t) => t.isEmpty);
+  if (namesA.isEmpty || namesB.isEmpty) return false;
+  return namesA.any(namesB.contains);
+}
+
 /// Convenience form for plain strings. Year and type are optional; when both
 /// years are known they must be within one. Empty titles never match.
 bool titlesSame(

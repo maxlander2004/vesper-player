@@ -342,6 +342,71 @@ class AppState extends ChangeNotifier {
           .where((m) => !isLiveModuleKind(installedModuleMetadata(m)))
           .toList(growable: false);
 
+  bool _sameModuleFamily(String a, String b) =>
+      a.trim().toLowerCase().replaceAll(RegExp(r'[-_]'), '') ==
+      b.trim().toLowerCase().replaceAll(RegExp(r'[-_]'), '');
+
+  String _normalizedName(String value) =>
+      value.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+  InstalledModule? installedForModule(CatalogueModule module) {
+    for (final m in installed) {
+      if (m.moduleId == module.installationModuleId) return m;
+      if (m.familyId.isNotEmpty &&
+          _sameModuleFamily(m.familyId, module.moduleId)) {
+        return m;
+      }
+      if (m.moduleId.isNotEmpty &&
+          _sameModuleFamily(m.moduleId, module.moduleId)) {
+        return m;
+      }
+      if (_normalizedName(m.name) == _normalizedName(module.title) &&
+          _normalizedName(m.name).isNotEmpty) {
+        return m;
+      }
+    }
+    return null;
+  }
+
+  List<CatalogueModule> get updatableModules {
+    final out = <CatalogueModule>[];
+    for (final module in browseable) {
+      final inst = installedForModule(module);
+      if (inst != null &&
+          inst.pinnedVersion == null &&
+          compareVersions(module.version, inst.version) > 0) {
+        out.add(module);
+      }
+    }
+    return out;
+  }
+
+  Future<void> updateModules() async {
+    await updateInstalledModules();
+  }
+
+  Future<void> updateInstalledModules() async {
+    await checkForModuleUpdates();
+  }
+
+  Future<void> checkForModuleUpdates() async {
+    try {
+      for (final m in List<CatalogueModule>.from(updatableModules)) {
+        try {
+          await installModule(m);
+        } on Object {
+          // Keep going; one failure must not stop the rest.
+        }
+      }
+    } on Object {
+      // Ignore; updates are best-effort.
+    }
+  }
+
+  Future<void> _autoUpdateInstalledModules() async {
+    await checkForModuleUpdates();
+  }
+
   Future<void> _loadInstalledModules() async {
     final all = await db.installedModules();
     installed = all
@@ -792,6 +857,7 @@ class AppState extends ChangeNotifier {
         if (_lastSuccessfulSnapshot != null) {
           snapshot = _lastSuccessfulSnapshot;
           _repositorySourceStatuses = statuses;
+          unawaited(_autoUpdateInstalledModules());
           catalogueError =
               'All repositories failed; showing last successful catalogue.';
           loadingCatalogue = false;
@@ -808,6 +874,7 @@ class AppState extends ChangeNotifier {
       snapshot = merged;
       _lastSuccessfulSnapshot = merged;
       _repositorySourceStatuses = statuses;
+      unawaited(_autoUpdateInstalledModules());
       catalogueError = _repositoryErrors.isEmpty
           ? null
           : 'Some repositories failed; using available sources.';

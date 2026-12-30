@@ -187,7 +187,7 @@ class _DetailScreenState extends State<DetailScreen> {
             item,
             type: m.contentType,
           );
-          if (sameTitle(wanted, candidate)) {
+          if (sameTitleExact(wanted, candidate)) {
             candidates.add((module: m, item: item));
           }
         }
@@ -1318,7 +1318,7 @@ class _DetailScreenState extends State<DetailScreen> {
                 type: widget.module.contentType);
             final got =
                 TitleIdentity.fromMediaItem(routed.item, type: routed.module.contentType);
-            if (sameTitle(wanted, got)) {
+            if (sameTitleExact(wanted, got)) {
               sources = routed.sources;
               useModule = routed.module;
               useItem = routed.item;
@@ -1780,7 +1780,7 @@ class _DetailScreenState extends State<DetailScreen> {
     final rangeLabels = _rangeLabels(seasonEps);
 
     // play label with progress
-    String playLabel = 'Play S1E1';
+    String playLabel = 'Play';
     final cw = state.continueWatching
         .where((e) =>
             e.moduleId == widget.module.moduleId && e.itemId == widget.item.id)
@@ -1901,7 +1901,7 @@ class _DetailScreenState extends State<DetailScreen> {
                 const SizedBox(height: 6),
                 Text(
                   [
-                    if (detail.year != null) 'MovieDB ${detail.year}',
+                    if (detail.year != null) '${detail.year}',
                     widget.module.name,
                     _detailCountText(detail),
                   ].join('  ·  '),

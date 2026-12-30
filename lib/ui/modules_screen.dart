@@ -124,24 +124,14 @@ class _ModulesPanelState extends State<ModulesPanel> {
     return out;
   }
 
-  List<CatalogueModule> _updatableModules(AppState state) {
-    final catalogue = state.browseable;
-    final out = <CatalogueModule>[];
-    for (final module in catalogue) {
-      final installed = state.installed
-          .where((m) =>
-              m.moduleId == module.installationModuleId ||
-              (m.familyId.isNotEmpty &&
-                  _sameModuleFamily(m.familyId, module.moduleId)))
-          .firstOrNull;
-      if (installed != null &&
-          installed.pinnedVersion == null &&
-          compareVersions(module.version, installed.version) > 0) {
-        out.add(module);
-      }
-    }
-    return out;
-  }
+  List<CatalogueModule> _updatableModules(AppState state) =>
+      state.updatableModules;
+
+  InstalledModule? _installedForModule(AppState state, CatalogueModule module) =>
+      state.installedForModule(module);
+
+  String _normalizedName(String value) =>
+      value.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
 
   Future<void> _updateAll(AppState state, List<CatalogueModule> modules) async {
     if (modules.isEmpty) return;
@@ -434,7 +424,7 @@ class _ModulesPanelState extends State<ModulesPanel> {
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
             )
-          else if (updatable.length >= 2)
+          else if (updatable.length >= 1)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
               child: FilledButton.icon(
@@ -510,9 +500,7 @@ class _ModulesPanelState extends State<ModulesPanel> {
                       if (isAccountGatedName(module.title, id: module.moduleId)) {
                         return const Icon(Icons.lock_outline, color: Colors.white38);
                       }
-                      final installed = state.installed
-                          .where((m) => m.moduleId == module.installationModuleId)
-                          .firstOrNull;
+                      final installed = _installedForModule(state, module);
                       final needsUpdate = installed != null &&
                           installed.pinnedVersion == null &&
                           compareVersions(module.version, installed.version) > 0;
@@ -525,10 +513,7 @@ class _ModulesPanelState extends State<ModulesPanel> {
                               : () => _install(state, module),
                         );
                       }
-                      if (state.installed.any((m) =>
-                          m.moduleId == module.installationModuleId ||
-                          (m.familyId.isNotEmpty &&
-                              _sameModuleFamily(m.familyId, module.moduleId)))) {
+                      if (_installedForModule(state, module) != null) {
                         return const Icon(Icons.check_circle, color: Color(0xFF39D2A4));
                       }
                       return IconButton(
