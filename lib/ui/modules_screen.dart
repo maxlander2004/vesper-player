@@ -59,6 +59,10 @@ class _ModulesPanelState extends State<ModulesPanel> {
 
   bool _isSecondaryModule(String moduleId) => moduleId.contains('@');
 
+  bool _sameModuleFamily(String a, String b) =>
+      a.trim().toLowerCase().replaceAll(RegExp(r'[-_]'), '') ==
+      b.trim().toLowerCase().replaceAll(RegExp(r'[-_]'), '');
+
   String _normalizeModuleQuery(String value) =>
       value.toLowerCase().replaceAll(RegExp(r'[\s-]+'), '');
 
@@ -127,7 +131,8 @@ class _ModulesPanelState extends State<ModulesPanel> {
       final installed = state.installed
           .where((m) =>
               m.moduleId == module.installationModuleId ||
-              (m.familyId.isNotEmpty && m.familyId == module.moduleId))
+              (m.familyId.isNotEmpty &&
+                  _sameModuleFamily(m.familyId, module.moduleId)))
           .firstOrNull;
       if (installed != null &&
           installed.pinnedVersion == null &&
@@ -522,7 +527,8 @@ class _ModulesPanelState extends State<ModulesPanel> {
                       }
                       if (state.installed.any((m) =>
                           m.moduleId == module.installationModuleId ||
-                          (m.familyId.isNotEmpty && m.familyId == module.moduleId))) {
+                          (m.familyId.isNotEmpty &&
+                              _sameModuleFamily(m.familyId, module.moduleId)))) {
                         return const Icon(Icons.check_circle, color: Color(0xFF39D2A4));
                       }
                       return IconButton(

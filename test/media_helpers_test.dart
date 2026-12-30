@@ -117,7 +117,7 @@ void main() {
       );
       expect(got, isEmpty);
       expect(errors, hasLength(1));
-      expect(kSearchTimeout, const Duration(seconds: 8));
+      expect(kSearchTimeout, const Duration(seconds: 20));
     });
   });
 }

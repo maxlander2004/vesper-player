@@ -9,11 +9,11 @@ import '../core/app_state.dart';
 import '../core/media_helpers.dart';
 import '../core/db/app_database.dart';
 import '../core/models.dart';
-import '../core/media_helpers.dart';
 import '../core/plugin/plugin_manager.dart';
 import '../core/plugin/stremio_addon.dart';
 import '../core/module/network_health.dart';
 import '../core/search/search_engine.dart';
+import '../core/search/search_results.dart';
 import '../core/search/search_text.dart';
 import '../core/search/suggestions.dart';
 import '../core/search/tmdb_suggestions.dart';
@@ -87,9 +87,7 @@ class SearchScreenState extends State<SearchScreen> {
   String? _resultsQuery;
   final Map<String, _PluginBlock> _blocks = <String, _PluginBlock>{};
   int _searchRequest = 0;
-  int _hiddenStreamCount = 0;
   int _firstResultMs = -1;
-  int _firstPlayableMs = -1;
   Stopwatch? _searchStopwatch;
   bool _searching = false;
   bool _sourcesLoading = false;
@@ -354,7 +352,6 @@ class SearchScreenState extends State<SearchScreen> {
 
     final request = ++_searchRequest;
     _firstResultMs = -1;
-    _firstPlayableMs = -1;
     _searchStopwatch = Stopwatch()..start();
     _engine.cancel();
     final selected = _resolvePlugins(state);
@@ -389,7 +386,6 @@ class SearchScreenState extends State<SearchScreen> {
       _searching = true;
       _offline = !online;
       _filterMessage = null;
-      _hiddenStreamCount = 0;
       _pendingPlugins = selected.map((m) => m.moduleId).toSet();
       _blocks
         ..clear()
@@ -458,9 +454,18 @@ class SearchScreenState extends State<SearchScreen> {
         if (source.enabled && source.hasUrl)
           state.stremioModuleForAddon(source),
     ];
-    var modules = allModules
-        .where((m) =>
-            _selectedPlugins.isEmpty || _selectedPlugins.contains(m.moduleId))
+    // Keep the order the user picked the plugins in, so result rows follow
+    // the same order and a slow or failed plugin can never be hidden by a
+    // name sort.
+    final orderedIds = _selectedPlugins.isEmpty
+        ? allModules.map((m) => m.moduleId).toList(growable: false)
+        : _selectedPlugins.toList(growable: false);
+    final byId = <String, InstalledModule>{
+      for (final m in allModules) m.moduleId: m,
+    };
+    var modules = orderedIds
+        .map((id) => byId[id])
+        .whereType<InstalledModule>()
         .toList(growable: false);
     final types = _typesForChip[_type] ?? const <String>{};
     if (types.isNotEmpty) {
@@ -499,7 +504,67 @@ class SearchScreenState extends State<SearchScreen> {
     if (text.contains('TimeoutException') || text.contains('Timed out')) {
       return 'Timed out';
     }
-    return text.length > 120 ? '${text.substring(0, 120)}…' : text;
+    return shortSearchReason(error);
+  }
+
+  List<MediaItem> _filterAddonItems(List<MediaItem> items, String query) {
+    final types = _typesForChip[_type] ?? const <String>{};
+    final preferredType = types.length == 1 ? types.first : '';
+    return filterAddonItems(
+      items,
+      query,
+      preferredType: preferredType,
+      year: int.tryParse(_resultsQuery == null
+          ? ''
+          : (RegExp(r'\b(?:19|20)\d{2}\b').firstMatch(_resultsQuery!)?.group(0) ?? '')),
+    );
+  }
+
+  int _compareSearchItems(MediaItem a, MediaItem b, String query) {
+    final types = _typesForChip[_type] ?? const <String>{};
+    final preferredType = types.length == 1 ? types.first : '';
+    return compareSearchItems(
+      a,
+      b,
+      query,
+      preferredType: preferredType,
+    );
+  }
+
+  Future<void> _fillAddonCovers(
+    int request,
+    String pluginId,
+    List<MediaItem> items,
+  ) async {
+    final state = context.read<AppState>();
+    if (state.tmdbApiKey.trim().isEmpty) return;
+    final tmdb = _tmdb ?? TmdbSuggestionService(apiKey: state.tmdbApiKey);
+    _tmdb ??= tmdb;
+    final suggestions = await tmdb.searchMulti(_resultsQuery ?? '');
+    if (!mounted || request != _searchRequest) return;
+    final posterByTitle = <String, String>{};
+    for (final suggestion in suggestions) {
+      final poster = suggestion.posterUrl;
+      if (poster == null || poster.trim().isEmpty) continue;
+      final key = normalizeSearchText(suggestion.text);
+      if (key.isEmpty || posterByTitle.containsKey(key)) continue;
+      posterByTitle[key] = poster;
+    }
+    var changed = false;
+    final updated = items.map((item) {
+      if ((item.poster ?? '').trim().isNotEmpty) return item;
+      final key = normalizeSearchText(item.title);
+      final poster = posterByTitle[key];
+      if (poster == null) return item;
+      changed = true;
+      return withPoster(item, poster);
+    }).toList(growable: false);
+    if (!changed || !mounted || request != _searchRequest) return;
+    setState(() {
+      final block = _blocks[pluginId];
+      if (block == null) return;
+      block.items = updated;
+    });
   }
 
   Future<void> _applySearchPage(
@@ -520,9 +585,16 @@ class SearchScreenState extends State<SearchScreen> {
       }
     }
     module ??= state.stremioModuleById(pluginId);
-    // Show the module's rows as soon as it answers. The stream-availability
-    // check runs in the background so a slow module cannot delay the cards.
-    final visible = List<MediaItem>.from(page.items);
+    // Search shows exactly what the module returned. Stream availability is
+    // checked only when the user opens a title.
+    var visible = List<MediaItem>.from(page.items);
+    // Addon rows are filtered to the words the user typed, because add-ons
+    // such as TorrentClaw often return unrelated titles for a query.
+    if (module != null && StremioRef.isModuleId(pluginId)) {
+      visible = _filterAddonItems(visible, _resultsQuery ?? '');
+      unawaited(_fillAddonCovers(request, pluginId, visible));
+    }
+    visible.sort((a, b) => _compareSearchItems(a, b, _resultsQuery ?? ''));
     if (!mounted || request != _searchRequest) return;
     setState(() {
       _pendingPlugins.remove(pluginId);
@@ -545,43 +617,6 @@ class SearchScreenState extends State<SearchScreen> {
     if (_seenResults.length > 200) {
       _seenResults.removeRange(0, _seenResults.length - 200);
     }
-    if (module != null &&
-        !isAccountGatedName(module.name, id: module.moduleId)) {
-      unawaited(_filterHiddenStreams(request, pluginId, page.items, module));
-    }
-  }
-
-  Future<void> _filterHiddenStreams(
-    int request,
-    String pluginId,
-    List<MediaItem> items,
-    InstalledModule module,
-  ) async {
-    final state = context.read<AppState>();
-    final checks = await Future.wait(
-      items.map((item) => state.itemHasStream(module, item)),
-    );
-    if (!mounted || request != _searchRequest) return;
-    var hidden = 0;
-    final visible = <MediaItem>[];
-    for (var i = 0; i < items.length; i++) {
-      if (checks[i] == false) {
-        hidden++;
-      } else {
-        visible.add(items[i]);
-      }
-    }
-    if (_firstPlayableMs < 0 && checks.any((c) => c == true) && _searchStopwatch != null) {
-      _firstPlayableMs = _searchStopwatch!.elapsedMilliseconds;
-    }
-    if (hidden == 0 && !checks.any((c) => c == true)) return;
-    if (hidden == 0) return;
-    setState(() {
-      final block = _blocks[pluginId];
-      if (block == null) return;
-      block.items = visible;
-      _hiddenStreamCount += hidden;
-    });
   }
 
   Future<void> _retryPlugin(String pluginId) async {
@@ -602,10 +637,15 @@ class SearchScreenState extends State<SearchScreen> {
     });
     final request = _searchRequest;
     try {
-      final items = await ModulePluginWrapper(module, state)
+      final raw = await ModulePluginWrapper(module, state)
           .search(cleanModuleQuery(query))
           .timeout(kSearchTimeout);
       if (!mounted || request != _searchRequest) return;
+      var items = List<MediaItem>.from(raw);
+      if (StremioRef.isModuleId(pluginId)) {
+        items = _filterAddonItems(items, query);
+      }
+      items.sort((a, b) => _compareSearchItems(a, b, query));
       setState(() {
         _blocks[pluginId] = _PluginBlock(name: module!.name)
           ..loading = false
@@ -663,11 +703,9 @@ class SearchScreenState extends State<SearchScreen> {
     Map<String, _PluginBlock> blocks,
     List<String> ids,
   ) {
-    // Only real result rows are drawn. A module that is still loading or has
-    // nothing to show gets no header and no skeleton row.
-    final visible = ids
-        .where((id) => blocks[id]?.items.isNotEmpty ?? false)
-        .toList(growable: false);
+    // Every selected module gets a row, in the order the user selected the
+    // modules. A failure, timeout or empty answer becomes a thin one-line row
+    // with its real reason instead of silence.
     return CustomScrollView(
       slivers: [
         if (_offline) const SliverToBoxAdapter(child: _OfflineNote()),
@@ -675,40 +713,40 @@ class SearchScreenState extends State<SearchScreen> {
           const SliverToBoxAdapter(
             child: LinearProgressIndicator(minHeight: 2),
           ),
-        if (_searching && _pendingPlugins.isNotEmpty)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-              child: Text(
-                '${_pendingPlugins.length} still searching…',
-                style: const TextStyle(fontSize: 11.5, color: Colors.white54),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            child: Text(
+              _debugLine(blocks, ids),
+              style: const TextStyle(fontSize: 10.5, color: Colors.white38),
+            ),
+          ),
+        ),
+        for (final id in ids) ...[
+          if (blocks[id] == null)
+            const SliverToBoxAdapter(child: SizedBox.shrink())
+          else if (blocks[id]!.items.isEmpty)
+            SliverToBoxAdapter(
+              child: _PluginThinRow(
+                name: blocks[id]!.name,
+                loading: blocks[id]!.loading,
+                error: blocks[id]!.error,
+                onRetry: () => _retryPlugin(id),
+              ),
+            )
+          else ...[
+            SliverToBoxAdapter(
+              child: _PluginRowHeader(
+                name: blocks[id]!.name,
+                count: blocks[id]!.items.length,
+                loading: blocks[id]!.loading,
+                error: blocks[id]!.error,
+                hasMore: blocks[id]!.hasMore,
+                onTap: () => _openFullResults(id, blocks[id]!.name),
+                onRetry: () => _retryPlugin(id),
               ),
             ),
-          ),
-        if (_firstResultMs >= 0)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-              child: Text(
-                'debug: first result ${_firstResultMs} ms'
-                '${_firstPlayableMs >= 0 ? ', first playable ${_firstPlayableMs} ms' : ''}',
-                style: const TextStyle(fontSize: 10.5, color: Colors.white38),
-              ),
-            ),
-          ),
-        for (final id in visible) ...[
-          SliverToBoxAdapter(
-            child: _PluginRowHeader(
-              name: blocks[id]!.name,
-              count: blocks[id]!.items.length,
-              loading: blocks[id]!.loading,
-              error: blocks[id]!.error,
-              hasMore: blocks[id]!.hasMore,
-              onTap: () => _openFullResults(id, blocks[id]!.name),
-              onRetry: () => _retryPlugin(id),
-            ),
-          ),
-          SliverToBoxAdapter(
+            SliverToBoxAdapter(
               child: SizedBox(
                 height: 196,
                 child: ListView.separated(
@@ -741,9 +779,30 @@ class SearchScreenState extends State<SearchScreen> {
                 ),
               ),
             ),
+          ],
         ],
         const SliverToBoxAdapter(child: SizedBox(height: 24)),
       ],
+    );
+  }
+
+  /// Every selected module is listed with its result count and error, so a
+  /// hidden, failed or timed-out module can never be silent again.
+  String _debugLine(Map<String, _PluginBlock> blocks, List<String> ids) {
+    final modules = <SearchDebugModule>[];
+    for (final id in ids) {
+      final block = blocks[id];
+      if (block == null) continue;
+      modules.add(SearchDebugModule(
+        name: block.name,
+        count: block.items.length,
+        error: block.error,
+        loading: block.loading,
+      ));
+    }
+    return formatSearchDebugLine(
+      modules,
+      firstResultMs: _firstResultMs,
     );
   }
 
@@ -1231,15 +1290,11 @@ class SearchScreenState extends State<SearchScreen> {
         ],
       );
     }
-    final anyItems = blocks.values.any((b) => b.items.isNotEmpty);
-    final allDone = !_searching && blocks.values.every((b) => !b.loading);
-    final allFailed = allDone && blocks.values.every((b) => b.error != null);
-
-    if (allDone && !anyItems && (allFailed || blocks.values.every((b) => b.items.isEmpty))) {
+    if (blocks.isEmpty) {
       return _NoResults(
         query: _resultsQuery ?? '',
         offline: _offline,
-        anyPluginAnswered: blocks.values.any((b) => b.error == null && b.loading == false && b.items.isEmpty),
+        anyPluginAnswered: false,
         onSearchAll: _searchAllPlugins,
         onRetry: () => _runSearch(_resultsQuery ?? ''),
       );
@@ -1285,16 +1340,25 @@ class SearchScreenState extends State<SearchScreen> {
                 ),
               ),
             ),
-          if (_hiddenStreamCount > 0)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-                child: Text(
-                  '$_hiddenStreamCount titles hidden: the source has no stream',
-                  style: const TextStyle(fontSize: 11.5, color: Colors.white54),
-                ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Text(
+                _debugLine(blocks, ids),
+                style: const TextStyle(fontSize: 10.5, color: Colors.white38),
               ),
             ),
+          ),
+          for (final id in ids)
+            if (blocks[id] != null && blocks[id]!.items.isEmpty)
+              SliverToBoxAdapter(
+                child: _PluginThinRow(
+                  name: blocks[id]!.name,
+                  loading: blocks[id]!.loading,
+                  error: blocks[id]!.error,
+                  onRetry: () => _retryPlugin(id),
+                ),
+              ),
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
             sliver: SliverGrid(
@@ -1348,17 +1412,25 @@ class SearchScreenState extends State<SearchScreen> {
               ),
             ),
           ),
-        if (_firstResultMs >= 0)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-              child: Text(
-                'debug: first result ${_firstResultMs} ms'
-                '${_firstPlayableMs >= 0 ? ', first playable ${_firstPlayableMs} ms' : ''}',
-                style: const TextStyle(fontSize: 10.5, color: Colors.white38),
-              ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            child: Text(
+              _debugLine(blocks, ids),
+              style: const TextStyle(fontSize: 10.5, color: Colors.white38),
             ),
           ),
+        ),
+        for (final id in ids)
+          if (blocks[id] != null && blocks[id]!.items.isEmpty)
+            SliverToBoxAdapter(
+              child: _PluginThinRow(
+                name: blocks[id]!.name,
+                loading: blocks[id]!.loading,
+                error: blocks[id]!.error,
+                onRetry: () => _retryPlugin(id),
+              ),
+            ),
         for (final id in visible)
           SliverMainAxisGroup(
             slivers: [
@@ -1857,12 +1929,22 @@ class _PluginHeader extends StatelessWidget {
               child: CircularProgressIndicator(strokeWidth: 2),
             )
           else if (error != null)
-            TextButton(
-              onPressed: onRetry,
-              child: Text(
-                'Couldn\'t reach ${name.length > 14 ? '${name.substring(0, 14)}…' : name} · Retry',
-                style: const TextStyle(fontSize: 11.5),
-              ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    error!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11.5, color: Colors.white70),
+                  ),
+                ),
+                TextButton(
+                  onPressed: onRetry,
+                  child: const Text('Retry', style: TextStyle(fontSize: 11.5)),
+                ),
+              ],
             )
           else
             Text(
@@ -2024,6 +2106,67 @@ class _PluginBlock {
 }
 
 
+
+class _PluginThinRow extends StatelessWidget {
+  const _PluginThinRow({
+    required this.name,
+    required this.loading,
+    required this.error,
+    required this.onRetry,
+  });
+
+  final String name;
+  final bool loading;
+  final String? error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final message = loading
+        ? 'Searching…'
+        : (error != null && error!.trim().isNotEmpty
+            ? error!.trim()
+            : 'No results');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              name.toUpperCase(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFFB3E5FC),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              message,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                color: error != null
+                    ? Colors.white70
+                    : Colors.white38,
+              ),
+            ),
+          ),
+          if (error != null)
+            TextButton(
+              onPressed: onRetry,
+              child: const Text('Retry', style: TextStyle(fontSize: 11.5)),
+            ),
+        ],
+      ),
+    );
+  }
+}
 
 class _PluginRowHeader extends StatelessWidget {
   const _PluginRowHeader({

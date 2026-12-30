@@ -344,8 +344,16 @@ class _DetailScreenState extends State<DetailScreen> {
             .timeout(const Duration(seconds: 6));
         ok = sources.isNotEmpty &&
             !sources.any(streamSourceNeedsAccount);
+      } on TimeoutException {
+        // A slow source is not a failed source: leave the answer unknown so
+        // the title stays usable.
+        if (!mounted) return;
+        setState(() => _hasStream = null);
+        return;
       } catch (_) {
-        ok = false;
+        if (!mounted) return;
+        setState(() => _hasStream = null);
+        return;
       }
     }
     if (!mounted) return;
@@ -2210,7 +2218,7 @@ class _DetailScreenState extends State<DetailScreen> {
                     const SizedBox(height: 6),
                     Text(
                       [
-                        if (detail?.year != null) '${detail!.year}',
+                        if (detail?.year != null) '${detail?.year}',
                         widget.module.name,
                         if (detail != null)
                           _detailCountText(detail!),
@@ -2233,6 +2241,23 @@ class _DetailScreenState extends State<DetailScreen> {
                   ],
                 ),
               ),
+              if (_hasStream == false)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Text(
+                    noStreamMessage(
+                      moduleDisplayName(
+                        widget.module.name,
+                        version: widget.module.version,
+                      ),
+                      _detail?.title ?? widget.item.title,
+                    ),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
               const SizedBox(height: 14),
               if (_loading)
                 const Padding(

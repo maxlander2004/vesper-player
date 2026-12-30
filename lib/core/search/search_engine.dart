@@ -12,14 +12,14 @@ import '../plugin/stremio_plugin.dart';
 /// A plugin search is given this long before its section disappears. A module
 /// that takes longer is dropped from the visible list, but the app keeps
 /// listening for its answer up to [kSearchTotalCap].
-const Duration kSearchTimeout = Duration(seconds: 8);
+const Duration kSearchTimeout = Duration(seconds: 20);
 
 /// Total cap for one search. Even a module that never answers is forgotten
 /// after this, so the progress line can stop.
 const Duration kSearchTotalCap = Duration(seconds: 30);
 
-/// A visible Search section is drawn only when it has real result cards. A
-/// loading or dropped module has no section, no spinner and no skeleton.
+/// Every selected module keeps a row, including loading, dropped, empty,
+/// failed and timed-out ones, so a source can never be silent.
 class SearchSectionState {
   const SearchSectionState({
     required this.id,
@@ -37,9 +37,7 @@ class SearchSectionState {
 List<SearchSectionState> visibleSearchSections(
   Iterable<SearchSectionState> sections,
 ) =>
-    sections
-        .where((s) => !s.dropped && s.itemCount > 0)
-        .toList(growable: false);
+    sections.toList(growable: false);
 
 /// Pure helper for the Search screen view state.
 enum SearchViewPhase { idle, loading, results, noResults, filterEmpty }
@@ -248,28 +246,27 @@ class SearchEngine {
     final completer = Completer<void>();
     late Timer dropTimer;
     late Timer capTimer;
-    bool dropped = false;
+    bool finished = false;
 
     void finish() {
-      if (!completer.isCompleted) completer.complete();
+      if (!finished) {
+        finished = true;
+        if (!completer.isCompleted) completer.complete();
+      }
     }
 
     token.onCancel(finish);
 
     dropTimer = Timer(kSearchTimeout, () {
-      if (searchId != _activeSearchId || token.isCancelled || completer.isCompleted) return;
-      dropped = true;
-      if (onDrop != null) {
-        onDrop(plugin.id);
-      } else {
-        onError(plugin.id, TimeoutException('Timed out'));
-      }
+      if (searchId != _activeSearchId || token.isCancelled || finished) return;
+      onError(plugin.id, TimeoutException('Timed out'));
+      // Keep the completer open so a late answer can still paint.
     });
     capTimer = Timer(totalCap, finish);
 
     plugin.search(query, page: page).then((items) {
       dropTimer.cancel();
-      if (searchId != _activeSearchId || token.isCancelled) {
+      if (searchId != _activeSearchId || token.isCancelled || finished) {
         finish();
         return;
       }
@@ -286,11 +283,11 @@ class SearchEngine {
       finish();
     }, onError: (Object e) {
       dropTimer.cancel();
-      if (searchId != _activeSearchId || token.isCancelled) {
+      if (searchId != _activeSearchId || token.isCancelled || finished) {
         finish();
         return;
       }
-      if (!dropped) onError(plugin.id, e);
+      onError(plugin.id, e);
       finish();
     });
 

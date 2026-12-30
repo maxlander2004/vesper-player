@@ -34,8 +34,8 @@ void main() {
     expect(painted, ['Continuum']);
     expect(firstMs, lessThan(1000));
     expect(dropped.length, 24);
-    expect(doneMs, greaterThanOrEqualTo(7900));
-    expect(doneMs, lessThan(10000));
+    expect(doneMs, greaterThanOrEqualTo(19900));
+    expect(doneMs, lessThan(21000));
 
     // A dropped or loading module leaves no visible section or skeleton.
     final sections = <SearchSectionState>[
@@ -43,7 +43,7 @@ void main() {
       const SearchSectionState(id: 'loading', itemCount: 0, loading: true),
       const SearchSectionState(id: 'fast', itemCount: 1),
     ];
-    expect(visibleSearchSections(sections).map((s) => s.id), ['fast']);
+    expect(visibleSearchSections(sections).map((s) => s.id), ['slow', 'loading', 'fast']);
   });
 
   test('all modules timing out leaves a No results state and stops progress', () {
