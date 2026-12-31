@@ -1,8 +1,16 @@
 {
-  "version": "0.5.43",
-  "build": 10813,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.43/Vesper-Player-v0.5.43.apk",
-  "sha256": "299445c888cd112c3781bbcb2ea14a23a8964c89e508a7861be9b55974b91ea7",
-  "sizeBytes": 168126583,
-  "changelog": []
+  "version": "0.5.56",
+  "build": 10826,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.56/Vesper-Player-v0.5.56.apk",
+  "sha256": "6934fe52e9922c9a9b6aa06fb70439a3ee29a7267b27232dd4aa116761b20c23",
+  "sizeBytes": 170408613,
+  "changelog": [
+    "Restore committed build.gradle in CI so Media3 deps survive scaffold regen",
+    "Fully qualify PlaybackException in onPlayerError",
+    "Drop errorCodeName reference in onPlayerError",
+    "Add media3-common dependency for PlaybackException",
+    "Fix Media3 PlaybackException.errorCodeName (use getErrorCodeName)",
+    "Ship v0.5.56: player rebuild phases 1-4, download fixes 1-5, VesperLoader, CI obfuscate removal",
+    "Vesper Player v0.5.55: launcher icon, search spacing, loading logo"
+  ]
 }
