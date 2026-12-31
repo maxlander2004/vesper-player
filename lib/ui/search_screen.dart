@@ -774,43 +774,16 @@ class SearchScreenState extends State<SearchScreen> {
           .toList(growable: false);
       if (visibleItems.isNotEmpty) {
         slivers.add(SliverToBoxAdapter(
-          child: _PluginRowHeader(
+          child: SourceResultSection(
             name: block.name,
+            items: visibleItems,
             count: visibleItems.length,
             loading: block.loading,
             error: block.error,
             hasMore: block.hasMore,
-            onTap: () => _openFullResults(id, block.name),
+            onHeaderTap: () => _openFullResults(id, block.name),
             onRetry: () => _retryPlugin(id),
-          ),
-        ));
-        slivers.add(SliverToBoxAdapter(
-          child: SizedBox(
-            height: 184,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-              itemCount: visibleItems.length > 6 ? 7 : visibleItems.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (context, index) {
-                if (index == 6 || index == visibleItems.length) {
-                  final n = visibleItems.length;
-                  final label = block.hasMore ? '$n+' : '$n';
-                  return _SeeAllCard(
-                    label: 'See all $label',
-                    onTap: () => _openFullResults(id, block.name),
-                  );
-                }
-                if (index >= visibleItems.length) {
-                  return const SizedBox.shrink();
-                }
-                final item = visibleItems[index];
-                return _RowCard(
-                  item: item,
-                  onTap: () => _openResult(id, item),
-                );
-              },
-            ),
+            onItemTap: (item) => _openResult(id, item),
           ),
         ));
       } else {
@@ -2258,6 +2231,90 @@ class _PluginThinRow extends StatelessWidget {
               onPressed: onRetry,
               child: const Text('Retry', style: TextStyle(fontSize: 11.5)),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+class SourceResultSection extends StatelessWidget {
+  const SourceResultSection({
+    super.key,
+    required this.name,
+    required this.items,
+    this.count,
+    this.loading = false,
+    this.error,
+    this.hasMore = false,
+    required this.onHeaderTap,
+    required this.onRetry,
+    this.onItemTap,
+  });
+
+  final String name;
+  final List<MediaItem> items;
+  final int? count;
+  final bool loading;
+  final String? error;
+  final bool hasMore;
+  final VoidCallback onHeaderTap;
+  final VoidCallback onRetry;
+  final void Function(MediaItem item)? onItemTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final visibleItems = items
+        .where((i) => (i.poster ?? '').trim().isNotEmpty)
+        .toList(growable: false);
+    if (visibleItems.isEmpty) return const SizedBox.shrink();
+    final scaler = MediaQuery.textScalerOf(context);
+    final cardWidth = MediaQuery.of(context).size.width < 360 ? 104.0 : 112.0;
+    final posterHeight = cardWidth * 1.5;
+    final titleLine = scaler.scale(12.0) * 1.35;
+    final labelHeight = titleLine * 2 + 8;
+    final rowHeight = posterHeight + 5 + labelHeight + 12;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _PluginRowHeader(
+            name: name,
+            count: count ?? visibleItems.length,
+            loading: loading,
+            error: error,
+            hasMore: hasMore,
+            onTap: onHeaderTap,
+            onRetry: onRetry,
+          ),
+          SizedBox(
+            height: rowHeight,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              clipBehavior: Clip.none,
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+              itemCount: visibleItems.length > 6 ? 7 : visibleItems.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (context, index) {
+                if (index == 6 || index == visibleItems.length) {
+                  final n = visibleItems.length;
+                  final label = hasMore ? '$n+' : '$n';
+                  return _SeeAllCard(
+                    label: 'See all $label',
+                    onTap: onHeaderTap,
+                  );
+                }
+                if (index >= visibleItems.length) {
+                  return const SizedBox.shrink();
+                }
+                final item = visibleItems[index];
+                return _RowCard(
+                  item: item,
+                  onTap: () => onItemTap?.call(item),
+                );
+              },
+            ),
+          ),
         ],
       ),
     );
