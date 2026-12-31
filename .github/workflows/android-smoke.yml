@@ -64,6 +64,7 @@ jobs:
           cp -r __scaffold/android/. android/
           chmod +x android/gradlew
           rm -rf __scaffold
+          git checkout -- android/app/build.gradle.kts android/build.gradle.kts
           python3 - <<'PY'
           from pathlib import Path
           p = Path('android/app/src/main/AndroidManifest.xml')
