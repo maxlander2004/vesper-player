@@ -3,7 +3,9 @@ package com.synthetiq.vesper_player
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.BinaryMessenger
@@ -13,12 +15,15 @@ import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMessageCodec
 import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackGroup
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.ui.PlayerView
@@ -54,23 +59,38 @@ class VesperPlayerView(
     params: Map<*, *>
 ) : PlatformView {
     private val container = FrameLayout(context)
-    private val playerView = PlayerView(context)
+    private val playerView: PlayerView
     private val channel = MethodChannel(messenger, "vesper/exoplayer/$viewId")
     private val events = EventChannel(messenger, "vesper/exoplayer_events/$viewId")
     private var player: ExoPlayer
     private var mediaSession: MediaSession? = null
     private var currentUrl: String = ""
+    private var softwareFallbackTried = false
+    private var forceSoftware = false
     private var currentHeaders: Map<String, String> = emptyMap()
     private val handler = Handler(Looper.getMainLooper())
     private var eventSink: EventChannel.EventSink? = null
     private var ticker: Runnable? = null
+    private val renderersFactory = DefaultRenderersFactory(context)
+        .setEnableDecoderFallback(true)
+        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
 
     init {
-        container.addView(playerView)
+        playerView = LayoutInflater.from(context)
+            .inflate(R.layout.vesper_player_view, container, false) as PlayerView
+        container.addView(playerView, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        container.setKeepScreenOn(true)
+        playerView.keepScreenOn = true
         val upstream = DefaultHttpDataSource.Factory()
         val dataSourceFactory = ParallelDataSource.Factory(upstream)
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+        val factory = DefaultRenderersFactory(context)
+            .setEnableDecoderFallback(true)
+        if (forceSoftware) {
+            factory.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
+        }
         player = ExoPlayer.Builder(context)
+            .setRenderersFactory(factory)
             .setMediaSourceFactory(mediaSourceFactory)
             .build()
         playerView.player = player
@@ -94,6 +114,17 @@ class VesperPlayerView(
                 if (state == Player.STATE_READY) sendTracks()
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) { sendEvent() }
+            override fun onPlayerError(error: PlaybackException) {
+                if (!softwareFallbackTried && !forceSoftware) {
+                    softwareFallbackTried = true
+                    forceSoftware = true
+                    handler.post {
+                        loadUrl(currentUrl, currentHeaders, player.currentPosition)
+                    }
+                } else {
+                    sendError(error.message ?: error.errorCodeName)
+                }
+            }
         })
 
         load(params)
@@ -168,7 +199,15 @@ class VesperPlayerView(
         for ((k, v) in headers) httpFactory.setDefaultRequestProperties(mapOf(k to v))
         val dsFactory = ParallelDataSource.Factory(httpFactory)
         val mediaSourceFactory = DefaultMediaSourceFactory(dsFactory)
-        player = ExoPlayer.Builder(context).setMediaSourceFactory(mediaSourceFactory).build()
+        val factory = DefaultRenderersFactory(context)
+            .setEnableDecoderFallback(true)
+        if (forceSoftware) {
+            factory.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
+        }
+        player = ExoPlayer.Builder(context)
+            .setRenderersFactory(factory)
+            .setMediaSourceFactory(mediaSourceFactory)
+            .build()
         playerView.player = player
         mediaSession?.release()
         mediaSession = MediaSession.Builder(context, player).build()
@@ -188,6 +227,7 @@ class VesperPlayerView(
 
     private fun tracksJson(): String {
         val obj = JSONObject()
+        val video = JSONArray()
         val audio = JSONArray()
         val subs = JSONArray()
         for ((gi, group) in player.currentTracks.groups.withIndex()) {
@@ -198,10 +238,12 @@ class VesperPlayerView(
                 track.put("id", "$gi:$i")
                 track.put("language", format.language ?: "")
                 track.put("title", format.label ?: "")
+                if (type == androidx.media3.common.C.TRACK_TYPE_VIDEO) video.put(track)
                 if (type == androidx.media3.common.C.TRACK_TYPE_AUDIO) audio.put(track)
                 if (type == androidx.media3.common.C.TRACK_TYPE_TEXT) subs.put(track)
             }
         }
+        obj.put("video", video)
         obj.put("audio", audio)
         obj.put("subtitle", subs)
         return obj.toString()
@@ -224,6 +266,10 @@ class VesperPlayerView(
         player.trackSelectionParameters = paramsBuilder.build()
     }
 
+    private fun sendError(message: String) {
+        eventSink?.success(mapOf("event" to "error", "message" to message))
+    }
+
     private fun sendTracks() {
         eventSink?.success(mapOf("event" to "tracks", "tracks" to tracksJson()))
     }
@@ -233,6 +279,7 @@ class VesperPlayerView(
             "event" to "state",
             "positionMs" to player.currentPosition,
             "durationMs" to player.duration.coerceAtLeast(0),
+            "bufferedMs" to player.bufferedPosition,
             "buffering" to (player.playbackState == Player.STATE_BUFFERING),
             "playing" to player.isPlaying
         ))

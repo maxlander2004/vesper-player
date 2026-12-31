@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -33,7 +34,11 @@ class NativePlayerScreen extends StatefulWidget {
     this.initialResumeMs,
     this.liveStreamUrls,
     this.liveStreamHeaders,
+    this.controllerOverride,
   });
+
+  /// Test seam: inject a controller whose events drive this screen.
+  final NativeExoPlayerController? controllerOverride;
 
   final Map<String, String>? liveStreamUrls;
   final Map<String, Map<String, String>>? liveStreamHeaders;
@@ -56,6 +61,8 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
   late final AppState _state;
   late MediaItem _currentItem;
   Episode? _currentEpisode;
+  int _currentEpisodeIndex = 0;
+  List<Episode> _episodes = const <Episode>[];
   late StreamSource _source;
   List<StreamSource> _sources = const <StreamSource>[];
   int _sourceIndex = 0;
@@ -73,6 +80,13 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
   bool _buffering = false;
   bool _playing = true;
   bool _ready = false;
+  String? _error;
+  String? _errorDetails;
+  bool _hasVideo = true;
+  Duration _buffered = Duration.zero;
+  bool _controlsVisible = true;
+  bool _locked = false;
+  Timer? _hideTimer;
   bool _prefetchedNext = false;
   Timer? _saveTimer;
 
@@ -88,6 +102,8 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
     _state = context.read<AppState>();
     _currentItem = widget.item;
     _currentEpisode = widget.episode;
+    _episodes = widget.episodes ?? const <Episode>[];
+    _currentEpisodeIndex = widget.episodeIndex ?? 0;
     _source = widget.source;
     _sources = widget.sources ?? <StreamSource>[_source];
     if (_sources.isEmpty) _sources = <StreamSource>[_source];
@@ -95,6 +111,9 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
     if (_sourceIndex < 0 || _sourceIndex >= _sources.length) _sourceIndex = 0;
     _source = _sources[_sourceIndex];
     _saveTimer = Timer.periodic(const Duration(seconds: 5), (_) => _saveProgress());
+    if (widget.controllerOverride != null) {
+      _attachController(widget.controllerOverride!);
+    }
     if (widget.source.isTorrent) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -122,11 +141,18 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
   }
 
   Future<void> _boot() async {
-    final resume = widget.initialResumeMs ?? await _state.resumeFor(widget.module.moduleId, _itemId);
+    int resume = widget.initialResumeMs ?? 0;
+    try {
+      final dbResume = await _state.resumeFor(widget.module.moduleId, _itemId);
+      if (dbResume != null) resume = dbResume;
+    } catch (_) {
+      // Database or test environment: fall back to no resume.
+    }
     await _preparePlayback();
     if (!mounted) return;
-    _resumeMs = (resume != null && resume > 5000) ? resume : 0;
+    _resumeMs = (resume > 5000) ? resume : 0;
     setState(() => _ready = true);
+    _resetHideTimer();
   }
 
   int _resumeMs = 0;
@@ -140,6 +166,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
     WidgetsBinding.instance.removeObserver(this);
     _sub?.cancel();
     _saveTimer?.cancel();
+    _hideTimer?.cancel();
     unawaited(WakelockPlus.disable());
     super.dispose();
   }
@@ -153,13 +180,15 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
 
   Future<void> _saveProgress() async {
     if (_duration.inMilliseconds <= 0) return;
-    await _state.saveProgress(
+    try {
+      await _state.saveProgress(
       widget.module.moduleId,
       _currentItem.id,
       _position.inMilliseconds,
       _duration.inMilliseconds,
       title: _currentItem.title,
     );
+    } catch (_) {}
   }
 
   Future<void> _preparePlayback() async {
@@ -194,11 +223,6 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
   Map<String, String> _headersFor(StreamSource s) {
     // Keep it simple: pass module headers if present.
     return const <String, String>{};
-  }
-
-  Future<void> _skip(int seconds) async {
-    final ms = (_position.inMilliseconds + seconds * 1000).clamp(0, _duration.inMilliseconds);
-    await _controller?.seekTo(ms);
   }
 
 
@@ -296,6 +320,53 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
   }
 
 
+  void _attachController(NativeExoPlayerController c) {
+    _controller = c;
+    _sub?.cancel();
+    _sub = c.events.listen((e) {
+      if (!mounted) return;
+      if (e['event'] == 'error') {
+        final msg = e['message']?.toString() ?? 'Playback failed.';
+        setState(() {
+          _error = 'Could not play this stream: ${shortPlaybackError(msg)}';
+          _errorDetails = msg;
+          _buffering = false;
+        });
+        return;
+      }
+      if (e['event'] == 'tracks') {
+        try {
+          final raw = e['tracks'];
+          final decoded = raw is String ? jsonDecode(raw) : raw;
+          final m = Map<String, dynamic>.from(decoded as Map);
+          final audio = (m['audio'] as List?) ?? const [];
+          final subs = (m['subtitle'] as List?) ?? const [];
+          final video = (m['video'] as List?) ?? const [];
+          setState(() {
+            _audioTracks = audio.map((x) => Map<String, dynamic>.from(x as Map)).toList();
+            _subtitleTracks = subs.map((x) => Map<String, dynamic>.from(x as Map)).toList();
+            if (video.isEmpty && audio.isNotEmpty) {
+              _hasVideo = false;
+            } else if (video.isNotEmpty) {
+              _hasVideo = true;
+            }
+          });
+          _autoPickTracks();
+        } catch (_) {}
+      }
+      if (e['event'] == 'state') {
+        setState(() {
+          _position = Duration(milliseconds: (e['positionMs'] as num?)?.toInt() ?? 0);
+          _duration = Duration(milliseconds: (e['durationMs'] as num?)?.toInt() ?? 0);
+          _buffered = Duration(milliseconds: (e['bufferedMs'] as num?)?.toInt() ?? _buffered.inMilliseconds);
+          _buffering = e['buffering'] == true;
+          _playing = e['playing'] == true;
+        });
+        _maybePrefetchNext();
+      }
+    });
+  }
+
   void _maybePrefetchNext() {
     if (_prefetchedNext) return;
     if (_duration.inMilliseconds <= 0) return;
@@ -365,126 +436,144 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
     if (!_ready) {
       return const Scaffold(body: Center(child: VesperLoading()));
     }
+    final url = _playUrl.isNotEmpty ? _playUrl : _source.url;
     return Scaffold(
-      backgroundColor: Colors.black,
-      body: Stack(
-        children: [
-          if ((_playUrl.isNotEmpty ? _playUrl : _source.url).isNotEmpty)
-            NativeExoPlayer(
-              url: _playUrl.isNotEmpty ? _playUrl : _source.url,
-              headers: _playHeaders,
-              startMs: _resumeMs,
-              onCreated: (c) {
-                _controller = c;
-                _sub = c.events.listen((e) {
-                  if (!mounted) return;
-                  if (e['event'] == 'tracks') {
-                    try {
-                      final raw = e['tracks'];
-                      final decoded = raw is String ? jsonDecode(raw) : raw;
-                      final m = Map<String, dynamic>.from(decoded as Map);
-                      final audio = (m['audio'] as List?) ?? const [];
-                      final subs = (m['subtitle'] as List?) ?? const [];
+      backgroundColor: _hasVideo ? Colors.black : const Color(0xFF0E1A2B),
+      body: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _toggleControls,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (url.isNotEmpty && widget.controllerOverride == null)
+              NativeExoPlayer(
+                url: url,
+                headers: _playHeaders,
+                startMs: _resumeMs,
+                onCreated: (c) {
+                  _controller = c;
+                  _sub = c.events.listen((e) {
+                    if (!mounted) return;
+                    if (e['event'] == 'error') {
+                      final msg = e['message']?.toString() ?? 'Playback failed.';
                       setState(() {
-                        _audioTracks = audio.map((x) => Map<String, dynamic>.from(x as Map)).toList();
-                        _subtitleTracks = subs.map((x) => Map<String, dynamic>.from(x as Map)).toList();
+                        _error = 'Could not play this stream: ${shortPlaybackError(msg)}';
+                        _errorDetails = msg;
+                        _buffering = false;
                       });
-                      _autoPickTracks();
-                    } catch (_) {}
-                  }
-                  if (e['event'] == 'state') {
-                    setState(() {
-                      _position = Duration(milliseconds: (e['positionMs'] as num?)?.toInt() ?? 0);
-                      _duration = Duration(milliseconds: (e['durationMs'] as num?)?.toInt() ?? 0);
-                      _buffering = e['buffering'] == true;
-                      _playing = e['playing'] == true;
-                    });
-                    _maybePrefetchNext();
-                  }
-                });
-              },
-            ),
-          if (_buffering) const Center(child: VesperLoading(size: 48)),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: Container(
-              color: Colors.black54,
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (_duration.inMilliseconds > 0)
-                    Slider(
-                      value: _position.inMilliseconds.toDouble().clamp(0, _duration.inMilliseconds.toDouble()),
-                      max: _duration.inMilliseconds.toDouble(),
-                      onChanged: (v) => _controller?.seekTo(v.toInt()),
+                      return;
+                    }
+                    if (e['event'] == 'tracks') {
+                      try {
+                        final raw = e['tracks'];
+                        final decoded = raw is String ? jsonDecode(raw) : raw;
+                        final m = Map<String, dynamic>.from(decoded as Map);
+                        final audio = (m['audio'] as List?) ?? const [];
+                        final subs = (m['subtitle'] as List?) ?? const [];
+                        final video = (m['video'] as List?) ?? const [];
+                        setState(() {
+                          _audioTracks = audio.map((x) => Map<String, dynamic>.from(x as Map)).toList();
+                          _subtitleTracks = subs.map((x) => Map<String, dynamic>.from(x as Map)).toList();
+                          if (video.isEmpty && audio.isNotEmpty) {
+                            _hasVideo = false;
+                          } else if (video.isNotEmpty) {
+                            _hasVideo = true;
+                          }
+                        });
+                        _autoPickTracks();
+                      } catch (_) {}
+                    }
+                    if (e['event'] == 'state') {
+                      setState(() {
+                        _position = Duration(milliseconds: (e['positionMs'] as num?)?.toInt() ?? 0);
+                        _duration = Duration(milliseconds: (e['durationMs'] as num?)?.toInt() ?? 0);
+                        _buffered = Duration(milliseconds: (e['bufferedMs'] as num?)?.toInt() ?? _buffered.inMilliseconds);
+                        _buffering = e['buffering'] == true;
+                        _playing = e['playing'] == true;
+                      });
+                      _maybePrefetchNext();
+                    }
+                  });
+                },
+              ),
+            if (!_hasVideo && _error == null)
+              Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.audiotrack, size: 72, color: Colors.white54),
+                    const SizedBox(height: 12),
+                    Text(
+                      _currentItem.title,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white70, fontSize: 18),
                     ),
-                  if (_dualAudioModule != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Text(
-                        _usingDualAudio
-                            ? 'English audio from $_dualAudioModule'
-                            : 'Original audio',
-                        style: const TextStyle(color: Colors.white70, fontSize: 12),
-                      ),
-                    ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  ],
+                ),
+              ),
+            if (_buffering && _error == null)
+              const Center(child: VesperLoading(size: 48)),
+            if (_error != null)
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      IconButton(
-                        icon: const Icon(Icons.replay_10, color: Colors.white),
-                        onPressed: () => _skip(-10),
+                      Text(
+                        _error!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.redAccent, fontSize: 16),
                       ),
-                      IconButton(
-                        icon: Icon(_playing ? Icons.pause : Icons.play_arrow, color: Colors.white, size: 36),
-                        onPressed: () => _playing ? _controller?.pause() : _controller?.play(),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        spacing: 8,
+                        children: [
+                          TextButton(
+                            onPressed: _retry,
+                            child: const Text('Retry'),
+                          ),
+                          TextButton(
+                            onPressed: _showQuality,
+                            child: const Text('Try another source'),
+                          ),
+                        ],
                       ),
-                      IconButton(
-                        icon: const Icon(Icons.forward_10, color: Colors.white),
-                        onPressed: () => _skip(10),
-                      ),
-                      if (_sources.length > 1)
-                        IconButton(
-                          icon: const Icon(Icons.high_quality, color: Colors.white),
-                          onPressed: _showQuality,
+                      if (_errorDetails != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(
+                            _errorDetails!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: Colors.white38, fontSize: 11),
+                          ),
                         ),
-                      if (_audioTracks.isNotEmpty)
-                        IconButton(
-                          icon: const Icon(Icons.audiotrack, color: Colors.white),
-                          onPressed: _showAudioTracks,
-                        ),
-                      if (_subtitleTracks.isNotEmpty)
-                        IconButton(
-                          icon: const Icon(Icons.subtitles, color: Colors.white),
-                          onPressed: _showSubtitleTracks,
-                        ),
-                      IconButton(
-                        icon: const Icon(Icons.picture_in_picture_alt, color: Colors.white),
-                        onPressed: () => unawaited(PictureInPicture.enter()),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.record_voice_over, color: Colors.white),
-                        onPressed: _usingDualAudio ? _restoreOriginalAudio : _findEnglishAudio,
-                        tooltip: _usingDualAudio ? 'Original audio' : 'Find English audio',
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.search, color: Colors.white),
-                        onPressed: _searchSubtitles,
-                        tooltip: 'Search subtitles',
-                      ),
                     ],
                   ),
-                ],
+                ),
               ),
-            ),
-          ),
-        ],
+            if (_controlsVisible && !_locked)
+              _buildControls(context),
+            if (_locked)
+              Positioned(
+                left: 12,
+                top: MediaQuery.of(context).size.height / 2 - 20,
+                child: IconButton(
+                  icon: const Icon(Icons.lock, color: Colors.white),
+                  onPressed: () => setState(() {
+                    _locked = false;
+                    _controlsVisible = true;
+                    _resetHideTimer();
+                  }),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
+
 
 
   Future<void> _searchSubtitles() async {
@@ -531,5 +620,292 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
         ),
       ),
     );
+  }
+
+  void _toggleControls() {
+    if (_locked) return;
+    setState(() => _controlsVisible = !_controlsVisible);
+    if (_controlsVisible) _resetHideTimer();
+  }
+
+  void _resetHideTimer() {
+    _hideTimer?.cancel();
+    _hideTimer = Timer(const Duration(seconds: 3), () {
+      if (!mounted || _locked) return;
+      setState(() => _controlsVisible = false);
+    });
+  }
+
+  Future<void> _retry() async {
+    setState(() {
+      _error = null;
+      _errorDetails = null;
+    });
+    await _controller?.load(_playUrl.isNotEmpty ? _playUrl : _source.url, headers: _playHeaders, startMs: _position.inMilliseconds);
+  }
+
+  String _fmt(Duration d) {
+    final h = d.inHours;
+    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    if (h > 0) return '$h:$m:$s';
+    return '$m:$s';
+  }
+
+  Widget _buildControls(BuildContext context) {
+    final title = _currentItem.title;
+    final episodeLine = _currentEpisode == null ? '' : _currentEpisode!.label;
+    return Positioned.fill(
+      child: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0x66000000), Colors.transparent, Color(0x99000000)],
+          ),
+        ),
+        child: SafeArea(
+          child: Column(
+            children: [
+              // Top row
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                child: Row(
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.arrow_back, color: Colors.white),
+                      onPressed: () => Navigator.of(context).maybePop(),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600),
+                          ),
+                          if (episodeLine.isNotEmpty)
+                            Text(
+                              episodeLine,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white70, fontSize: 12),
+                            ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: Icon(_locked ? Icons.lock : Icons.lock_open, color: Colors.white),
+                      onPressed: () => setState(() {
+                        _locked = !_locked;
+                        if (_locked) {
+                          _controlsVisible = false;
+                          _hideTimer?.cancel();
+                        } else {
+                          _controlsVisible = true;
+                          _resetHideTimer();
+                        }
+                      }),
+                    ),
+                    if (_episodes.length > 1) ...[
+                      IconButton(
+                        icon: const Icon(Icons.skip_previous, color: Colors.white),
+                        onPressed: _currentEpisodeIndex > 0 ? _prevEpisode : null,
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.skip_next, color: Colors.white),
+                        onPressed: _currentEpisodeIndex + 1 < _episodes.length ? _nextEpisode : null,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              // Center
+              Expanded(
+                child: Center(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        iconSize: 64,
+                        icon: Icon(_playing ? Icons.pause_circle_filled : Icons.play_circle_filled, color: Colors.white),
+                        onPressed: () {
+                          if (_playing) {
+                            _controller?.pause();
+                          } else {
+                            _controller?.play();
+                          }
+                          _resetHideTimer();
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              // Bottom
+              ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                  child: Container(
+                    color: const Color(0x554FC3F7),
+                    padding: const EdgeInsets.all(10),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_duration.inMilliseconds > 0)
+                          Row(
+                            children: [
+                              Text(_fmt(_position), style: const TextStyle(color: Colors.white, fontSize: 12)),
+                              Expanded(
+                                child: Stack(
+                                  alignment: Alignment.center,
+                                  children: [
+                                    if (_duration.inMilliseconds > 0)
+                                      LinearProgressIndicator(
+                                        value: (_buffered.inMilliseconds / _duration.inMilliseconds).clamp(0.0, 1.0),
+                                        backgroundColor: Colors.white24,
+                                        valueColor: const AlwaysStoppedAnimation<Color>(Colors.white54),
+                                        minHeight: 4,
+                                      ),
+                                    SliderTheme(
+                                      data: SliderTheme.of(context).copyWith(
+                                        trackHeight: 4,
+                                        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+                                      ),
+                                      child: Slider(
+                                        value: _position.inMilliseconds.toDouble().clamp(0, _duration.inMilliseconds.toDouble()),
+                                        max: _duration.inMilliseconds.toDouble(),
+                                        onChanged: (v) {
+                                          _controller?.seekTo(v.toInt());
+                                          _resetHideTimer();
+                                        },
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Text(_fmt(_duration), style: const TextStyle(color: Colors.white, fontSize: 12)),
+                            ],
+                          ),
+                        if (_dualAudioModule != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Text(
+                              _usingDualAudio ? 'English audio from $_dualAudioModule' : 'Original audio',
+                              style: const TextStyle(color: Colors.white70, fontSize: 12),
+                            ),
+                          ),
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              IconButton(
+                                icon: const Icon(Icons.replay_10, color: Colors.white),
+                                onPressed: () {
+                                  _skip(-10);
+                                  _resetHideTimer();
+                                },
+                              ),
+                              IconButton(
+                                icon: Icon(_playing ? Icons.pause : Icons.play_arrow, color: Colors.white),
+                                onPressed: () {
+                                  if (_playing) {
+                                    _controller?.pause();
+                                  } else {
+                                    _controller?.play();
+                                  }
+                                  _resetHideTimer();
+                                },
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.forward_10, color: Colors.white),
+                                onPressed: () {
+                                  _skip(10);
+                                  _resetHideTimer();
+                                },
+                              ),
+                              TextButton(
+                                onPressed: () {
+                                  _showQuality();
+                                  _resetHideTimer();
+                                },
+                                child: Text(
+                                  _sources.length > 1 ? 'HQ' : 'Quality',
+                                  style: const TextStyle(color: Colors.white),
+                                ),
+                              ),
+                              if (_audioTracks.isNotEmpty)
+                                IconButton(
+                                  icon: const Icon(Icons.audiotrack, color: Colors.white),
+                                  onPressed: () {
+                                    _showAudioTracks();
+                                    _resetHideTimer();
+                                  },
+                                ),
+                              if (_subtitleTracks.isNotEmpty)
+                                IconButton(
+                                  icon: const Icon(Icons.subtitles, color: Colors.white),
+                                  onPressed: () {
+                                    _showSubtitleTracks();
+                                    _resetHideTimer();
+                                  },
+                                ),
+                              IconButton(
+                                icon: const Icon(Icons.picture_in_picture_alt, color: Colors.white),
+                                onPressed: () {
+                                  unawaited(PictureInPicture.enter());
+                                  _resetHideTimer();
+                                },
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.fullscreen, color: Colors.white),
+                                onPressed: () {
+                                  unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky));
+                                  _resetHideTimer();
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _skip(int seconds) async {
+    final ms = (_position.inMilliseconds + seconds * 1000).clamp(0, _duration.inMilliseconds);
+    await _controller?.seekTo(ms);
+  }
+
+  Future<void> _nextEpisode() async {
+    if (_currentEpisodeIndex + 1 >= _episodes.length) return;
+    _currentEpisodeIndex++;
+    _currentEpisode = _episodes[_currentEpisodeIndex];
+    _resumeMs = 0;
+    await _preparePlayback();
+    await _controller?.load(_playUrl.isNotEmpty ? _playUrl : _source.url, headers: _playHeaders, startMs: 0);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _prevEpisode() async {
+    if (_currentEpisodeIndex <= 0) return;
+    _currentEpisodeIndex--;
+    _currentEpisode = _episodes[_currentEpisodeIndex];
+    _resumeMs = 0;
+    await _preparePlayback();
+    await _controller?.load(_playUrl.isNotEmpty ? _playUrl : _source.url, headers: _playHeaders, startMs: 0);
+    if (mounted) setState(() {});
   }
 }
