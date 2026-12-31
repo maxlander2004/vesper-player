@@ -1,12 +1,8 @@
 {
-  "version": "0.5.58",
-  "build": 10828,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.58/Vesper-Player-v0.5.58.apk",
-  "sha256": "3f79faaaf8d391f5a951181a170207aabd486e5819d391d35615947cb126e2ee",
-  "sizeBytes": 170392230,
-  "changelog": [
-    "Show each module's own Home rows; drop forced shared rows",
-    "Restore committed build.gradle in smoke CI too",
-    "Refresh check.json for v0.5.57 [skip ci]"
-  ]
+  "version": "0.5.59",
+  "build": 10829,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.59/Vesper-Player-v0.5.59.apk",
+  "sha256": "6c6542be2ed9d175f7c3e8a459d91ed3225eb202bd796e541d3b168fbc944725",
+  "sizeBytes": 170408633,
+  "changelog": []
 }
