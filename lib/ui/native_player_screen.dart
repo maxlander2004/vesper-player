@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 
 import '../core/app_state.dart';
 import '../core/models.dart';
+import '../core/audio/cross_module_audio.dart';
 import '../core/pip.dart';
 import '../core/downloads/subtitle_helpers.dart';
 import 'player_screen.dart';
@@ -61,6 +62,10 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
   NativeExoPlayerController? _controller;
   final StreamProxy _proxy = StreamProxy();
   String _playUrl = '';
+  String _originalPlayUrl = '';
+  String? _dualAudioPath;
+  String? _dualAudioModule;
+  bool _usingDualAudio = false;
   Map<String, String> _playHeaders = const <String, String>{};
   StreamSubscription<Map<String, dynamic>>? _sub;
   Duration _position = Duration.zero;
@@ -159,6 +164,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
 
   Future<void> _preparePlayback() async {
     if (widget.source.isTorrent) return;
+    _originalPlayUrl = '';
     final headers = widget.source.headers;
     final rawUrl = widget.source.url;
     final path = Uri.tryParse(rawUrl)?.path.toLowerCase() ?? '';
@@ -166,11 +172,13 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
     if (headers.isEmpty && !isHls) {
       _playUrl = rawUrl;
       _playHeaders = headers;
+      if (_originalPlayUrl.isEmpty) _originalPlayUrl = rawUrl;
       return;
     }
     final proxied = await _proxy.wrap(rawUrl, headers);
     _playUrl = proxied;
     _playHeaders = const <String, String>{};
+    if (_originalPlayUrl.isEmpty) _originalPlayUrl = proxied;
   }
 
   Future<void> _openSource(int index) async {
@@ -313,6 +321,45 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
     } catch (_) {}
   }
 
+
+  Future<void> _findEnglishAudio() async {
+    final service = CrossModuleAudioService(_state);
+    final result = await service.findAndMux(
+      currentModule: widget.module,
+      item: _currentItem,
+      episode: _currentEpisode,
+      currentSource: _source,
+      targetLanguage: _state.preferredAudioLang.isEmpty ? 'en' : _state.preferredAudioLang,
+      currentVideoPath: _playUrl.isNotEmpty ? _playUrl : _source.url,
+    );
+    if (!mounted) return;
+    if (result == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No English audio found for this title.')),
+      );
+      return;
+    }
+    final pos = _position.inMilliseconds;
+    _dualAudioPath = result.path;
+    _dualAudioModule = result.moduleName;
+    _usingDualAudio = true;
+    await _controller?.load(result.path, startMs: pos);
+    if (mounted) {
+      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('English audio from ${result.moduleName}')),
+      );
+    }
+  }
+
+  Future<void> _restoreOriginalAudio() async {
+    if (!_usingDualAudio) return;
+    final pos = _position.inMilliseconds;
+    _usingDualAudio = false;
+    await _controller?.load(_originalPlayUrl.isNotEmpty ? _originalPlayUrl : _source.url, headers: _playHeaders, startMs: pos);
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!_ready) {
@@ -374,6 +421,16 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
                       max: _duration.inMilliseconds.toDouble(),
                       onChanged: (v) => _controller?.seekTo(v.toInt()),
                     ),
+                  if (_dualAudioModule != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        _usingDualAudio
+                            ? 'English audio from $_dualAudioModule'
+                            : 'Original audio',
+                        style: const TextStyle(color: Colors.white70, fontSize: 12),
+                      ),
+                    ),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
@@ -407,6 +464,11 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
                       IconButton(
                         icon: const Icon(Icons.picture_in_picture_alt, color: Colors.white),
                         onPressed: () => unawaited(PictureInPicture.enter()),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.record_voice_over, color: Colors.white),
+                        onPressed: _usingDualAudio ? _restoreOriginalAudio : _findEnglishAudio,
+                        tooltip: _usingDualAudio ? 'Original audio' : 'Find English audio',
                       ),
                       IconButton(
                         icon: const Icon(Icons.search, color: Colors.white),

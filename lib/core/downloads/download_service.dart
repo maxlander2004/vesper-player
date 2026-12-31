@@ -1657,223 +1657,24 @@ class DownloadService {
     return int.tryParse(raw?.toString() ?? '');
   }
 
-  /// Progressive file with Range resume: a partial file continues where it
-  /// stopped when the server answers 206, and restarts when it does not.
+  /// Progressive file with Range resume: now uses the multi-connection range
+  /// downloader so each finished range is saved and a retry continues from
+  /// the saved bytes.
   Future<int> _downloadFile(
     DownloadEntry entry,
     File target,
     CancelToken token,
     Future<void> Function(int done, int total, {bool isEstimate}) progress,
   ) async {
-    final id = entry.id;
-    var existing = await target.exists() ? await target.length() : 0;
-    final storedMeta = id == null ? entry.resumeToken : entry.resumeToken;
     final baseHeaders = _mergedHeaders(entry.headers, entry.url);
-    // Trust the file length on disk for the resume point.
-    if (existing > 0) {
-      final onDisk = await target.exists() ? await target.length() : 0;
-      if (onDisk > 0 && onDisk != existing) existing = onDisk;
-    }
-
-    Response<ResponseBody> response;
-    var rangeRetries = 0;
-    while (true) {
-      final strongMeta2 =
-          storedMeta != null && !storedMeta.trim().startsWith('W/');
-      final rh = <String, String>{
-        ...baseHeaders,
-        if (existing > 0) 'Range': 'bytes=$existing-',
-        if (existing > 0 && storedMeta != null && strongMeta2)
-          'If-Range': storedMeta,
-      };
-      response = await _dio.get<ResponseBody>(
-        entry.url,
-        cancelToken: token,
-        options: Options(
-          responseType: ResponseType.stream,
-          headers: rh,
-          validateStatus: (status) => status != null && status < 500,
-        ),
-      );
-      if (response.statusCode != 416) break;
-      final cr = response.headers.value('content-range');
-      int? total;
-      if (cr != null && cr.contains('/')) {
-        total = int.tryParse(cr.split('/').last.trim());
-      }
-      if (total != null && total > 0 && existing >= total) {
-        return total;
-      }
-      if (rangeRetries == 0) {
-        // Retry once from the actual file length.
-        final onDisk = await target.exists() ? await target.length() : existing;
-        if (onDisk != existing) {
-          existing = onDisk;
-          rangeRetries++;
-          continue;
-        }
-      }
-      throw DownloadException('Download range not satisfiable (416).');
-    }
-
-    final statusCode = response.statusCode ?? 0;
-    final host = Uri.tryParse(entry.url)?.host ?? '';
-    if (statusCode == 401 || statusCode == 403) {
-      throw DownloadException(
-        'Blocked by $host ($statusCode). Tried header profiles.',
-      );
-    }
-    if (statusCode == 404 || statusCode == 410) {
-      throw DownloadException(
-        'Link expired ($statusCode). Reopen the episode and download it again.',
-      );
-    }
-    final body = response.data;
-    if (body == null) throw DownloadException('Empty response body.');
-    final ct = response.headers.value('content-type') ?? '';
-    if (ct.toLowerCase().contains('text/html')) {
-      // A player page can still point at the real stream; follow it instead of
-      // giving up on the download.
-      final page = await _readBodyText(body);
-      final media = extractMediaUrlFromHtml(page);
-      if (media != null && media.isNotEmpty) {
-        throw _MediaPageSignal(
-          mediaUrl: _resolve(entry.url, media),
-          pageUrl: response.realUri.toString(),
-        );
-      }
-      throw DownloadException(
-        'Server returned an HTML page instead of media. The plugin opened a web '
-        'page, not a video file; try another source or update the plugin.',
-      );
-    }
-
-    final newMeta = response.headers.value('etag') ??
-        response.headers.value('last-modified');
-    if (id != null && newMeta != null) {
-      // Do not discard progress just because the validator changed (different
-      // CDN nodes return different ETags). Persist the new validator.
-      await _db.updateDownload(
-          entry.copyWith(resumeToken: newMeta, status: 'running'));
-    }
-
-    // A 200 answer to a Range request means the server is resending the whole
-    // file. HTTP 200 is a success: restart this file from zero instead of
-    // failing or pausing the download.
-    if (existing > 0 && response.statusCode == 200) {
-      existing = 0;
-    }
-
-    // If the Content-Range TOTAL differs from the stored total, the file changed.
-    final contentRange = response.headers.value('content-range');
-    int? rangeTotal;
-    if (contentRange != null && contentRange.contains('/')) {
-      rangeTotal = int.tryParse(contentRange.split('/').last.trim());
-    }
-    if (existing > 0 &&
-        rangeTotal != null &&
-        rangeTotal > 0 &&
-        entry.bytesTotal > 0 &&
-        rangeTotal != entry.bytesTotal) {
-      final reason = 'Restart: total changed ${entry.bytesTotal}->$rangeTotal';
-      if (id != null) {
-        await _db.updateDownload(entry.copyWith(
-          status: 'paused',
-          bytesDone: existing,
-          error: 'Waiting - file changed on server',
-          debugLog: '${entry.debugLog ?? ''}\n$reason',
-        ));
-      }
-      throw _PauseSignal();
-    }
-
-    final append = existing > 0 && response.statusCode == 206;
-    final is200 = response.statusCode == 200;
-    final hasRangeTotal = rangeTotal != null && rangeTotal > 0;
-    // A Content-Length on a 206 (range) response measures the chunk that was
-    // returned, not the whole file. Treating it as the total makes downloads
-    // stop early (often around 1 MB when a host caps range chunks). Only a
-    // 200 response's Content-Length or an explicit Content-Range total is a
-    // credible whole-file size.
-    final credibleTotal = is200 || hasRangeTotal;
-    var length = int.tryParse(
-          response.headers.value(Headers.contentLengthHeader) ?? '',
-        ) ??
-        0;
-    var total = rangeTotal != null && rangeTotal > 0
-        ? rangeTotal
-        : (length > 0 ? (append ? existing + length : length) : 0);
-    if (!credibleTotal) total = 0;
-    // Never fall back to "bytes downloaded so far" as the total.
-    if (total > 0 && total <= existing) {
-      total = 0;
-    }
-    // Record the size as soon as the first response arrives, before any
-    // progress throttling, so the row shows "x MB / y MB" quickly.
-    if (id != null && total > 0) {
-      try {
-        await _db.updateDownload(entry.copyWith(
-          bytesTotal: total,
-          totalIsEstimate: false,
-          status: 'running',
-        ));
-        _changes.add(null);
-      } catch (e, s) {
-        AppLog.caught('save the row before writing the body', e, s);
-      }
-    }
-
-    final sink = target.openWrite(
-      mode: append ? FileMode.append : FileMode.write,
+    final total = await downloadFileWithRanges(
+      url: entry.url,
+      target: target,
+      headers: baseHeaders,
+      token: token,
+      connections: 4,
+      onProgress: (done, t) => progress(done, t),
     );
-    var done = existing;
-    var lastFlushBytes = existing;
-    var lastFlushTime = DateTime.now();
-    try {
-      // A stalled connection (no bytes for 20s) becomes an error so the retry
-      // and alternate-server paths can run. There is no overall time limit.
-      await for (final chunk
-          in body.stream.timeout(const Duration(seconds: 20))) {
-        // A cancelled token (pause/cancel) must not be mistaken for a finished
-        // transfer: stop reading now so the caller can mark the row paused
-        // instead of 'done' with a short file.
-        if (token.isCancelled) {
-          throw DownloadException('Download cancelled.');
-        }
-        sink.add(chunk);
-        done += chunk.length;
-        final now = DateTime.now();
-        if (done - lastFlushBytes >= 1024 * 1024 ||
-            now.difference(lastFlushTime).inMilliseconds >= 2000) {
-          await sink.flush();
-          lastFlushBytes = done;
-          lastFlushTime = now;
-          // persist progress
-          if (id != null) {
-            await _db.updateDownload(entry.copyWith(
-              status: 'running',
-              bytesDone: done,
-              bytesTotal: total > 0 ? total : entry.bytesTotal,
-            ));
-          }
-        }
-        // Stop as soon as a *credible* total is reached.
-        if (credibleTotal && total > 0 && done >= total) {
-          await progress(done, total);
-          break;
-        }
-        await progress(done, total);
-      }
-      // A short or dropped connection must not be reported as finished: the
-      // file on disk would be smaller than the row claims. Throw so the retry
-      // and resume paths run instead of marking a partial file 'done'.
-      if (credibleTotal && total > 0 && done < total) {
-        throw DownloadException('Incomplete download: $done of $total bytes.');
-      }
-    } finally {
-      await sink.flush();
-      await sink.close();
-    }
     return total;
   }
 
@@ -3455,4 +3256,214 @@ Future<File> moveTempFileToFinal(File temp, File finalFile) async {
     }
     return finalFile;
   }
+}
+
+/// Downloads [url] to [target] using several byte ranges when the server
+/// supports them. Each finished range is saved to its own file, so a retry
+/// continues from the saved bytes instead of starting the file again.
+Future<int> downloadFileWithRanges({
+  required String url,
+  required File target,
+  Map<String, String> headers = const <String, String>{},
+  CancelToken? token,
+  int connections = 4,
+  void Function(int done, int total)? onProgress,
+}) async {
+  final dio = Dio();
+  // Probe resume support with a one-byte range.
+  final probe = await dio.get<Uint8List>(
+    url,
+    cancelToken: token,
+    options: Options(
+      responseType: ResponseType.bytes,
+      headers: <String, String>{...headers, 'Range': 'bytes=0-0'},
+      validateStatus: (s) => s != null && s < 500,
+    ),
+  );
+  final acceptRanges = (probe.headers.value('accept-ranges') ?? '')
+      .toLowerCase()
+      .contains('bytes');
+  final total = rangeTotalFromContentRange(probe.headers.value('content-range')) ??
+      int.tryParse(probe.headers.value('content-length') ?? '') ??
+      0;
+  final validator = probe.headers.value('etag') ??
+      probe.headers.value('last-modified');
+
+  if (!acceptRanges || total <= 0) {
+    // Fall back to one stream.
+    final resp = await dio.get<ResponseBody>(
+      url,
+      cancelToken: token,
+      options: Options(
+        responseType: ResponseType.stream,
+        headers: headers,
+        validateStatus: (s) => s != null && s < 500,
+      ),
+    );
+    final body = resp.data;
+    if (body == null) throw DownloadException('Empty response body.');
+    final sink = target.openWrite(mode: FileMode.write);
+    var done = 0;
+    await for (final chunk in body.stream) {
+      if (token?.isCancelled == true) throw DownloadException('Cancelled.');
+      sink.add(chunk);
+      done += chunk.length;
+      onProgress?.call(done, total > 0 ? total : done);
+    }
+    await sink.flush();
+    await sink.close();
+    return total > 0 ? total : done;
+  }
+
+  final sidecar = File('${target.path}.ranges.json');
+  Map<String, dynamic> state = <String, dynamic>{
+    'total': total,
+    'validator': validator,
+    'chunkSize': 0,
+    'done': <int>[],
+  };
+  if (await sidecar.exists()) {
+    try {
+      state = Map<String, dynamic>.from(
+        jsonDecode(await sidecar.readAsString()) as Map,
+      );
+    } catch (_) {}
+  }
+  if (state['total'] != total || state['validator'] != validator) {
+    // File changed on the server: restart cleanly.
+    state = <String, dynamic>{
+      'total': total,
+      'validator': validator,
+      'chunkSize': 0,
+      'done': <int>[],
+    };
+    await sidecar.delete().catchError((_) => sidecar);
+    for (var i = 0; i < 1000; i++) {
+      final f = File('${target.path}.part.$i');
+      if (await f.exists()) await f.delete();
+    }
+  }
+
+  final chunkCount = connections.clamp(1, 8);
+  final baseChunkSize = (total / chunkCount).ceil();
+  final chunkSize = baseChunkSize < 64 * 1024 ? 64 * 1024 : baseChunkSize;
+  final n = (total / chunkSize).ceil();
+  state['chunkSize'] = chunkSize;
+  final doneSet = <int>{};
+  final rawDone = state['done'];
+  if (rawDone is List) {
+    for (final v in rawDone) {
+      if (v is int) doneSet.add(v);
+    }
+  }
+
+  var activeConnections = connections.clamp(1, 8);
+
+  Future<void> downloadChunk(int i) async {
+    final start = i * chunkSize;
+    final end = ((i + 1) * chunkSize - 1).clamp(0, total - 1);
+    final expected = end - start + 1;
+    final chunkFile = File('${target.path}.part.$i');
+    var existing = await chunkFile.exists() ? await chunkFile.length() : 0;
+    if (existing >= expected) {
+      doneSet.add(i);
+      await sidecar.writeAsString(jsonEncode(<String, dynamic>{
+        'total': total,
+        'validator': validator,
+        'chunkSize': chunkSize,
+        'done': doneSet.toList(),
+      }));
+      return;
+    }
+
+    var attempt = 0;
+    while (true) {
+      attempt++;
+      try {
+        final rangeStart = start + existing;
+        final resp = await dio.get<Uint8List>(
+          url,
+          cancelToken: token,
+          options: Options(
+            responseType: ResponseType.bytes,
+            headers: <String, String>{
+              ...headers,
+              'Range': 'bytes=$rangeStart-$end',
+              if (validator != null && validator.isNotEmpty)
+                'If-Range': validator,
+            },
+            validateStatus: (s) => s != null && s < 500,
+          ),
+        );
+        final status = resp.statusCode ?? 0;
+        if (status == 429 || status == 503) {
+          activeConnections = 1;
+          throw DownloadException('Throttled ($status).');
+        }
+        if (status == 401 || status == 403 || status == 404 || status == 410) {
+          throw DownloadException('Server returned $status.');
+        }
+        final bytes = resp.data ?? Uint8List(0);
+        final sink = chunkFile.openWrite(mode: FileMode.append);
+        sink.add(bytes);
+        await sink.flush();
+        await sink.close();
+        existing += bytes.length;
+        if (existing >= expected) {
+          doneSet.add(i);
+          await sidecar.writeAsString(jsonEncode(<String, dynamic>{
+            'total': total,
+            'validator': validator,
+            'chunkSize': chunkSize,
+            'done': doneSet.toList(),
+          }));
+          final globalDone = doneSet.length * chunkSize;
+          onProgress?.call(globalDone.clamp(0, total), total);
+          return;
+        }
+        throw DownloadException('Incomplete chunk.');
+      } catch (e) {
+        if (token?.isCancelled == true) rethrow;
+        if (attempt >= 6) rethrow;
+        final backoff = [1, 2, 4, 8, 16][(attempt - 1).clamp(0, 4)];
+        await Future<void>.delayed(Duration(seconds: backoff));
+      }
+    }
+  }
+
+  // Download chunks with the current connection count.
+  var nextIndex = 0;
+  Future<void> worker() async {
+    while (true) {
+      final i = nextIndex++;
+      if (i >= n) return;
+      if (doneSet.contains(i)) continue;
+      await downloadChunk(i);
+    }
+  }
+
+  final workers = <Future<void>>[];
+  for (var c = 0; c < activeConnections; c++) {
+    workers.add(worker());
+  }
+  await Future.wait(workers);
+
+  // Assemble.
+  final sink = target.openWrite(mode: FileMode.write);
+  for (var i = 0; i < n; i++) {
+    final f = File('${target.path}.part.$i');
+    if (await f.exists()) {
+      sink.add(await f.readAsBytes());
+    }
+  }
+  await sink.flush();
+  await sink.close();
+  // Cleanup.
+  await sidecar.delete().catchError((_) => sidecar);
+  for (var i = 0; i < n; i++) {
+    final f = File('${target.path}.part.$i');
+    if (await f.exists()) await f.delete();
+  }
+  onProgress?.call(total, total);
+  return total;
 }
