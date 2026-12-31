@@ -20,6 +20,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaSession
 import androidx.media3.ui.PlayerView
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -57,6 +58,7 @@ class VesperPlayerView(
     private val channel = MethodChannel(messenger, "vesper/exoplayer/$viewId")
     private val events = EventChannel(messenger, "vesper/exoplayer_events/$viewId")
     private var player: ExoPlayer
+    private var mediaSession: MediaSession? = null
     private var currentUrl: String = ""
     private var currentHeaders: Map<String, String> = emptyMap()
     private val handler = Handler(Looper.getMainLooper())
@@ -73,6 +75,7 @@ class VesperPlayerView(
             .build()
         playerView.player = player
         playerView.useController = false
+        mediaSession = MediaSession.Builder(context, player).build()
 
         events.setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, sink: EventChannel.EventSink?) {
@@ -167,6 +170,8 @@ class VesperPlayerView(
         val mediaSourceFactory = DefaultMediaSourceFactory(dsFactory)
         player = ExoPlayer.Builder(context).setMediaSourceFactory(mediaSourceFactory).build()
         playerView.player = player
+        mediaSession?.release()
+        mediaSession = MediaSession.Builder(context, player).build()
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 sendEvent()
@@ -256,6 +261,7 @@ class VesperPlayerView(
         stopTicker()
         events.setStreamHandler(null)
         channel.setMethodCallHandler(null)
+        mediaSession?.release()
         player.release()
     }
 }

@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_state.dart';
 import '../core/models.dart';
+import '../core/pip.dart';
 import '../core/downloads/subtitle_helpers.dart';
 import 'player_screen.dart';
 import 'online_subtitle_search_sheet.dart';
@@ -49,7 +51,7 @@ class NativePlayerScreen extends StatefulWidget {
   State<NativePlayerScreen> createState() => _NativePlayerScreenState();
 }
 
-class _NativePlayerScreenState extends State<NativePlayerScreen> {
+class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBindingObserver {
   late final AppState _state;
   late MediaItem _currentItem;
   Episode? _currentEpisode;
@@ -66,6 +68,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
   bool _buffering = false;
   bool _playing = true;
   bool _ready = false;
+  bool _prefetchedNext = false;
   Timer? _saveTimer;
 
   String get _itemId => widget.episode == null
@@ -75,6 +78,8 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(WakelockPlus.enable());
     _state = context.read<AppState>();
     _currentItem = widget.item;
     _currentEpisode = widget.episode;
@@ -127,9 +132,18 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _sub?.cancel();
     _saveTimer?.cancel();
+    unawaited(WakelockPlus.disable());
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      unawaited(_saveProgress());
+    }
   }
 
   Future<void> _saveProgress() async {
@@ -273,6 +287,32 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
     );
   }
 
+
+  void _maybePrefetchNext() {
+    if (_prefetchedNext) return;
+    if (_duration.inMilliseconds <= 0) return;
+    final remaining = _duration.inMilliseconds - _position.inMilliseconds;
+    if (remaining > 180000) return;
+    final eps = widget.episodes;
+    final idx = widget.episodeIndex;
+    if (eps == null || idx == null || idx + 1 >= eps.length) return;
+    _prefetchedNext = true;
+    final next = eps[idx + 1];
+    final nextSource = _sources.isNotEmpty ? _sources.first : _source;
+    unawaited(_preparePlaybackFor(nextSource));
+  }
+
+  Future<void> _preparePlaybackFor(StreamSource source) async {
+    try {
+      final headers = source.headers;
+      final rawUrl = source.url;
+      final path = Uri.tryParse(rawUrl)?.path.toLowerCase() ?? '';
+      final isHls = source.isHls || path.endsWith('.m3u8');
+      if (headers.isEmpty && !isHls) return;
+      await _proxy.wrap(rawUrl, headers);
+    } catch (_) {}
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!_ready) {
@@ -312,6 +352,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
                       _buffering = e['buffering'] == true;
                       _playing = e['playing'] == true;
                     });
+                    _maybePrefetchNext();
                   }
                 });
               },
@@ -363,6 +404,10 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
                           icon: const Icon(Icons.subtitles, color: Colors.white),
                           onPressed: _showSubtitleTracks,
                         ),
+                      IconButton(
+                        icon: const Icon(Icons.picture_in_picture_alt, color: Colors.white),
+                        onPressed: () => unawaited(PictureInPicture.enter()),
+                      ),
                       IconButton(
                         icon: const Icon(Icons.search, color: Colors.white),
                         onPressed: _searchSubtitles,
