@@ -116,7 +116,7 @@ class VesperPlayerView(
                 if (state == Player.STATE_READY) sendTracks()
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) { sendEvent() }
-            override fun onPlayerError(error: PlaybackException) {
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 if (!softwareFallbackTried && !forceSoftware) {
                     softwareFallbackTried = true
                     forceSoftware = true
