@@ -65,6 +65,9 @@ jobs:
           cp -r __scaffold/android/. android/
           chmod +x android/gradlew
           rm -rf __scaffold
+          # Keep the committed build.gradle files (Media3/ExoPlayer deps) instead
+          # of the scaffold's defaults, which lack them.
+          git checkout -- android/app/build.gradle.kts android/build.gradle.kts
           sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET" />\n    <application#' android/app/src/main/AndroidManifest.xml
           python3 - <<'PY'
           from pathlib import Path
