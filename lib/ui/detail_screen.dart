@@ -378,6 +378,12 @@ class _DetailScreenState extends State<DetailScreen> {
 
   /// A module may report a movie as a series with one episode. Keep it a
   /// movie in that case and show its real runtime instead of "1 episode".
+  bool _isMovieDetail(MediaDetail detail) {
+    final isMovie = widget.module.contentType.toLowerCase() == 'movie' ||
+        (_payloadType(detail.item)?.toLowerCase() == 'movie');
+    return isMovie && detail.episodes.length <= 1;
+  }
+
   String _detailCountText(MediaDetail detail) {
     final isMovie = widget.module.contentType.toLowerCase() == 'movie' ||
         (_payloadType(detail.item)?.toLowerCase() == 'movie');
@@ -1790,7 +1796,7 @@ class _DetailScreenState extends State<DetailScreen> {
       final s = e.season ?? 1;
       final n = e.episodeNumber ?? 1;
       playLabel = 'Continue S${s}E${n.toString().padLeft(2, '0')}';
-    } else if (detail.episodes.isNotEmpty) {
+    } else if (detail.episodes.isNotEmpty && !_isMovieDetail(detail)) {
       final first = detail.episodes.first;
       final s = first.season <= 0 ? 1 : first.season;
       final n = first.number > 0 ? first.number : 1;
