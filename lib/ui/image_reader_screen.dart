@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'vesper_loading.dart';
 
 /// Simple image/manga reader. Pages are image URLs; swipe horizontally to move
 /// between pages and pinch to zoom the current page.
@@ -70,7 +71,7 @@ class _ImageReaderScreenState extends State<ImageReaderScreen> {
                 fit: BoxFit.contain,
                 loadingBuilder: (context, child, progress) {
                   if (progress == null) return child;
-                  return const Center(child: CircularProgressIndicator());
+                  return const Center(child: const VesperLoading());
                 },
                 errorBuilder: (_, __, ___) => const Center(
                   child: Icon(Icons.broken_image_outlined, size: 48),

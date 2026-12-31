@@ -356,7 +356,7 @@ class _ModulesPanelState extends State<ModulesPanel> {
     final snapshot = state.snapshot;
 
     if (state.loadingCatalogue && snapshot == null) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: const VesperLoading());
     }
     if (snapshot == null) {
       return ListView(
@@ -533,7 +533,7 @@ class _ModulesPanelState extends State<ModulesPanel> {
                   ? const SizedBox(
                       width: 20,
                       height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: const VesperLoading(size: 24),
                     )
                   : () {
                       if (isAccountGatedName(module.title, id: module.moduleId)) {

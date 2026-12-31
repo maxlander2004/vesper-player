@@ -2946,10 +2946,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                   child: SizedBox(
                     width: 48,
                     height: 48,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 3,
-                      color: Colors.white70,
-                    ),
+                    child: const VesperLoading(size: 36),
                   ),
                 ),
               ),
@@ -3030,7 +3027,7 @@ class _PlayerScreenState extends State<PlayerScreen>
               const Positioned.fill(
                 child: ColoredBox(
                   color: Colors.black54,
-                  child: Center(child: CircularProgressIndicator()),
+                  child: Center(child: const VesperLoading()),
                 ),
               ),
           ],

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'vesper_loading.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -194,7 +195,7 @@ class _OnlineSubtitleSearchSheetState extends State<OnlineSubtitleSearchSheet> {
       return const Center(
         child: Padding(
           padding: EdgeInsets.all(24),
-          child: CircularProgressIndicator(),
+          child: const VesperLoading(),
         ),
       );
     }
@@ -234,7 +235,7 @@ class _OnlineSubtitleSearchSheetState extends State<OnlineSubtitleSearchSheet> {
               ? const SizedBox(
                   width: 20,
                   height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: const VesperLoading(size: 24),
                 )
               : const Icon(Icons.download),
           onTap: _downloadingIndex == null ? () => _download(index) : null,

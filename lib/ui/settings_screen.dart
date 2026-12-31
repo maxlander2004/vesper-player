@@ -144,7 +144,7 @@ class UpdateSheetState extends State<UpdateSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (c.state == UpdateState.checking) ...[
-              const Center(child: CircularProgressIndicator()),
+              const Center(child: const VesperLoading()),
               const SizedBox(height: 8),
               const Text('Checking…', textAlign: TextAlign.center),
             ] else if (c.state == UpdateState.upToDate) ...[
@@ -211,7 +211,7 @@ class UpdateSheetState extends State<UpdateSheet> {
                 child: const Text('Cancel'),
               ),
             ] else if (c.state == UpdateState.verifying) ...[
-              const Center(child: CircularProgressIndicator()),
+              const Center(child: const VesperLoading()),
               const SizedBox(height: 8),
               const Text('Verifying…', textAlign: TextAlign.center),
             ] else if (c.state == UpdateState.ready) ...[
@@ -523,7 +523,7 @@ class SettingsScreen extends StatelessWidget {
                 ? const SizedBox(
                     width: 18,
                     height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: const VesperLoading(size: 24),
                   )
                 : const Icon(Icons.refresh),
             onTap: state.loadingCatalogue ? null : state.refreshCatalogue,

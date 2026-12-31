@@ -135,6 +135,30 @@ class TaggedResult {
   final String pluginName;
 }
 
+Future<void> _runWithConcurrency<T>(
+  List<T> items,
+  int limit,
+  Future<void> Function(T item) run,
+) async {
+  if (items.isEmpty) return;
+  final queue = List<T>.from(items);
+  final workers = <Future<void>>[];
+  for (var i = 0; i < limit && i < queue.length; i++) {
+    workers.add(_worker(queue, run));
+  }
+  await Future.wait(workers);
+}
+
+Future<void> _worker<T>(
+  List<T> queue,
+  Future<void> Function(T item) run,
+) async {
+  while (queue.isNotEmpty) {
+    final item = queue.removeAt(0);
+    await run(item);
+  }
+}
+
 class SearchEngine {
   SearchEngine({required this.state, this.totalCap = kSearchTotalCap});
 
@@ -211,22 +235,17 @@ class SearchEngine {
 
     final cap = totalCap ?? this.totalCap;
 
-    // Every candidate plugin is started at once and each has its own 8 s
-    // app-side deadline. A slow or silent module is dropped without delaying
-    // the modules that already answered. Results still stream in per plugin.
-    await Future.wait(
-      candidates.map((plugin) => _runPlugin(
-            searchId: id,
-            plugin: plugin,
-            query: query,
-            page: 1,
-            totalCap: cap,
-            onDrop: onDrop,
-            onPage: onPage,
-            onError: onError,
-          )),
-      eagerError: false,
-    );
+    // Run modules 2 at a time, like Vega. Results still stream in per plugin.
+    await _runWithConcurrency(candidates, 2, (plugin) => _runPlugin(
+      searchId: id,
+      plugin: plugin,
+      query: query,
+      page: 1,
+      totalCap: cap,
+      onDrop: onDrop,
+      onPage: onPage,
+      onError: onError,
+    ));
     return id;
   }
 

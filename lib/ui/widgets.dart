@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'cached_image.dart';
+export 'vesper_loading.dart';
 
 /// A poster tile with a title underneath and an optional badge for state
 /// (downloaded, installed, conflicted).
@@ -380,3 +381,4 @@ void showUndoSnack(
     messenger.hideCurrentSnackBar();
   });
 }
+

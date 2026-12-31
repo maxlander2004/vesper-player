@@ -864,7 +864,7 @@ class _DetailScreenState extends State<DetailScreen> {
                     ? const SizedBox(
                         width: 24,
                         height: 24,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: const VesperLoading(size: 24),
                       )
                     : Icon(
                         source.isHls ? Icons.hd_outlined : Icons.movie_outlined,
@@ -1709,7 +1709,7 @@ class _DetailScreenState extends State<DetailScreen> {
         body: Stack(
           children: [
             if (_loading)
-              const Center(child: CircularProgressIndicator())
+              const Center(child: const VesperLoading())
             else if (_error != null)
               Padding(
                 padding: const EdgeInsets.all(16),
@@ -1739,7 +1739,7 @@ class _DetailScreenState extends State<DetailScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const CircularProgressIndicator(),
+                      const VesperLoading(),
                       const SizedBox(height: 12),
                       Text(
                         _busyLabel ?? 'Loading…',
@@ -2301,7 +2301,7 @@ class _DetailScreenState extends State<DetailScreen> {
               if (_loading)
                 const Padding(
                   padding: EdgeInsets.all(32),
-                  child: Center(child: CircularProgressIndicator()),
+                  child: Center(child: const VesperLoading()),
                 )
               else if (_error != null)
                 _ModuleErrorCard(
@@ -2410,7 +2410,7 @@ class _DetailScreenState extends State<DetailScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const CircularProgressIndicator(),
+                    const VesperLoading(),
                     const SizedBox(height: 12),
                     Text(
                       _busyLabel ?? 'Loading…',
@@ -3200,7 +3200,7 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
           ? const SizedBox(
               width: 22,
               height: 22,
-              child: CircularProgressIndicator(strokeWidth: 2),
+              child: const VesperLoading(size: 24),
             )
           : Icon(
               row.source.isHls ? Icons.hd_outlined : Icons.movie_outlined,
@@ -3549,7 +3549,7 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
           ? const SizedBox(
               width: 22,
               height: 22,
-              child: CircularProgressIndicator(strokeWidth: 2),
+              child: const VesperLoading(size: 24),
             )
           : Icon(
               failed
@@ -3781,7 +3781,7 @@ class _ConnectionDiagnosisSheetState extends State<_ConnectionDiagnosisSheet> {
             ),
             const SizedBox(height: 12),
             if (_running)
-              const Center(child: CircularProgressIndicator())
+              const Center(child: const VesperLoading())
             else ...[
               for (final step in result!.steps)
                 Padding(

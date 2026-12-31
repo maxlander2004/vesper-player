@@ -1722,11 +1722,7 @@ class _PosterThumb extends StatelessWidget {
               child: TweenAnimationBuilder<double>(
                 tween: Tween<double>(begin: 0, end: ring.clamp(0.0, 1.0)),
                 duration: const Duration(milliseconds: 300),
-                builder: (context, value, _) => CircularProgressIndicator(
-                  value: value,
-                  strokeWidth: 2.4,
-                  backgroundColor: Colors.white12,
-                ),
+                builder: (context, value, _) => const VesperLoading(size: 24),
               ),
             ),
             SizedBox(
