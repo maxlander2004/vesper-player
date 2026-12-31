@@ -24,6 +24,9 @@ class NativeExoPlayerController {
 
   Future<void> selectTrack(String type, String id) =>
       _channel.invokeMethod('selectTrack', {'type': type, 'id': id});
+
+  Future<void> addSubtitle(String url) =>
+      _channel.invokeMethod('addSubtitle', {'url': url});
 }
 
 class NativeExoPlayer extends StatefulWidget {

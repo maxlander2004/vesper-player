@@ -57,6 +57,8 @@ class VesperPlayerView(
     private val channel = MethodChannel(messenger, "vesper/exoplayer/$viewId")
     private val events = EventChannel(messenger, "vesper/exoplayer_events/$viewId")
     private var player: ExoPlayer
+    private var currentUrl: String = ""
+    private var currentHeaders: Map<String, String> = emptyMap()
     private val handler = Handler(Looper.getMainLooper())
     private var eventSink: EventChannel.EventSink? = null
     private var ticker: Runnable? = null
@@ -122,6 +124,26 @@ class VesperPlayerView(
                     selectTrack(type, id)
                     result.success(null)
                 }
+                "addSubtitle" -> {
+                    val url = call.argument<String>("url")
+                    if (url != null && currentUrl.isNotEmpty()) {
+                        val mime = when {
+                            url.lowercase().endsWith(".vtt") -> androidx.media3.common.MimeTypes.TEXT_VTT
+                            url.lowercase().endsWith(".srt") -> androidx.media3.common.MimeTypes.APPLICATION_SUBRIP
+                            else -> androidx.media3.common.MimeTypes.TEXT_UNKNOWN
+                        }
+                        val pos = player.currentPosition
+                        val config = androidx.media3.common.MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(url))
+                            .setMimeType(mime).build()
+                        val item = androidx.media3.common.MediaItem.Builder()
+                            .setUri(currentUrl)
+                            .setSubtitleConfigurations(listOf(config)).build()
+                        player.setMediaItem(item, pos)
+                        player.prepare()
+                        player.play()
+                    }
+                    result.success(null)
+                }
                 "release" -> { player.release(); result.success(null) }
                 else -> result.notImplemented()
             }
@@ -136,6 +158,8 @@ class VesperPlayerView(
     }
 
     private fun loadUrl(url: String, headers: Map<String, String>, startMs: Long) {
+        currentUrl = url
+        currentHeaders = headers
         player.release()
         val httpFactory = DefaultHttpDataSource.Factory()
         for ((k, v) in headers) httpFactory.setDefaultRequestProperties(mapOf(k to v))

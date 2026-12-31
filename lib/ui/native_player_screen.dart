@@ -1,11 +1,17 @@
 import 'dart:async';
 
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_state.dart';
 import '../core/models.dart';
+import '../core/downloads/subtitle_helpers.dart';
+import 'player_screen.dart';
+import 'online_subtitle_search_sheet.dart';
+import '../core/subtitles/online_subtitles.dart';
+import '../core/playback/stream_proxy.dart';
 import '../core/db/app_database.dart';
 import 'native_exoplayer_view.dart';
 import 'widgets.dart';
@@ -46,10 +52,14 @@ class NativePlayerScreen extends StatefulWidget {
 class _NativePlayerScreenState extends State<NativePlayerScreen> {
   late final AppState _state;
   late MediaItem _currentItem;
+  Episode? _currentEpisode;
   late StreamSource _source;
   List<StreamSource> _sources = const <StreamSource>[];
   int _sourceIndex = 0;
   NativeExoPlayerController? _controller;
+  final StreamProxy _proxy = StreamProxy();
+  String _playUrl = '';
+  Map<String, String> _playHeaders = const <String, String>{};
   StreamSubscription<Map<String, dynamic>>? _sub;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
@@ -67,6 +77,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
     super.initState();
     _state = context.read<AppState>();
     _currentItem = widget.item;
+    _currentEpisode = widget.episode;
     _source = widget.source;
     _sources = widget.sources ?? <StreamSource>[_source];
     if (_sources.isEmpty) _sources = <StreamSource>[_source];
@@ -74,19 +85,45 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
     if (_sourceIndex < 0 || _sourceIndex >= _sources.length) _sourceIndex = 0;
     _source = _sources[_sourceIndex];
     _saveTimer = Timer.periodic(const Duration(seconds: 5), (_) => _saveProgress());
+    if (widget.source.isTorrent) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute<void>(
+            builder: (_) => PlayerScreen(
+              module: widget.module,
+              item: widget.item,
+              source: widget.source,
+              episode: widget.episode,
+              episodes: widget.episodes,
+              episodeIndex: widget.episodeIndex,
+              sources: widget.sources,
+              sourceIndex: widget.sourceIndex,
+              initialResumeMs: widget.initialResumeMs,
+              liveStreamUrls: widget.liveStreamUrls,
+              liveStreamHeaders: widget.liveStreamHeaders,
+            ),
+          ),
+        );
+      });
+      return;
+    }
     unawaited(_boot());
   }
 
   Future<void> _boot() async {
     final resume = widget.initialResumeMs ?? await _state.resumeFor(widget.module.moduleId, _itemId);
+    await _preparePlayback();
     if (!mounted) return;
-    setState(() => _ready = true);
-    // The view will load with the initial url; seek after it is ready is handled by startMs.
-    // Store resume for the view creation.
     _resumeMs = (resume != null && resume > 5000) ? resume : 0;
+    setState(() => _ready = true);
   }
 
   int _resumeMs = 0;
+  List<Map<String, dynamic>> _audioTracks = const <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> _subtitleTracks = const <Map<String, dynamic>>[];
+  int _selectedAudio = 0;
+  int _selectedSubtitle = -1;
 
   @override
   void dispose() {
@@ -106,12 +143,29 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
     );
   }
 
+  Future<void> _preparePlayback() async {
+    if (widget.source.isTorrent) return;
+    final headers = widget.source.headers;
+    final rawUrl = widget.source.url;
+    final path = Uri.tryParse(rawUrl)?.path.toLowerCase() ?? '';
+    final isHls = widget.source.isHls || path.endsWith('.m3u8');
+    if (headers.isEmpty && !isHls) {
+      _playUrl = rawUrl;
+      _playHeaders = headers;
+      return;
+    }
+    final proxied = await _proxy.wrap(rawUrl, headers);
+    _playUrl = proxied;
+    _playHeaders = const <String, String>{};
+  }
+
   Future<void> _openSource(int index) async {
     if (index < 0 || index >= _sources.length) return;
     _sourceIndex = index;
     _source = _sources[index];
+    await _preparePlayback();
     final resume = _position.inMilliseconds > 5000 ? _position.inMilliseconds : 0;
-    await _controller?.load(_source.url, headers: _headersFor(_source), startMs: resume);
+    await _controller?.load(_playUrl.isNotEmpty ? _playUrl : _source.url, headers: _playHeaders, startMs: resume);
     if (mounted) setState(() {});
   }
 
@@ -125,6 +179,100 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
     await _controller?.seekTo(ms);
   }
 
+
+  String _audioLabel(Map<String, dynamic> t, int index) {
+    final lang = (t['language'] ?? '').toString().trim();
+    if (lang.isNotEmpty) return subtitleLanguageName(lang);
+    return 'Audio ${index + 1} (language not given)';
+  }
+
+  String _subtitleLabel(Map<String, dynamic> t, int index) {
+    final lang = (t['language'] ?? '').toString().trim();
+    if (lang.isNotEmpty) return subtitleLanguageName(lang);
+    final title = (t['title'] ?? '').toString().trim();
+    if (title.isNotEmpty) return title;
+    return 'Subtitle ${index + 1} (language not given)';
+  }
+
+  void _autoPickTracks() {
+    final preferredAudio = _state.preferredAudioLang.trim().toLowerCase();
+    if (preferredAudio.isNotEmpty && _audioTracks.isNotEmpty) {
+      for (var i = 0; i < _audioTracks.length; i++) {
+        final lang = (_audioTracks[i]['language'] ?? '').toString().trim().toLowerCase();
+        if (lang == preferredAudio) {
+          _controller?.selectTrack('audio', _audioTracks[i]['id'].toString());
+          setState(() => _selectedAudio = i);
+          break;
+        }
+      }
+    }
+    final preferredSub = _state.preferredSubtitleLang.trim().toLowerCase();
+    if (preferredSub.isNotEmpty && _subtitleTracks.isNotEmpty) {
+      for (var i = 0; i < _subtitleTracks.length; i++) {
+        final lang = (_subtitleTracks[i]['language'] ?? '').toString().trim().toLowerCase();
+        if (lang == preferredSub) {
+          _controller?.selectTrack('subtitle', _subtitleTracks[i]['id'].toString());
+          setState(() => _selectedSubtitle = i);
+          break;
+        }
+      }
+    }
+  }
+
+  void _showAudioTracks() {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < _audioTracks.length; i++)
+              ListTile(
+                title: Text(_audioLabel(_audioTracks[i], i)),
+                selected: i == _selectedAudio,
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _controller?.selectTrack('audio', _audioTracks[i]['id'].toString());
+                  setState(() => _selectedAudio = i);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showSubtitleTracks() {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: const Text('Off'),
+              selected: _selectedSubtitle < 0,
+              onTap: () {
+                Navigator.pop(ctx);
+                setState(() => _selectedSubtitle = -1);
+              },
+            ),
+            for (var i = 0; i < _subtitleTracks.length; i++)
+              ListTile(
+                title: Text(_subtitleLabel(_subtitleTracks[i], i)),
+                selected: i == _selectedSubtitle,
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _controller?.selectTrack('subtitle', _subtitleTracks[i]['id'].toString());
+                  setState(() => _selectedSubtitle = i);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!_ready) {
@@ -134,15 +282,29 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
       backgroundColor: Colors.black,
       body: Stack(
         children: [
-          if (_source.url.isNotEmpty)
+          if ((_playUrl.isNotEmpty ? _playUrl : _source.url).isNotEmpty)
             NativeExoPlayer(
-              url: _source.url,
-              headers: _headersFor(_source),
+              url: _playUrl.isNotEmpty ? _playUrl : _source.url,
+              headers: _playHeaders,
               startMs: _resumeMs,
               onCreated: (c) {
                 _controller = c;
                 _sub = c.events.listen((e) {
                   if (!mounted) return;
+                  if (e['event'] == 'tracks') {
+                    try {
+                      final raw = e['tracks'];
+                      final decoded = raw is String ? jsonDecode(raw) : raw;
+                      final m = Map<String, dynamic>.from(decoded as Map);
+                      final audio = (m['audio'] as List?) ?? const [];
+                      final subs = (m['subtitle'] as List?) ?? const [];
+                      setState(() {
+                        _audioTracks = audio.map((x) => Map<String, dynamic>.from(x as Map)).toList();
+                        _subtitleTracks = subs.map((x) => Map<String, dynamic>.from(x as Map)).toList();
+                      });
+                      _autoPickTracks();
+                    } catch (_) {}
+                  }
                   if (e['event'] == 'state') {
                     setState(() {
                       _position = Duration(milliseconds: (e['positionMs'] as num?)?.toInt() ?? 0);
@@ -191,6 +353,21 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
                           icon: const Icon(Icons.high_quality, color: Colors.white),
                           onPressed: _showQuality,
                         ),
+                      if (_audioTracks.isNotEmpty)
+                        IconButton(
+                          icon: const Icon(Icons.audiotrack, color: Colors.white),
+                          onPressed: _showAudioTracks,
+                        ),
+                      if (_subtitleTracks.isNotEmpty)
+                        IconButton(
+                          icon: const Icon(Icons.subtitles, color: Colors.white),
+                          onPressed: _showSubtitleTracks,
+                        ),
+                      IconButton(
+                        icon: const Icon(Icons.search, color: Colors.white),
+                        onPressed: _searchSubtitles,
+                        tooltip: 'Search subtitles',
+                      ),
                     ],
                   ),
                 ],
@@ -198,6 +375,31 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+
+  Future<void> _searchSubtitles() async {
+    final ep = _currentEpisode;
+    final year = int.tryParse((_currentItem.subtitle ?? '').toString());
+    final query = OnlineSubtitleQuery(
+      title: _currentItem.title,
+      year: year,
+      season: ep?.season,
+      episode: ep?.number,
+      language: _state.preferredSubtitleLang.isEmpty ? 'en' : _state.preferredSubtitleLang,
+    );
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => OnlineSubtitleSearchSheet(
+        query: query,
+        storageKey: 'native:${_currentItem.id}',
+        onLoaded: (file, result) async {
+          await _controller?.addSubtitle(file.path);
+          if (mounted) setState(() => _selectedSubtitle = _subtitleTracks.length);
+        },
       ),
     );
   }
