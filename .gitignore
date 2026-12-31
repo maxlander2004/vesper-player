@@ -9,7 +9,10 @@ build/
 
 # Generated platform scaffolding (see README). Anchored to the root so the
 # committed launcher icon in assets/icon/android/ is not ignored.
-/android/
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/local.properties
 /ios/
 
 # IDE

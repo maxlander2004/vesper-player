@@ -24,6 +24,7 @@ import '../core/downloads/free_space.dart';
 import '../core/feature_flags.dart';
 import 'downloads_screen.dart';
 import 'player_screen.dart';
+import 'native_player_screen.dart';
 import 'image_reader_screen.dart';
 import '../core/format.dart';
 import '../core/downloads/subtitle_helpers.dart';
@@ -52,7 +53,7 @@ class DetailScreen extends StatefulWidget {
 
   /// Test seam: when set, Play hands the built player screen to this callback
   /// instead of pushing a native player route.
-  final void Function(PlayerScreen screen)? onOpenPlayer;
+  final void Function(NativePlayerScreen screen)? onOpenPlayer;
 
   @override
   State<DetailScreen> createState() => _DetailScreenState();
@@ -654,7 +655,7 @@ class _DetailScreenState extends State<DetailScreen> {
           'Using $routedLabel (plugin failed: $routedReason)',
         );
       }
-      final player = PlayerScreen(
+      final player = NativePlayerScreen(
         module: playModule,
         item: playItem,
         episode: playEpisode,

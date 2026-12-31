@@ -16,6 +16,7 @@ import '../core/plugin/plugin.dart';
 import 'widgets.dart';
 import '../core/models.dart';
 import 'player_screen.dart';
+import 'native_player_screen.dart';
 
 const List<String> _liveCategories = <String>[
   'News',
@@ -506,7 +507,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
       }
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => PlayerScreen(
+          builder: (_) => NativePlayerScreen(
             module: target,
             item: item,
             source: sources.first,
@@ -925,7 +926,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
       if (!mounted) return;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => PlayerScreen(
+          builder: (_) => NativePlayerScreen(
             module: module,
             item: item,
             source: source,
@@ -973,7 +974,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
       final idx = filtered.indexWhere((c) => c.id == channel.id);
       await navigator.push(
         MaterialPageRoute<void>(
-          builder: (_) => PlayerScreen(
+          builder: (_) => NativePlayerScreen(
             module: module,
             item: item,
             source: sources.first,

@@ -19,6 +19,7 @@ import '../core/plugin/stremio_addon.dart';
 import 'cached_image.dart';
 import 'detail_screen.dart';
 import 'player_screen.dart';
+import 'native_player_screen.dart';
 import 'floating_plugin_switcher.dart';
 import 'section_screen.dart';
 import 'home_search_screen.dart';
@@ -331,7 +332,7 @@ class _HomeScreenState extends State<HomeScreen>
       }
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => PlayerScreen(
+          builder: (_) => NativePlayerScreen(
             module: target,
             item: item,
             source: sources.first,
@@ -407,7 +408,7 @@ class _HomeScreenState extends State<HomeScreen>
       }
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => PlayerScreen(
+          builder: (_) => NativePlayerScreen(
             module: playModule,
             item: playItem,
             episode: result.episode,

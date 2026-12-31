@@ -7,6 +7,7 @@ import android.view.View
 import android.widget.FrameLayout
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMessageCodec
@@ -14,25 +15,25 @@ import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.TrackSelectionParameters
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.synthetiq.vesper_player.exoplayer.ParallelDataSource
-import java.util.concurrent.ConcurrentHashMap
+import org.json.JSONArray
+import org.json.JSONObject
 
 class VesperPlayerPlugin : FlutterPlugin {
-    private lateinit var messenger: BinaryMessenger
-
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
-        messenger = binding.binaryMessenger
         binding.platformViewRegistry.registerViewFactory(
             "vesper/exoplayer",
-            VesperPlayerViewFactory(messenger)
+            VesperPlayerViewFactory(binding.binaryMessenger)
         )
     }
-
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {}
 }
 
@@ -54,31 +55,43 @@ class VesperPlayerView(
     private val container = FrameLayout(context)
     private val playerView = PlayerView(context)
     private val channel = MethodChannel(messenger, "vesper/exoplayer/$viewId")
-    private val player: ExoPlayer
+    private val events = EventChannel(messenger, "vesper/exoplayer_events/$viewId")
+    private var player: ExoPlayer
+    private val handler = Handler(Looper.getMainLooper())
+    private var eventSink: EventChannel.EventSink? = null
+    private var ticker: Runnable? = null
 
     init {
         container.addView(playerView)
-        val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
-            .setBufferDurationsMs(8000, 600000, 1500, 3000)
-            .setBackBuffer(600000, false)
-            .build()
         val upstream = DefaultHttpDataSource.Factory()
         val dataSourceFactory = ParallelDataSource.Factory(upstream)
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
         player = ExoPlayer.Builder(context)
-            .setLoadControl(loadControl)
             .setMediaSourceFactory(mediaSourceFactory)
             .build()
         playerView.player = player
         playerView.useController = false
 
-        val url = params["url"] as? String
-        val headers = (params["headers"] as? Map<*, *>)?.mapValues { it.value.toString() } ?: emptyMap()
-        if (url != null) {
-            val mediaItem = MediaItem.fromUri(url)
-            player.setMediaItem(mediaItem)
-            player.prepare()
-        }
+        events.setStreamHandler(object : EventChannel.StreamHandler {
+            override fun onListen(arguments: Any?, sink: EventChannel.EventSink?) {
+                eventSink = sink
+                startTicker()
+            }
+            override fun onCancel(arguments: Any?) {
+                eventSink = null
+                stopTicker()
+            }
+        })
+
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                sendEvent()
+                if (state == Player.STATE_READY) sendTracks()
+            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) { sendEvent() }
+        })
+
+        load(params)
 
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
@@ -94,16 +107,131 @@ class VesperPlayerView(
                     player.volume = v
                     result.success(null)
                 }
+                "load" -> {
+                    val url = call.argument<String>("url")
+                    val start = (call.argument<Number>("startMs"))?.toLong() ?: 0L
+                    val rawHeaders = call.argument<Map<*, *>>("headers") ?: emptyMap<Any, Any>()
+                    val headers = rawHeaders.mapKeys { it.key.toString() }.mapValues { it.value.toString() } as Map<String, String>
+                    if (url != null) loadUrl(url, headers, start)
+                    result.success(null)
+                }
+                "getTracks" -> result.success(tracksJson())
+                "selectTrack" -> {
+                    val type = call.argument<String>("type")
+                    val id = call.argument<String>("id")
+                    selectTrack(type, id)
+                    result.success(null)
+                }
                 "release" -> { player.release(); result.success(null) }
                 else -> result.notImplemented()
             }
         }
     }
 
+    private fun load(params: Map<*, *>) {
+        val url = params["url"] as? String ?: return
+        val headers = ((params["headers"] as? Map<*, *>)?.mapKeys { it.key.toString() }?.mapValues { it.value.toString() } ?: emptyMap()) as Map<String, String>
+        val start = (params["startMs"] as? Number)?.toLong() ?: 0L
+        loadUrl(url, headers, start)
+    }
+
+    private fun loadUrl(url: String, headers: Map<String, String>, startMs: Long) {
+        player.release()
+        val httpFactory = DefaultHttpDataSource.Factory()
+        for ((k, v) in headers) httpFactory.setDefaultRequestProperties(mapOf(k to v))
+        val dsFactory = ParallelDataSource.Factory(httpFactory)
+        val mediaSourceFactory = DefaultMediaSourceFactory(dsFactory)
+        player = ExoPlayer.Builder(context).setMediaSourceFactory(mediaSourceFactory).build()
+        playerView.player = player
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                sendEvent()
+                if (state == Player.STATE_READY) sendTracks()
+            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) { sendEvent() }
+        })
+        val item = MediaItem.fromUri(url)
+        player.setMediaItem(item)
+        if (startMs > 0) player.seekTo(startMs)
+        player.prepare()
+        player.play()
+    }
+
+    private fun tracksJson(): String {
+        val obj = JSONObject()
+        val audio = JSONArray()
+        val subs = JSONArray()
+        for ((gi, group) in player.currentTracks.groups.withIndex()) {
+            val type = group.type
+            for (i in 0 until group.length) {
+                val format = group.getTrackFormat(i)
+                val track = JSONObject()
+                track.put("id", "$gi:$i")
+                track.put("language", format.language ?: "")
+                track.put("title", format.label ?: "")
+                if (type == androidx.media3.common.C.TRACK_TYPE_AUDIO) audio.put(track)
+                if (type == androidx.media3.common.C.TRACK_TYPE_TEXT) subs.put(track)
+            }
+        }
+        obj.put("audio", audio)
+        obj.put("subtitle", subs)
+        return obj.toString()
+    }
+
+    private fun selectTrack(type: String?, id: String?) {
+        if (id == null) return
+        val paramsBuilder = player.trackSelectionParameters.buildUpon()
+        val parts = id.split(":")
+        if (parts.size == 2) {
+            val gi = parts[0].toIntOrNull()
+            val ti = parts[1].toIntOrNull()
+            if (gi != null && ti != null && gi < player.currentTracks.groups.size) {
+                val group = player.currentTracks.groups[gi]
+                if (ti < group.length) {
+                    paramsBuilder.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, ti))
+                }
+            }
+        }
+        player.trackSelectionParameters = paramsBuilder.build()
+    }
+
+    private fun sendTracks() {
+        eventSink?.success(mapOf("event" to "tracks", "tracks" to tracksJson()))
+    }
+
+    private fun sendEvent() {
+        eventSink?.success(mapOf(
+            "event" to "state",
+            "positionMs" to player.currentPosition,
+            "durationMs" to player.duration.coerceAtLeast(0),
+            "buffering" to (player.playbackState == Player.STATE_BUFFERING),
+            "playing" to player.isPlaying
+        ))
+    }
+
+    private fun startTicker() {
+        stopTicker()
+        val r = object : Runnable {
+            override fun run() {
+                sendEvent()
+                handler.postDelayed(this, 500)
+            }
+        }
+        ticker = r
+        handler.post(r)
+    }
+
+    private fun stopTicker() {
+        ticker?.let { handler.removeCallbacks(it) }
+        ticker = null
+    }
+
     override fun getView(): View = container
 
     override fun dispose() {
-        player.release()
+        stopTicker()
+        events.setStreamHandler(null)
         channel.setMethodCallHandler(null)
+        player.release()
     }
 }

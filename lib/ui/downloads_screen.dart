@@ -15,6 +15,7 @@ import '../core/downloads/free_space.dart';
 import '../core/format.dart';
 import '../core/models.dart';
 import 'player_screen.dart';
+import 'native_player_screen.dart';
 import 'widgets.dart';
 
 /// The Downloads tab. The compact layout is behind `downloadsV2` (Settings →
@@ -570,7 +571,7 @@ class _DownloadsV2State extends State<_DownloadsV2> {
     }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => PlayerScreen(
+        builder: (_) => NativePlayerScreen(
           module: module ??
               InstalledModule(
                 moduleId: entry.moduleId,
@@ -2279,7 +2280,7 @@ class _DownloadCard extends StatelessWidget {
           : (done && module != null
               ? () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      builder: (_) => PlayerScreen(
+                      builder: (_) => NativePlayerScreen(
                         module: module,
                         item: MediaItem(id: entry.key, title: entry.title),
                         source: StreamSource(
