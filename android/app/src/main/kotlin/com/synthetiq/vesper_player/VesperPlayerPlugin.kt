@@ -124,7 +124,7 @@ class VesperPlayerView(
                         loadUrl(currentUrl, currentHeaders, player.currentPosition)
                     }
                 } else {
-                    sendError(error.message ?: PlaybackException.getErrorCodeName(error.errorCode))
+                    sendError(error.message ?: "playback error")
                 }
             }
         })
