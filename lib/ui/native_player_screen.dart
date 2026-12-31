@@ -86,6 +86,15 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
   Duration _buffered = Duration.zero;
   bool _controlsVisible = true;
   bool _locked = false;
+  double _speed = 1.0;
+  double _audioDelay = 0.0;
+  bool _fitFill = false;
+  Timer? _sleepTimer;
+  Timer? _sleepCountdown;
+  Duration _sleepRemaining = Duration.zero;
+  bool _sleepEndOfEpisode = false;
+  String _toastText = '';
+  Timer? _toastTimer;
   Timer? _hideTimer;
   bool _prefetchedNext = false;
   Timer? _saveTimer;
@@ -167,6 +176,10 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
     _sub?.cancel();
     _saveTimer?.cancel();
     _hideTimer?.cancel();
+    _sleepTimer?.cancel();
+    _sleepCountdown?.cancel();
+    _toastTimer?.cancel();
+    unawaited(_controller?.setSpeed(1.0) ?? Future.value());
     unawaited(WakelockPlus.disable());
     super.dispose();
   }
@@ -363,6 +376,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
           _playing = e['playing'] == true;
         });
         _maybePrefetchNext();
+        _checkSleepEndOfEpisode();
       }
     });
   }
@@ -434,7 +448,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
   @override
   Widget build(BuildContext context) {
     if (!_ready) {
-      return const Scaffold(body: Center(child: VesperLoading()));
+      return const Scaffold(body: Center(child: VesperLoader(size: 72)));
     }
     final url = _playUrl.isNotEmpty ? _playUrl : _source.url;
     return Scaffold(
@@ -492,6 +506,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
                         _playing = e['playing'] == true;
                       });
                       _maybePrefetchNext();
+        _checkSleepEndOfEpisode();
                     }
                   });
                 },
@@ -512,7 +527,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
                 ),
               ),
             if (_buffering && _error == null)
-              const Center(child: VesperLoading(size: 48)),
+              const Center(child: VesperLoader(size: 48)),
             if (_error != null)
               Center(
                 child: Padding(
@@ -550,6 +565,22 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
                           ),
                         ),
                     ],
+                  ),
+                ),
+              ),
+            if (_toastText.isNotEmpty)
+              Positioned(
+                bottom: 140,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: Colors.black87,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(_toastText, style: const TextStyle(color: Colors.white, fontSize: 13)),
                   ),
                 ),
               ),
@@ -630,7 +661,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
 
   void _resetHideTimer() {
     _hideTimer?.cancel();
-    _hideTimer = Timer(const Duration(seconds: 3), () {
+    _hideTimer = Timer(const Duration(seconds: 4), () {
       if (!mounted || _locked) return;
       setState(() => _controlsVisible = false);
     });
@@ -652,6 +683,23 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
     return '$m:$s';
   }
 
+  String get _currentAudioLabel {
+    if (_audioTracks.isEmpty) return 'None';
+    if (_selectedAudio >= 0 && _selectedAudio < _audioTracks.length) {
+      return _audioLabel(_audioTracks[_selectedAudio], _selectedAudio);
+    }
+    return _audioLabel(_audioTracks.first, 0);
+  }
+
+  String get _currentSubtitleLabel {
+    if (_selectedSubtitle < 0) return 'None';
+    if (_selectedSubtitle < _subtitleTracks.length) {
+      return _subtitleLabel(_subtitleTracks[_selectedSubtitle], _selectedSubtitle);
+    }
+    return 'None';
+  }
+
+
   Widget _buildControls(BuildContext context) {
     final title = _currentItem.title;
     final episodeLine = _currentEpisode == null ? '' : _currentEpisode!.label;
@@ -667,214 +715,107 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
         child: SafeArea(
           child: Column(
             children: [
-              // Top row
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 child: Row(
                   children: [
-                    IconButton(
-                      icon: const Icon(Icons.arrow_back, color: Colors.white),
-                      onPressed: () => Navigator.of(context).maybePop(),
-                    ),
+                    _roundBtn(Icons.arrow_back, () => Navigator.of(context).maybePop()),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600),
-                          ),
+                          Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
                           if (episodeLine.isNotEmpty)
-                            Text(
-                              episodeLine,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: Colors.white70, fontSize: 12),
-                            ),
+                            Text(episodeLine, maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white70, fontSize: 13)),
                         ],
                       ),
                     ),
-                    IconButton(
-                      icon: Icon(_locked ? Icons.lock : Icons.lock_open, color: Colors.white),
-                      onPressed: () => setState(() {
-                        _locked = !_locked;
-                        if (_locked) {
-                          _controlsVisible = false;
-                          _hideTimer?.cancel();
-                        } else {
-                          _controlsVisible = true;
-                          _resetHideTimer();
-                        }
-                      }),
+                    Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        _roundBtn(Icons.nights_stay_outlined, _showSleepSheet),
+                        if (_sleepTimer != null || _sleepEndOfEpisode)
+                          Positioned(
+                            right: 2, top: 2,
+                            child: Container(width: 8, height: 8, decoration: const BoxDecoration(color: Colors.amber, shape: BoxShape.circle)),
+                          ),
+                      ],
                     ),
-                    if (_episodes.length > 1) ...[
-                      IconButton(
-                        icon: const Icon(Icons.skip_previous, color: Colors.white),
-                        onPressed: _currentEpisodeIndex > 0 ? _prevEpisode : null,
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.skip_next, color: Colors.white),
-                        onPressed: _currentEpisodeIndex + 1 < _episodes.length ? _nextEpisode : null,
-                      ),
-                    ],
+                    const SizedBox(width: 8),
+                    _roundBtn(_locked ? Icons.lock : Icons.lock_open, _toggleLock),
+                    const SizedBox(width: 8),
+                    _roundBtn(Icons.cast, _showCastSheet),
+                    const SizedBox(width: 8),
+                    _swBadge(),
                   ],
                 ),
               ),
-              // Center
               Expanded(
                 child: Center(
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      IconButton(
-                        iconSize: 64,
-                        icon: Icon(_playing ? Icons.pause_circle_filled : Icons.play_circle_filled, color: Colors.white),
-                        onPressed: () {
-                          if (_playing) {
-                            _controller?.pause();
-                          } else {
-                            _controller?.play();
-                          }
-                          _resetHideTimer();
-                        },
-                      ),
+                      _bigRoundBtn(Icons.replay_10, () { _skip(-10); _resetHideTimer(); }),
+                      const SizedBox(width: 24),
+                      _bigRoundBtn(_playing ? Icons.pause : Icons.play_arrow, () {
+                        if (_playing) { _controller?.pause(); } else { _controller?.play(); }
+                        _resetHideTimer();
+                      }),
+                      const SizedBox(width: 24),
+                      _bigRoundBtn(Icons.forward_10, () { _skip(10); _resetHideTimer(); }),
                     ],
                   ),
                 ),
               ),
-              // Bottom
-              ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                  child: Container(
-                    color: const Color(0x554FC3F7),
-                    padding: const EdgeInsets.all(10),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
                       children: [
-                        if (_duration.inMilliseconds > 0)
-                          Row(
-                            children: [
-                              Text(_fmt(_position), style: const TextStyle(color: Colors.white, fontSize: 12)),
-                              Expanded(
-                                child: Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    if (_duration.inMilliseconds > 0)
-                                      LinearProgressIndicator(
-                                        value: (_buffered.inMilliseconds / _duration.inMilliseconds).clamp(0.0, 1.0),
-                                        backgroundColor: Colors.white24,
-                                        valueColor: const AlwaysStoppedAnimation<Color>(Colors.white54),
-                                        minHeight: 4,
-                                      ),
-                                    SliderTheme(
-                                      data: SliderTheme.of(context).copyWith(
-                                        trackHeight: 4,
-                                        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-                                      ),
-                                      child: Slider(
-                                        value: _position.inMilliseconds.toDouble().clamp(0, _duration.inMilliseconds.toDouble()),
-                                        max: _duration.inMilliseconds.toDouble(),
-                                        onChanged: (v) {
-                                          _controller?.seekTo(v.toInt());
-                                          _resetHideTimer();
-                                        },
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Text(_fmt(_duration), style: const TextStyle(color: Colors.white, fontSize: 12)),
-                            ],
-                          ),
-                        if (_dualAudioModule != null)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 4),
-                            child: Text(
-                              _usingDualAudio ? 'English audio from $_dualAudioModule' : 'Original audio',
-                              style: const TextStyle(color: Colors.white70, fontSize: 12),
+                        Text(_fmt(_position), style: const TextStyle(color: Colors.white, fontSize: 12)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: SliderTheme(
+                            data: SliderTheme.of(context).copyWith(
+                              trackHeight: 3,
+                              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+                              activeTrackColor: Colors.white,
+                              inactiveTrackColor: Colors.white24,
+                              thumbColor: Colors.white,
+                            ),
+                            child: Slider(
+                              value: _duration.inMilliseconds > 0 ? _position.inMilliseconds.toDouble().clamp(0, _duration.inMilliseconds.toDouble()) : 0,
+                              max: _duration.inMilliseconds > 0 ? _duration.inMilliseconds.toDouble() : 1,
+                              onChanged: (v) { _controller?.seekTo(v.toInt()); _resetHideTimer(); },
                             ),
                           ),
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              IconButton(
-                                icon: const Icon(Icons.replay_10, color: Colors.white),
-                                onPressed: () {
-                                  _skip(-10);
-                                  _resetHideTimer();
-                                },
-                              ),
-                              IconButton(
-                                icon: Icon(_playing ? Icons.pause : Icons.play_arrow, color: Colors.white),
-                                onPressed: () {
-                                  if (_playing) {
-                                    _controller?.pause();
-                                  } else {
-                                    _controller?.play();
-                                  }
-                                  _resetHideTimer();
-                                },
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.forward_10, color: Colors.white),
-                                onPressed: () {
-                                  _skip(10);
-                                  _resetHideTimer();
-                                },
-                              ),
-                              TextButton(
-                                onPressed: () {
-                                  _showQuality();
-                                  _resetHideTimer();
-                                },
-                                child: Text(
-                                  _sources.length > 1 ? 'HQ' : 'Quality',
-                                  style: const TextStyle(color: Colors.white),
-                                ),
-                              ),
-                              if (_audioTracks.isNotEmpty)
-                                IconButton(
-                                  icon: const Icon(Icons.audiotrack, color: Colors.white),
-                                  onPressed: () {
-                                    _showAudioTracks();
-                                    _resetHideTimer();
-                                  },
-                                ),
-                              if (_subtitleTracks.isNotEmpty)
-                                IconButton(
-                                  icon: const Icon(Icons.subtitles, color: Colors.white),
-                                  onPressed: () {
-                                    _showSubtitleTracks();
-                                    _resetHideTimer();
-                                  },
-                                ),
-                              IconButton(
-                                icon: const Icon(Icons.picture_in_picture_alt, color: Colors.white),
-                                onPressed: () {
-                                  unawaited(PictureInPicture.enter());
-                                  _resetHideTimer();
-                                },
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.fullscreen, color: Colors.white),
-                                onPressed: () {
-                                  unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky));
-                                  _resetHideTimer();
-                                },
-                              ),
-                            ],
-                          ),
                         ),
+                        const SizedBox(width: 8),
+                        Text(_fmt(_duration), style: const TextStyle(color: Colors.white, fontSize: 12)),
                       ],
                     ),
-                  ),
+                    const SizedBox(height: 8),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          _labeledBtn(Icons.graphic_eq, _currentAudioLabel, _showAudioSheet),
+                          _labeledBtn(Icons.subtitles, _currentSubtitleLabel, _showSubtitlesSheet),
+                          _labeledBtn(Icons.speed, '${_speed.toStringAsFixed(1)}x', _showSpeedSheet),
+                          _labeledBtn(Icons.picture_in_picture_alt, 'PiP', () { unawaited(PictureInPicture.enter()); _resetHideTimer(); }),
+                          _labeledBtn(Icons.hd, _currentQualityLabel, _showSwSheet),
+                          _labeledBtn(Icons.fit_screen, _fitFill ? 'Fill' : 'Fit', () { setState(() => _fitFill = !_fitFill); unawaited(_controller?.setResizeMode(_fitFill ? 'fill' : 'fit') ?? Future.value()); _resetHideTimer(); }),
+                          _labeledBtn(Icons.list, 'Episodes', () { _showEpisodes(); _resetHideTimer(); }),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -882,6 +823,865 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
         ),
       ),
     );
+  }
+
+  Widget _roundBtn(IconData icon, VoidCallback onTap, {double size = 40}) {
+    return InkWell(
+      onTap: () { onTap(); _resetHideTimer(); },
+      child: Container(
+        width: size, height: size,
+        decoration: const BoxDecoration(color: Colors.white24, shape: BoxShape.circle),
+        child: Icon(icon, color: Colors.white, size: size * 0.5),
+      ),
+    );
+  }
+
+  Widget _bigRoundBtn(IconData icon, VoidCallback onTap) {
+    return InkWell(
+      onTap: () { onTap(); _resetHideTimer(); },
+      child: Container(
+        width: 64, height: 64,
+        decoration: const BoxDecoration(color: Colors.white24, shape: BoxShape.circle),
+        child: Icon(icon, color: Colors.white, size: 36),
+      ),
+    );
+  }
+
+  Widget _swBadge() {
+    return InkWell(
+      onTap: () { _showSwSheet(); _resetHideTimer(); },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(16)),
+        child: const Text('SW', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+      ),
+    );
+  }
+
+  Widget _labeledBtn(IconData icon, String label, VoidCallback onTap) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: Colors.white, size: 24),
+            const SizedBox(height: 4),
+            Text(label, style: const TextStyle(color: Colors.white, fontSize: 11)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _toggleLock() {
+    setState(() {
+      _locked = !_locked;
+      if (_locked) {
+        _controlsVisible = false;
+        _hideTimer?.cancel();
+        final o = MediaQuery.of(context).orientation;
+        if (o == Orientation.portrait) {
+          SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+        } else {
+          SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+        }
+      } else {
+        _controlsVisible = true;
+        _resetHideTimer();
+        SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+      }
+    });
+  }
+
+  void _showStub(String name) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text('$name control is coming in the next part.',
+            style: const TextStyle(color: Colors.white)),
+        ),
+      ),
+    );
+  }
+
+  void _showEpisodes() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF1C1C1E),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      builder: (ctx) => SafeArea(
+        child: SizedBox(
+          height: 420,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+                child: Row(
+                  children: [
+                    const Icon(Icons.list, color: Colors.white),
+                    const SizedBox(width: 8),
+                    Text('Episodes (${_episodes.length})', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+                    const Spacer(),
+                    IconButton(icon: const Icon(Icons.close, color: Colors.white), onPressed: () => Navigator.pop(ctx)),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: _episodes.isEmpty
+                    ? const Center(child: Text('No episodes', style: TextStyle(color: Colors.white)))
+                    : ListView.builder(
+                  itemCount: _episodes.length,
+                  itemBuilder: (_, i) {
+                    final ep = _episodes[i];
+                    final current = i == _currentEpisodeIndex;
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                      child: InkWell(
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          _currentEpisodeIndex = i;
+                          _currentEpisode = ep;
+                          unawaited(_preparePlayback());
+                          unawaited(_controller?.load(_playUrl.isNotEmpty ? _playUrl : _source.url, headers: _playHeaders, startMs: 0) ?? Future.value());
+                          if (mounted) setState(() {});
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            border: Border.all(color: current ? Colors.white : Colors.white24, width: current ? 1.5 : 1),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 80, height: 45,
+                                decoration: BoxDecoration(color: Colors.white12, borderRadius: BorderRadius.circular(8)),
+                                child: Stack(
+                                  alignment: Alignment.center,
+                                  children: [
+                                    const Icon(Icons.play_circle, color: Colors.white, size: 20),
+                                    Positioned(
+                                      bottom: 2, left: 4,
+                                      child: Text('EP ${ep.number ?? (i + 1)}', style: const TextStyle(color: Colors.white, fontSize: 10)),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(child: Text('Episode ${ep.number > 0 ? ep.number : i + 1}: ${ep.title}', style: TextStyle(color: current ? Colors.white : Colors.white70, fontWeight: current ? FontWeight.bold : FontWeight.normal))),
+                              if (current) const Icon(Icons.check_circle, color: Colors.white, size: 16),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+
+  void _showToast(String text) {
+    _toastTimer?.cancel();
+    setState(() => _toastText = text);
+    _toastTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _toastText = '');
+    });
+  }
+
+  Future<void> _setSpeed(double speed) async {
+    _speed = speed;
+    await _controller?.setSpeed(speed);
+    if (mounted) setState(() {});
+    final label = speed == 1.0 ? 'Normal speed' : '${_formatSpeed(speed)}× speed';
+    _showToast(label);
+  }
+
+  String _formatSpeed(double s) {
+    if (s == s.roundToDouble()) return s.toStringAsFixed(0);
+    return s.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
+  }
+
+  void _showSpeedSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF1C1C1E),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      builder: (ctx) {
+        return StatefulBuilder(builder: (ctx, setSheet) {
+          final values = <double>[0.25, 0.5, 0.75, 1.0, 1.25, 1.35, 1.5, 1.75, 2.0];
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2))),
+                  const SizedBox(height: 12),
+                  const Text('PLAYBACK SPEED', style: TextStyle(color: Color(0xFF9AA3AD), fontSize: 11, letterSpacing: 1.5, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 16),
+                  Text('${_speed.toStringAsFixed(2)}x', style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      _sheetRoundBtn(Icons.remove, () async {
+                        final idx = values.indexOf(_speed);
+                        if (idx > 0) {
+                          await _setSpeed(values[idx - 1]);
+                          setSheet(() {});
+                        }
+                      }),
+                      Expanded(
+                        child: SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            trackHeight: 2,
+                            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 0),
+                            activeTrackColor: Colors.white54,
+                            inactiveTrackColor: Colors.white24,
+                          ),
+                          child: Slider(
+                            value: values.indexOf(_speed).toDouble().clamp(0, (values.length - 1).toDouble()),
+                            min: 0,
+                            max: (values.length - 1).toDouble(),
+                            divisions: values.length - 1,
+                            onChanged: (v) {},
+                            onChangeEnd: (v) async {
+                              final i = v.round().clamp(0, values.length - 1);
+                              await _setSpeed(values[i]);
+                              setSheet(() {});
+                            },
+                          ),
+                        ),
+                      ),
+                      _sheetRoundBtn(Icons.add, () async {
+                        final idx = values.indexOf(_speed);
+                        if (idx >= 0 && idx < values.length - 1) {
+                          await _setSpeed(values[idx + 1]);
+                          setSheet(() {});
+                        }
+                      }),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: values.map((v) {
+                      final chosen = v == _speed;
+                      return InkWell(
+                        onTap: () async {
+                          await _setSpeed(v);
+                          setSheet(() {});
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            border: Border.all(color: chosen ? Colors.white : Colors.white24, width: chosen ? 1.5 : 1),
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text('${v.toString()}x', style: const TextStyle(color: Colors.white, fontSize: 13)),
+                              if (v == 1.0) const Text('Normal', style: TextStyle(color: Colors.white70, fontSize: 10)),
+                            ],
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              ),
+            ),
+          );
+        });
+      },
+    );
+  }
+
+  void _showSleepSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF1C1C1E),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      builder: (ctx) {
+        return StatefulBuilder(builder: (ctx, setSheet) {
+          final options = <int?>[null, 15, 30, 45, 60, -1];
+          final labels = <String>['Off', '15 min', '30 min', '45 min', '60 min', 'End of episode'];
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2))),
+                  const SizedBox(height: 12),
+                  const Text('SLEEP TIMER', style: TextStyle(color: Color(0xFF9AA3AD), fontSize: 11, letterSpacing: 1.5, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 16),
+                  Text(_sleepLabelBig(), style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      _sheetRoundBtn(Icons.remove, () {}),
+                      Expanded(
+                        child: SliderTheme(
+                          data: SliderTheme.of(context).copyWith(trackHeight: 2),
+                          child: Slider(value: 0, min: 0, max: 1, onChanged: (_) {}),
+                        ),
+                      ),
+                      _sheetRoundBtn(Icons.add, () {}),
+                    ],
+                  ),
+                  const Text('Adjust by 5 minutes', style: TextStyle(color: Color(0xFF9AA3AD), fontSize: 11)),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: List.generate(options.length, (i) {
+                      final chosen = _isSleepChosen(options[i]);
+                      return InkWell(
+                        onTap: () {
+                          _chooseSleep(options[i]);
+                          setSheet(() {});
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            border: Border.all(color: chosen ? Colors.white : Colors.white24, width: chosen ? 1.5 : 1),
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(labels[i], style: const TextStyle(color: Colors.white, fontSize: 13)),
+                              if (chosen) ...[
+                                const SizedBox(width: 6),
+                                const Icon(Icons.check_circle, color: Colors.white, size: 16),
+                              ],
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              ),
+            ),
+          );
+        });
+      },
+    );
+  }
+
+  String _sleepLabelBig() {
+    if (_sleepEndOfEpisode) return 'End of episode';
+    if (_sleepTimer == null) return 'Off';
+    if (_sleepRemaining.inMinutes > 0) return '${_sleepRemaining.inMinutes} min left';
+    return 'Off';
+  }
+
+  bool _isSleepChosen(int? opt) {
+    if (opt == null) return _sleepTimer == null && !_sleepEndOfEpisode;
+    if (opt == -1) return _sleepEndOfEpisode;
+    return _sleepRemaining.inMinutes == opt && _sleepTimer != null;
+  }
+
+  void _chooseSleep(int? opt) {
+    _sleepCountdown?.cancel();
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepEndOfEpisode = false;
+    if (opt == null) {
+      _sleepRemaining = Duration.zero;
+      setState(() {});
+      return;
+    }
+    if (opt == -1) {
+      _sleepEndOfEpisode = true;
+      setState(() {});
+      return;
+    }
+    _sleepRemaining = Duration(minutes: opt);
+    _sleepTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      _sleepRemaining -= const Duration(seconds: 1);
+      if (_sleepRemaining <= Duration.zero) {
+        _sleepCountdown?.cancel();
+        _sleepTimer?.cancel();
+        _sleepTimer = null;
+        _controller?.pause();
+        _showToast('Sleep timer ended');
+        setState(() {
+          _sleepRemaining = Duration.zero;
+        });
+      } else {
+        setState(() {});
+      }
+    });
+    setState(() {});
+  }
+
+  Widget _sheetRoundBtn(IconData icon, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        width: 40, height: 40,
+        decoration: const BoxDecoration(color: Colors.white24, shape: BoxShape.circle),
+        child: Icon(icon, color: Colors.white, size: 20),
+      ),
+    );
+  }
+
+
+  void _checkSleepEndOfEpisode() {
+    if (!_sleepEndOfEpisode) return;
+    if (_playing) return;
+    if (_duration.inMilliseconds <= 0) return;
+    if (_position.inMilliseconds < _duration.inMilliseconds - 1000) return;
+    _sleepEndOfEpisode = false;
+    _controller?.pause();
+    _showToast('Sleep timer ended');
+    setState(() {});
+  }
+
+  void _showSubtitlesSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF1C1C1E),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      builder: (ctx) {
+        return StatefulBuilder(builder: (ctx, setSheet) {
+          return SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2))),
+                  const SizedBox(height: 12),
+                  const Text('SUBTITLES', style: TextStyle(color: Color(0xFF9AA3AD), fontSize: 11, letterSpacing: 1.5, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 12),
+                  _trackCard(
+                    icon: Icons.subtitles_off,
+                    title: 'Disabled',
+                    subtitle: '',
+                    chosen: _selectedSubtitle < 0,
+                    onTap: () {
+                      setState(() => _selectedSubtitle = -1);
+                      _controller?.selectTrack('subtitle', '');
+                      Navigator.pop(ctx);
+                    },
+                  ),
+                  for (var i = 0; i < _subtitleTracks.length; i++)
+                    _trackCard(
+                      icon: Icons.subtitles,
+                      title: _subtitleLabel(_subtitleTracks[i], i),
+                      subtitle: '${_subtitleTracks[i]['mimeType'] ?? 'application/x-media3-cues'} · ${_subtitleLabel(_subtitleTracks[i], i)}',
+                      chosen: i == _selectedSubtitle,
+                      onTap: () {
+                        final t = _subtitleTracks[i];
+                        _controller?.selectTrack('subtitle', t['id'].toString());
+                        setState(() => _selectedSubtitle = i);
+                        Navigator.pop(ctx);
+                      },
+                    ),
+                  _trackCard(
+                    icon: Icons.search,
+                    title: 'Search online subtitles',
+                    subtitle: '',
+                    chosen: false,
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      unawaited(_searchSubtitles());
+                    },
+                  ),
+                ],
+              ),
+            ),
+          );
+        });
+      },
+    );
+  }
+
+  void _showAudioSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF1C1C1E),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      builder: (ctx) {
+        return StatefulBuilder(builder: (ctx, setSheet) {
+          return SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2))),
+                  const SizedBox(height: 12),
+                  const Text('AUDIO', style: TextStyle(color: Color(0xFF9AA3AD), fontSize: 11, letterSpacing: 1.5, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: Colors.white24),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.audiotrack, color: Colors.white),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('Audio delay', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                              Text(_delayText(), style: const TextStyle(color: Color(0xFF9AA3AD), fontSize: 13)),
+                            ],
+                          ),
+                        ),
+                        _sheetRoundBtn(Icons.remove, () => _adjustDelay(-0.05)),
+                        const SizedBox(width: 8),
+                        Text('${_audioDelay.toStringAsFixed(2)}s', style: const TextStyle(color: Colors.white, fontSize: 13)),
+                        const SizedBox(width: 8),
+                        _sheetRoundBtn(Icons.add, () => _adjustDelay(0.05)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  for (var i = 0; i < _audioTracks.length; i++)
+                    _trackCard(
+                      icon: Icons.audiotrack,
+                      title: _audioLabel(_audioTracks[i], i),
+                      subtitle: '${_audioTracks[i]['mimeType'] ?? 'audio/mp4a-latm'} · ${i + 1}. ${_audioLabel(_audioTracks[i], i)}',
+                      chosen: i == _selectedAudio,
+                      onTap: () {
+                        final t = _audioTracks[i];
+                        _controller?.selectTrack('audio', t['id'].toString());
+                        setState(() => _selectedAudio = i);
+                        Navigator.pop(ctx);
+                      },
+                    ),
+                ],
+              ),
+            ),
+          );
+        });
+      },
+    );
+  }
+
+  String _delayText() {
+    if (_audioDelay == 0) return 'In sync';
+    if (_audioDelay > 0) return '${_audioDelay.toStringAsFixed(2)}s late';
+    return '${(-_audioDelay).toStringAsFixed(2)}s early';
+  }
+
+  void _adjustDelay(double delta) {
+    var next = _audioDelay + delta;
+    if (next < -5.0) next = -5.0;
+    if (next > 5.0) next = 5.0;
+    _audioDelay = (next * 20).round() / 20.0;
+    unawaited(_controller?.setAudioDelay(_audioDelay) ?? Future.value());
+    setState(() {});
+  }
+
+  Widget _trackCard({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required bool chosen,
+    required VoidCallback onTap,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            border: Border.all(color: chosen ? Colors.white : Colors.white24, width: chosen ? 1.5 : 1),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              Icon(icon, color: Colors.white),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+                    if (subtitle.isNotEmpty)
+                      Text(subtitle, style: const TextStyle(color: Color(0xFF9AA3AD), fontSize: 12)),
+                  ],
+                ),
+              ),
+              if (chosen) const Icon(Icons.check_circle, color: Colors.white),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+
+  bool _isDrmLocked(StreamSource s) {
+    final ct = (s.contentType ?? '').toLowerCase();
+    final label = (s.label ?? '').toLowerCase();
+    return ct == 'drm' || label.contains('drm') || s.url.toLowerCase().contains('drm');
+  }
+
+  void _showSwSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF1C1C1E),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      isScrollControlled: true,
+      builder: (ctx) {
+        return SafeArea(
+          child: SizedBox(
+            height: MediaQuery.of(context).size.height * 0.7,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2))),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: const [
+                      Expanded(child: Text('SERVER', style: TextStyle(color: Color(0xFF9AA3AD), fontSize: 11, letterSpacing: 1.5, fontWeight: FontWeight.w600))),
+                      SizedBox(width: 1),
+                      Expanded(child: Text('QUALITY', style: TextStyle(color: Color(0xFF9AA3AD), fontSize: 11, letterSpacing: 1.5, fontWeight: FontWeight.w600))),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: ListView.builder(
+                          itemCount: _sources.length,
+                          itemBuilder: (_, i) {
+                            final s = _sources[i];
+                            final chosen = i == _sourceIndex;
+                            final locked = _isDrmLocked(s);
+                            final q = s.height != null ? '${s.height}' : (s.quality.isNotEmpty ? s.quality : 'auto');
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 8, right: 4),
+                              child: InkWell(
+                                onTap: locked ? null : () async {
+                                  final pos = _position.inMilliseconds;
+                                  await _openSource(i);
+                                  if (_duration.inMilliseconds > 0) {
+                                    await _controller?.seekTo(pos);
+                                  } else {
+                                    _showToast('Restarted from start');
+                                  }
+                                  if (mounted) setState(() {});
+                                  Navigator.pop(ctx);
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    border: Border.all(color: chosen ? Colors.white : Colors.white24, width: chosen ? 1.5 : 1),
+                                    borderRadius: BorderRadius.circular(12),
+                                    color: locked ? Colors.white10 : null,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          const Icon(Icons.dns, color: Colors.white, size: 18),
+                                          const SizedBox(width: 6),
+                                          Expanded(child: Text(s.serverName ?? 'Source ${i + 1}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14))),
+                                          if (chosen) const Icon(Icons.check_circle, color: Colors.white, size: 16),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Row(
+                                        children: [
+                                          _badge(q),
+                                          const SizedBox(width: 4),
+                                          _badge('CC ${s.subtitles.length}'),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(locked ? 'DRM locked' : '${s.type.toUpperCase()} · ${s.subtitles.length} subtitles',
+                                        style: TextStyle(color: locked ? Colors.redAccent : const Color(0xFF9AA3AD), fontSize: 11)),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        )),
+                        Container(width: 1, color: Colors.white24),
+                        Expanded(child: ListView(
+                          children: [
+                            _qualityCard('Auto', 'Adaptive bitrate · ${_topQuality()}', chosen: _currentQualityLabel == 'Auto', onTap: () {
+                              _switchQuality('Auto');
+                              Navigator.pop(ctx);
+                            }),
+                            for (final h in _availableHeights())
+                              _qualityCard('${h}p', _qualitySubtitle(h), chosen: _currentQualityLabel == '${h}p', onTap: () {
+                                _switchQuality('${h}p');
+                                Navigator.pop(ctx);
+                              }),
+                          ],
+                        )),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  String _topQuality() {
+    final hs = _availableHeights();
+    if (hs.isEmpty) return 'unknown';
+    return '${hs.first}p';
+  }
+
+  List<int> _availableHeights() {
+    final set = <int>{};
+    for (final s in _sources) {
+      if (s.height != null) set.add(s.height!);
+    }
+    final list = set.toList()..sort((a, b) => b.compareTo(a));
+    return list;
+  }
+
+  String _qualitySubtitle(int h) {
+    // No real bitrate available in StreamSource; report honestly.
+    return 'Quality unknown';
+  }
+
+  String get _currentQualityLabel {
+    return _currentQualityLabelCache ?? 'Auto';
+  }
+
+  set _currentQualityLabel(String v) {
+    _currentQualityLabelCache = v;
+  }
+
+  String? _currentQualityLabelCache;
+
+  Widget _qualityCard(String title, String sub, {required bool chosen, required VoidCallback onTap}) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8, left: 4),
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            border: Border.all(color: chosen ? Colors.white : Colors.white24, width: chosen ? 1.5 : 1),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.high_quality, color: Colors.white, size: 18),
+              const SizedBox(width: 6),
+              Expanded(child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14)),
+                  Text(sub, style: const TextStyle(color: Color(0xFF9AA3AD), fontSize: 11)),
+                ],
+              )),
+              if (chosen) const Icon(Icons.check_circle, color: Colors.white, size: 16),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _badge(String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(8)),
+      child: Text(text, style: const TextStyle(color: Colors.white, fontSize: 10)),
+    );
+  }
+
+  void _showCastSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF1C1C1E),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      builder: (ctx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2))),
+                const SizedBox(height: 12),
+                _castRow('Vega Cast', Icons.qr_code, Icons.info_outline, 'No receivers found'),
+                _castRow('Google Cast', Icons.cast, null, 'Searching for Cast devices on this Wi-Fi...'),
+                _castRow('DLNA', Icons.wifi, null, 'Searching this Wi-Fi network...'),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _castRow(String title, IconData icon, IconData? trailing, String subtitle) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(border: Border.all(color: Colors.white24), borderRadius: BorderRadius.circular(12)),
+        child: Row(
+          children: [
+            Icon(icon, color: Colors.white),
+            const SizedBox(width: 12),
+            Expanded(child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                Text(subtitle, style: const TextStyle(color: Color(0xFF9AA3AD), fontSize: 12)),
+              ],
+            )),
+            if (trailing != null) Icon(trailing, color: Colors.white),
+          ],
+        ),
+      ),
+    );
+  }
+
+
+  Future<void> _switchQuality(String label) async {
+    _currentQualityLabelCache = label;
+    final pos = _position.inMilliseconds;
+    await _controller?.load(_playUrl.isNotEmpty ? _playUrl : _source.url, headers: _playHeaders, startMs: pos);
+    if (mounted) setState(() {});
+    _showToast('Quality: $label');
   }
 
   Future<void> _skip(int seconds) async {

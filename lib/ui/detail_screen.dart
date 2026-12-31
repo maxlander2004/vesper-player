@@ -867,7 +867,7 @@ class _DetailScreenState extends State<DetailScreen> {
                     ? const SizedBox(
                         width: 24,
                         height: 24,
-                        child: const VesperLoading(size: 24),
+                        child: const VesperLoader(size: 24),
                       )
                     : Icon(
                         source.isHls ? Icons.hd_outlined : Icons.movie_outlined,
@@ -1169,6 +1169,31 @@ class _DetailScreenState extends State<DetailScreen> {
             }
           }
         }
+      }
+      // Block DRM sources before queueing: no job should be created for a
+      // locked stream.
+      final probe = await SourceInfoService.instance.info(
+        SourceProbeRequest(
+          url: choice.source.url,
+          headers: choice.source.headers,
+          isHls: choice.source.isHls,
+          label: choice.source.quality,
+          quality: choice.source.quality,
+          pluginId: widget.module.moduleId,
+          pageUrl: widget.item.id,
+          episodeId: episode.id,
+          audio: choice.source.audio,
+        ),
+      );
+      if (probe.drm) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('This source is DRM locked and cannot be downloaded.'),
+            ),
+          );
+        }
+        return;
       }
       await state.queueDownload(
         moduleId: chosenPluginId ?? widget.module.moduleId,
@@ -1783,7 +1808,7 @@ class _DetailScreenState extends State<DetailScreen> {
         body: Stack(
           children: [
             if (_loading)
-              const Center(child: const VesperLoading())
+              const Center(child: const VesperLoader(size: 72))
             else if (_error != null)
               Padding(
                 padding: const EdgeInsets.all(16),
@@ -1813,7 +1838,7 @@ class _DetailScreenState extends State<DetailScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const VesperLoading(),
+                      const VesperLoader(size: 72),
                       const SizedBox(height: 12),
                       Text(
                         _busyLabel ?? 'Loading…',
@@ -2375,7 +2400,7 @@ class _DetailScreenState extends State<DetailScreen> {
               if (_loading)
                 const Padding(
                   padding: EdgeInsets.all(32),
-                  child: Center(child: const VesperLoading()),
+                  child: Center(child: const VesperLoader(size: 72)),
                 )
               else if (_error != null)
                 _ModuleErrorCard(
@@ -2484,7 +2509,7 @@ class _DetailScreenState extends State<DetailScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const VesperLoading(),
+                    const VesperLoader(size: 72),
                     const SizedBox(height: 12),
                     Text(
                       _busyLabel ?? 'Loading…',
@@ -2647,6 +2672,7 @@ class _QualityEntry {
     required this.available,
     this.notVerified = false,
     this.audioTag,
+    this.drm = false,
   });
 
   final String quality;
@@ -2658,6 +2684,7 @@ class _QualityEntry {
   final bool available;
   final bool notVerified;
   final String? audioTag;
+  final bool drm;
 }
 
 class SourcePickerSheet extends StatefulWidget {
@@ -3128,11 +3155,21 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
                       color: scheme.onSurfaceVariant,
                     ),
                   ),
+                  if (_qualityEntries().isNotEmpty &&
+                      _qualityEntries().every((e) => e.drm)) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Every source for this title is DRM locked.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: Colors.orangeAccent,
+                      ),
+                    ),
+                  ],
                   if (widget.matchInfo != null) ...[
                     const SizedBox(height: 4),
                     Text(
                       'Source matched: ${widget.matchInfo!.sourceTitle ?? ''}'
-                      '${widget.matchInfo!.sourceYear == null ? '' : ' (${widget.matchInfo!.sourceYear})'}'
+                      '${widget.matchInfo!.sourceYear == null || (widget.matchInfo!.sourceTitle ?? '').contains('${widget.matchInfo!.sourceYear}') ? '' : ' (${widget.matchInfo!.sourceYear})'}'
                       '${widget.matchInfo!.sourceType == null ? '' : ' · ${widget.matchInfo!.sourceType}'}'
                       '${formatRuntimeMinutes(widget.matchInfo!.sourceRuntimeMinutes).isEmpty ? '' : ' · ${formatRuntimeMinutes(widget.matchInfo!.sourceRuntimeMinutes)}'}',
                       style: theme.textTheme.bodySmall?.copyWith(
@@ -3274,7 +3311,7 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
           ? const SizedBox(
               width: 22,
               height: 22,
-              child: const VesperLoading(size: 24),
+              child: const VesperLoader(size: 24),
             )
           : Icon(
               row.source.isHls ? Icons.hd_outlined : Icons.movie_outlined,
@@ -3402,6 +3439,7 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
         available: available,
         notVerified: notVerified,
         audioTag: audioTag,
+        drm: probe?.drm ?? false,
       ));
     }
     return out;
@@ -3457,6 +3495,7 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
   String _entrySizeText(_QualityEntry entry) {
     if (entry.notVerified) return 'Not verified';
     if (!entry.available) return 'Unavailable';
+    if (entry.drm) return 'DRM locked';
     if (entry.total <= 0) return 'Quality unknown';
     return '${entry.isEstimate ? '~' : ''}${formatBytes(entry.total)}';
   }
@@ -3623,7 +3662,7 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
           ? const SizedBox(
               width: 22,
               height: 22,
-              child: const VesperLoading(size: 24),
+              child: const VesperLoader(size: 24),
             )
           : Icon(
               failed
@@ -3855,7 +3894,7 @@ class _ConnectionDiagnosisSheetState extends State<_ConnectionDiagnosisSheet> {
             ),
             const SizedBox(height: 12),
             if (_running)
-              const Center(child: const VesperLoading())
+              const Center(child: const VesperLoader(size: 72))
             else ...[
               for (final step in result!.steps)
                 Padding(

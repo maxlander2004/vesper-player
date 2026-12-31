@@ -300,9 +300,6 @@ String? downloadTitleWarning(DownloadMatchInfo info) {
   final yearMismatch = info.detailYear != null &&
       info.sourceYear != null &&
       (info.detailYear! - info.sourceYear!).abs() > 1;
-  final typeMismatch = info.detailType != null &&
-      info.sourceType != null &&
-      info.detailType!.toLowerCase() != info.sourceType!.toLowerCase();
   final runtimeMismatch = info.detailRuntimeMinutes != null &&
       info.sourceRuntimeMinutes != null &&
       (info.detailRuntimeMinutes! - info.sourceRuntimeMinutes!).abs() > 5;
@@ -310,16 +307,15 @@ String? downloadTitleWarning(DownloadMatchInfo info) {
       (info.detailType ?? '').toLowerCase().contains('anime');
   if (!(titleMismatch ||
       yearMismatch ||
-      typeMismatch ||
       runtimeMismatch ||
       liveActionMismatch)) {
     return null;
   }
-  final type = (info.sourceType ?? 'source').toLowerCase();
+  final title = (info.sourceTitle ?? info.sourceType ?? 'source').toLowerCase();
   final runtime = info.sourceRuntimeMinutes == null
       ? ''
       : ' ${info.sourceRuntimeMinutes! ~/ 60}h ${info.sourceRuntimeMinutes! % 60}m';
-  return 'Source looks like a different title: $type$runtime'.trim();
+  return 'Source looks like a different title: $title$runtime'.trim();
 }
 
 String formatRuntimeMinutes(int? minutes) {

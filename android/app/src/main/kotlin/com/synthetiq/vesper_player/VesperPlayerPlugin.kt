@@ -30,6 +30,7 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.synthetiq.vesper_player.exoplayer.ParallelDataSource
+import com.synthetiq.vesper_player.exoplayer.DelayRenderersFactory
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -69,6 +70,7 @@ class VesperPlayerView(
     private var forceSoftware = false
     private var currentHeaders: Map<String, String> = emptyMap()
     private val handler = Handler(Looper.getMainLooper())
+    private val delays = DelayRenderersFactory.Delays()
     private var eventSink: EventChannel.EventSink? = null
     private var ticker: Runnable? = null
     private val renderersFactory = DefaultRenderersFactory(context)
@@ -84,7 +86,7 @@ class VesperPlayerView(
         val upstream = DefaultHttpDataSource.Factory()
         val dataSourceFactory = ParallelDataSource.Factory(upstream)
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
-        val factory = DefaultRenderersFactory(context)
+        val factory = DelayRenderersFactory(context, delays)
             .setEnableDecoderFallback(true)
         if (forceSoftware) {
             factory.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
@@ -178,6 +180,29 @@ class VesperPlayerView(
                     }
                     result.success(null)
                 }
+                "setResizeMode" -> {
+                    val mode = call.argument<String>("mode")
+                    playerView.resizeMode = when (mode) {
+                        "fill" -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL
+                        else -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    }
+                    result.success(null)
+                }
+                "setSpeed" -> {
+                    val speed = (call.argument<Number>("speed"))?.toFloat() ?: 1f
+                    player.setPlaybackSpeed(speed)
+                    result.success(null)
+                }
+                "setAudioDelay" -> {
+                    val seconds = (call.argument<Number>("seconds"))?.toDouble() ?: 0.0
+                    delays.audioDelayUs = (seconds * 1_000_000).toLong()
+                    result.success(null)
+                }
+                "setSpeed" -> {
+                    val speed = (call.argument<Number>("speed"))?.toFloat() ?: 1f
+                    player.setPlaybackSpeed(speed)
+                    result.success(null)
+                }
                 "release" -> { player.release(); result.success(null) }
                 else -> result.notImplemented()
             }
@@ -199,7 +224,7 @@ class VesperPlayerView(
         for ((k, v) in headers) httpFactory.setDefaultRequestProperties(mapOf(k to v))
         val dsFactory = ParallelDataSource.Factory(httpFactory)
         val mediaSourceFactory = DefaultMediaSourceFactory(dsFactory)
-        val factory = DefaultRenderersFactory(context)
+        val factory = DelayRenderersFactory(context, delays)
             .setEnableDecoderFallback(true)
         if (forceSoftware) {
             factory.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
@@ -238,6 +263,7 @@ class VesperPlayerView(
                 track.put("id", "$gi:$i")
                 track.put("language", format.language ?: "")
                 track.put("title", format.label ?: "")
+                track.put("mimeType", format.sampleMimeType ?: format.containerMimeType ?: "")
                 if (type == androidx.media3.common.C.TRACK_TYPE_VIDEO) video.put(track)
                 if (type == androidx.media3.common.C.TRACK_TYPE_AUDIO) audio.put(track)
                 if (type == androidx.media3.common.C.TRACK_TYPE_TEXT) subs.put(track)

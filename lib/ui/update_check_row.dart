@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'vesper_loading.dart';
+import 'vesper_loader.dart';
 import 'package:open_file/open_file.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -76,7 +76,7 @@ class UpdateCheckRow extends StatelessWidget {
         trailing = const SizedBox(
           width: 18,
           height: 18,
-          child: const VesperLoading(size: 24),
+          child: const VesperLoader(size: 24),
         );
         progress = null;
         break;
@@ -128,7 +128,7 @@ class UpdateCheckRow extends StatelessWidget {
         trailing = const SizedBox(
           width: 18,
           height: 18,
-          child: const VesperLoading(size: 24),
+          child: const VesperLoader(size: 24),
         );
         progress = -1;
         break;

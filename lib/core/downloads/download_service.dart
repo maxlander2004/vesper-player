@@ -1023,6 +1023,8 @@ class DownloadService {
       // A signed link is re-resolved at most once per run; after that the
       // failure is reported with its piece number instead of looping.
       var linkRefreshes = 0;
+      // A 0-byte failure retries the same URL once before switching alternate.
+      var zeroByteRetried = false;
       const maxAttempts = 6; // one try plus five backoffs
       String? resultPath;
       while (true) {
@@ -1075,6 +1077,9 @@ class DownloadService {
               );
               await _db.updateDownload(current);
             }
+            if (!await target.exists() || await target.length() == 0) {
+              throw DownloadException('File is empty, retry');
+            }
             resultPath = target.path;
           }
           break;
@@ -1117,6 +1122,7 @@ class DownloadService {
           ));
           if (!await jobDir.exists()) await jobDir.create(recursive: true);
           target = File(p.join(jobDir.path, '$jobHash.part'));
+          zeroByteRetried = false;
           attempt = 0;
           continue;
         } on _RetryWithRefreshedLink catch (signal) {
@@ -1227,6 +1233,7 @@ class DownloadService {
               if (!await jobDir.exists()) await jobDir.create(recursive: true);
               target = File(p.join(jobDir.path, '$jobHash.part'));
               linkRefreshes++;
+              zeroByteRetried = false;
               attempt = 0;
               continue;
             }
@@ -1246,24 +1253,45 @@ class DownloadService {
             _changes.add(null);
             final wifiOnly = entry.wifiOnly || (_wifiOnlyById[id] ?? false);
             await _waitForNetwork(wifiOnly, token);
+            zeroByteRetried = false;
             attempt = 0;
             continue;
           }
-          // Nothing landed on disk yet: try the next-best server for the same
-          // episode before spending retries on a dead or refusing host.
+          // Nothing landed on disk yet: retry the same URL once, then try the
+          // next-best server for the same episode before spending retries on a
+          // dead or refusing host.
           if (kDownloadStartV2 && current.bytesDone <= 0) {
-            final switched = await _switchToAlternate(
-              current,
-              reason: _short(error),
-            );
-            if (switched != null) {
-              entry = switched;
-              current = switched;
-              target = File(p.join(jobDir.path, '$jobHash.part'));
-              if (await target.exists()) await target.delete();
-              attempt = 0;
-              pageHops = 0;
-              continue;
+            if (!zeroByteRetried) {
+              zeroByteRetried = true;
+              // fall through to the normal retry below (same URL, once)
+            } else {
+              final switched = await _switchToAlternate(
+                current,
+                reason: _short(error),
+              );
+              if (switched != null) {
+                zeroByteRetried = false;
+                entry = switched;
+                current = switched;
+                target = File(p.join(jobDir.path, '$jobHash.part'));
+                if (await target.exists()) await target.delete();
+                attempt = 0;
+                pageHops = 0;
+                continue;
+              }
+              // No different host to switch to: stop with a plain message.
+              final errLower = error.toString().toLowerCase();
+              if (errLower.contains('429') || errLower.contains('throttled')) {
+                final host = Uri.tryParse(current.url)?.host ?? 'this host';
+                current = current.copyWith(
+                  status: 'failed',
+                  error: '$host is rate limited. Try again in a minute.',
+                  speedBps: 0,
+                );
+                await _db.updateDownload(current);
+                _changes.add(null);
+                rethrow;
+              }
             }
           }
           // A 403/401 refusal is not retried with backoff: the ladder and the
@@ -1278,17 +1306,34 @@ class DownloadService {
           }
           attempt++;
           if (attempt >= maxAttempts) rethrow;
-          final backoff = const [1, 2, 4, 8, 16][(attempt - 1).clamp(0, 4)];
+          final is429 = errText.contains('429') || errText.contains('throttled');
+          int backoff;
+          if (is429) {
+            final retryAfter = _parseRetryAfterSeconds(error.toString());
+            if (retryAfter != null) {
+              backoff = retryAfter.clamp(1, 90);
+            } else {
+              const seq = [5, 10, 20, 40];
+              backoff = seq[(attempt - 1).clamp(0, seq.length - 1)];
+            }
+          } else {
+            backoff = const [1, 2, 4, 8, 16][(attempt - 1).clamp(0, 4)];
+          }
           final pieceNote = kHlsRecoveryV2 && error is _SegmentFailure
               ? ' · ${error.short}'
               : '';
+          final host = Uri.tryParse(current.url)?.host ?? '';
+          final altsLeft =
+              parseAltSources(current.altSourcesJson).length;
+          final logLine = is429
+              ? '429 on $host, waiting ${backoff}s, $altsLeft alternate(s) left'
+              : 'Attempt ${attempt + 1} failed after ${_short(error)}; '
+                  'retrying in ${backoff}s';
           current = current.copyWith(
             status: 'running',
             speedBps: 0,
             error: 'Retrying ($attempt/${maxAttempts - 1})$pieceNote',
-            debugLog: '${current.debugLog ?? ''}\n'
-                'Attempt ${attempt + 1} failed after ${_short(error)}; '
-                'retrying in ${backoff}s',
+            debugLog: '${current.debugLog ?? ''}\n$logLine',
           );
           await _db.updateDownload(current);
           _changes.add(null);
@@ -1428,7 +1473,7 @@ class DownloadService {
     } on Object catch (error) {
       current = current.copyWith(
         status: 'failed',
-        error: _shortReason(error),
+        error: _short(error),
       );
       await _db.updateDownload(current);
     } finally {
@@ -1875,6 +1920,17 @@ class DownloadService {
       final audioDuration =
           audioParsed.segments.fold<double>(0, (a, s) => a + s.duration);
       estimatedTotal += (128000 / 8 * audioDuration).round();
+    }
+    // Reject streams whose estimate is far too small for the runtime: a 23
+    // minute episode cannot weigh 2 MB. Move to the next alternate instead of
+    // queueing a broken stream.
+    if (totalDuration > 15 * 60 &&
+        estimatedTotal > 0 &&
+        estimatedTotal < 40 * 1024 * 1024) {
+      throw DownloadException(
+        'stream too small for runtime: $estimatedTotal for '
+        '${totalDuration.round()}s',
+      );
     }
 
     final jobHash =
@@ -3003,15 +3059,20 @@ class DownloadService {
     final alts = parseAltSources(current.altSourcesJson);
     if (alts.isEmpty) return null;
     StreamSource? next;
-    for (final alt in alts) {
-      if (alt.url != current.url) {
-        next = alt;
+    var nextIndex = 0;
+    final currentHost = Uri.tryParse(current.url)?.host;
+    for (var i = 0; i < alts.length; i++) {
+      final altHost = Uri.tryParse(alts[i].url)?.host;
+      if (alts[i].url != current.url && altHost != currentHost) {
+        next = alts[i];
+        nextIndex = i + 1;
         break;
       }
     }
     if (next == null) return null;
     final remaining = alts.where((s) => s.url != next!.url).toList();
     final host = Uri.tryParse(next.url)?.host ?? 'alternate server';
+    final total = alts.length + 1;
     final updated = current.copyWith(
       url: next.url,
       headers: next.headers,
@@ -3025,7 +3086,7 @@ class DownloadService {
       speedBps: 0,
       error: '',
       debugLog: '${current.debugLog ?? ''}\n'
-          'Switched to $host ($reason) · ${remaining.length} alternate(s) left',
+          'Switched to $host ($reason) · alternate $nextIndex of $total · ${remaining.length} alternate(s) left',
     );
     await _db.updateDownload(updated);
     _changes.add(null);
@@ -3089,6 +3150,22 @@ class DownloadService {
   String _short(Object error) {
     final text = error.toString();
     return text.length <= 180 ? text : '${text.substring(0, 180)}...';
+  }
+
+  int? _parseRetryAfterSeconds(String text) {
+    final m = RegExp(r'retry-after:\s*(.+)', caseSensitive: false).firstMatch(text);
+    if (m == null) return null;
+    final value = m.group(1)!.trim();
+    final secs = int.tryParse(value);
+    if (secs != null) return secs;
+    // HTTP date.
+    try {
+      final date = HttpDate.parse(value);
+      final diff = date.difference(DateTime.now()).inSeconds;
+      return diff > 0 ? diff : 0;
+    } catch (_) {
+      return null;
+    }
   }
 
   String _shortReason(Object error) => shortDownloadReason(error);
@@ -3464,7 +3541,10 @@ Future<int> downloadFileWithRanges({
         final status = resp.statusCode ?? 0;
         if (status == 429 || status == 503) {
           activeConnections = 1;
-          throw DownloadException('Throttled ($status).');
+          final retryAfter = resp.headers.value('retry-after');
+          throw DownloadException(
+            'Throttled ($status)${retryAfter == null ? '' : ' retry-after: $retryAfter'}',
+          );
         }
         if (status == 401 || status == 403 || status == 404 || status == 410) {
           throw DownloadException('Server returned $status.');

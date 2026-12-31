@@ -27,6 +27,15 @@ class NativeExoPlayerController {
 
   Future<void> addSubtitle(String url) =>
       _channel.invokeMethod('addSubtitle', {'url': url});
+
+  Future<void> setResizeMode(String mode) =>
+      _channel.invokeMethod('setResizeMode', {'mode': mode});
+
+  Future<void> setSpeed(double speed) =>
+      _channel.invokeMethod('setSpeed', {'speed': speed});
+
+  Future<void> setAudioDelay(double seconds) =>
+      _channel.invokeMethod('setAudioDelay', {'seconds': seconds});
 }
 
 class NativeExoPlayer extends StatefulWidget {

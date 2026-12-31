@@ -9,6 +9,24 @@ import 'size_memory.dart';
 import '../format.dart';
 import '../log.dart';
 
+/// True when a manifest or probe text indicates a DRM-protected stream.
+bool isDrmManifest(String text) {
+  final lower = text.toLowerCase();
+  if (lower.contains('ext-x-key') &&
+      (lower.contains('sample-aes') ||
+          lower.contains('widevine') ||
+          lower.contains('playready') ||
+          lower.contains('com.widevine') ||
+          lower.contains('com.microsoft.playready'))) {
+    return true;
+  }
+  if (lower.contains('contentprotection')) return true;
+  if (lower.contains('"drm"') && lower.contains('true')) return true;
+  if (lower.contains('licenseurl') || lower.contains('license_url')) return true;
+  if (lower.contains('keyid') || lower.contains('key_id')) return true;
+  return false;
+}
+
 /// Result of probing a downloadable URL for its total size.
 class ProbeResult {
   const ProbeResult({
@@ -23,6 +41,7 @@ class ProbeResult {
     this.finalUrl,
     this.host = '',
     this.headers,
+    this.drm = false,
   });
 
   /// Total size in bytes, or 0 when unknown.
@@ -55,6 +74,9 @@ class ProbeResult {
   /// Header profile that produced an ok result, so the downloader can use the
   /// same Referer/Origin/UA that the probe proved works.
   final Map<String, String>? headers;
+
+  /// Whether the source is DRM-protected and cannot be downloaded.
+  final bool drm;
 
   /// Whether the server answered with something that can be downloaded.
   bool get ok => status == 'ok';
@@ -917,6 +939,7 @@ class _ProbeAttempt {
     this.retryAfter,
     this.notes = const [],
     this.winningHeaders,
+    this.drm = false,
   });
 
   final String status;
@@ -930,6 +953,7 @@ class _ProbeAttempt {
   final Duration? retryAfter;
   final List<String> notes;
   final Map<String, String>? winningHeaders;
+  final bool drm;
 
   bool get ok => status == 'ok';
 
@@ -952,6 +976,7 @@ class _ProbeAttempt {
         finalUrl: finalUrl,
         host: host,
         headers: winningHeaders,
+        drm: drm || status == 'protected',
       );
 }
 
@@ -1523,13 +1548,15 @@ class SourceInfoService {
           statusCode: status,
         );
       }
-      if (RegExp(r'#EXT-X-KEY:METHOD=(?!NONE)', caseSensitive: false).hasMatch(text)) {
+      if (RegExp(r'#EXT-X-KEY:METHOD=(?!NONE)', caseSensitive: false).hasMatch(text) ||
+          isDrmManifest(text)) {
         return _ProbeAttempt(
           status: 'protected',
           reason: 'This source is DRM protected and cannot be downloaded.',
           source: 'HLS estimate',
           profileIndex: profileIndex,
           statusCode: status,
+          drm: true,
         );
       }
       var playlistUrl = effectiveUrl;
@@ -1562,6 +1589,16 @@ class SourceInfoService {
           }
           playlistUrl = variantResponse.realUri.toString();
           variantText = variantResponse.data ?? '';
+          if (isDrmManifest(variantText)) {
+            return _ProbeAttempt(
+              status: 'protected',
+              reason: 'This source is DRM protected and cannot be downloaded.',
+              source: 'HLS estimate',
+              profileIndex: profileIndex,
+              statusCode: variantStatus,
+              drm: true,
+            );
+          }
         }
       }
       // Measure the real piece sizes first. Then the number the picker shows

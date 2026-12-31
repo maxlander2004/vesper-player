@@ -520,7 +520,7 @@ class _HomeScreenState extends State<HomeScreen>
     // (Handled by listening below.)
 
     if (state.loadingCatalogue && state.snapshot == null) {
-      return const Center(child: const VesperLoading());
+      return const Center(child: const VesperLoader(size: 72));
     }
 
     if (state.catalogueError != null && state.snapshot == null) {
@@ -1326,7 +1326,7 @@ class _ContinueWatchingCard extends StatelessWidget {
                             ? const SizedBox(
                                 width: 28,
                                 height: 28,
-                                child: const VesperLoading(size: 24),
+                                child: const VesperLoader(size: 24),
                               )
                             : const Icon(Icons.play_circle_fill,
                                 color: Colors.white70, size: 36),
@@ -1980,7 +1980,7 @@ class _OpeningStreamDialog extends StatelessWidget {
               SizedBox(
                 width: 22,
                 height: 22,
-                child: const VesperLoading(size: 24),
+                child: const VesperLoader(size: 24),
               ),
               SizedBox(width: 16),
               Text(

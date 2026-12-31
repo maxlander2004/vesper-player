@@ -55,6 +55,17 @@ seg2.ts
     );
   });
 
+  test('isDrmManifest detects SAMPLE-AES', () {
+    const text = '#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI="key.bin"\nseg.ts\n';
+    expect(isDrmManifest(text), isTrue);
+  });
+
+  test('isDrmManifest detects license url', () {
+    expect(isDrmManifest('licenseUrl: https://x'), isTrue);
+    expect(isDrmManifest('keyId: abc'), isTrue);
+    expect(isDrmManifest('#EXTM3U\nseg.ts'), isFalse);
+  });
+
   test('formatBytes', () {
     expect(formatBytes(0), '0 B');
     expect(formatBytes(1500000000), '1.4 GB');

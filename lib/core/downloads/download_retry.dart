@@ -2,6 +2,8 @@
 /// without a device.
 library;
 
+import 'dart:io';
+
 /// Errors that must never be retried: permission, space, path and DRM.
 bool isPermanentDownloadError(Object? error) {
   final text = (error ?? '').toString().toLowerCase();
@@ -58,5 +60,38 @@ String permanentDownloadErrorMessage(Object? error) {
       text.contains('not writable')) {
     return 'This folder is not writable. Pick another folder.';
   }
-  return 'Download failed.';
+  final raw = (error ?? '').toString().trim();
+  if (raw.isEmpty) return 'Download failed.';
+  return raw.length <= 180 ? raw : '${raw.substring(0, 180)}...';
+}
+
+/// True when the error is a 429 rate limit.
+bool isRateLimitError(Object? error) {
+  final text = (error ?? '').toString().toLowerCase();
+  return text.contains('429') ||
+      text.contains('throttled') ||
+      text.contains('rate limit') ||
+      text.contains('too many requests');
+}
+
+/// Parse a Retry-After header value into seconds.
+int? parseRetryAfterSeconds(String? value) {
+  if (value == null) return null;
+  final trimmed = value.trim();
+  if (trimmed.isEmpty) return null;
+  final secs = int.tryParse(trimmed);
+  if (secs != null) return secs;
+  try {
+    final date = HttpDate.parse(trimmed);
+    final diff = date.difference(DateTime.now()).inSeconds;
+    return diff > 0 ? diff : 0;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Backoff seconds for repeated 429s without a Retry-After header.
+int rateLimitBackoffSeconds(int attempt) {
+  const seq = [5, 10, 20, 40];
+  return seq[(attempt - 1).clamp(0, seq.length - 1)];
 }

@@ -343,7 +343,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
                 if (_moduleSearching)
                   const Padding(
                     padding: EdgeInsets.all(24),
-                    child: Center(child: const VesperLoading()),
+                    child: Center(child: const VesperLoader(size: 72)),
                   )
                 else if (searching) ...[
                   if (results.isEmpty)
@@ -360,7 +360,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
                 ] else if (sections.isEmpty && _loading)
                   const Padding(
                     padding: EdgeInsets.all(24),
-                    child: Center(child: const VesperLoading()),
+                    child: Center(child: const VesperLoader(size: 72)),
                   )
                 else if (sections.isEmpty && _error != null)
                   Padding(
@@ -1196,7 +1196,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
                     const SliverToBoxAdapter(
                       child: Padding(
                         padding: EdgeInsets.all(24),
-                        child: Center(child: const VesperLoading()),
+                        child: Center(child: const VesperLoader(size: 72)),
                       ),
                     )
                   else if (_error != null && _channels.isEmpty)
