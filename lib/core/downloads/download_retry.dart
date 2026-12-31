@@ -1,0 +1,62 @@
+/// Retry rules for downloads, kept as pure functions so they can be tested
+/// without a device.
+library;
+
+/// Errors that must never be retried: permission, space, path and DRM.
+bool isPermanentDownloadError(Object? error) {
+  final text = (error ?? '').toString().toLowerCase();
+  if (text.contains('pathaccessexception') ||
+      text.contains('operation not permitted') ||
+      text.contains('permission denied') ||
+      text.contains('eacces') ||
+      text.contains('enospc') ||
+      text.contains('no space left') ||
+      text.contains('read-only file system') ||
+      text.contains('this folder is not writable') ||
+      text.contains('drm protected') ||
+      text.contains('protected stream') ||
+      text.contains('video is locked (drm)') ||
+      text.contains('protected')) {
+    return true;
+  }
+  return false;
+}
+
+/// Convenience alias used by callers that speak of path errors.
+bool isPermanentPathError(Object? error) => isPermanentDownloadError(error);
+
+/// Convenience alias used by callers that speak of download failures.
+bool isPermanentDownloadFailure(Object? error) => isPermanentDownloadError(error);
+
+/// Whether an error is a network problem worth retrying.
+bool isDownloadNetworkError(Object? error) {
+  final text = (error ?? '').toString().toLowerCase();
+  return text.contains('timeout') ||
+      text.contains('timed out') ||
+      text.contains('connection') ||
+      text.contains('network') ||
+      text.contains('socket') ||
+      text.contains('reset by peer') ||
+      text.contains('no address associated') ||
+      text.contains('failed host lookup');
+}
+
+/// Plain user-facing message for a permanent download error.
+String permanentDownloadErrorMessage(Object? error) {
+  final text = (error ?? '').toString().toLowerCase();
+  if (text.contains('drm') || text.contains('protected')) {
+    return 'This source is DRM protected and cannot be downloaded.';
+  }
+  if (text.contains('enospc') || text.contains('no space left')) {
+    return 'Not enough space on this device.';
+  }
+  if (text.contains('pathaccess') ||
+      text.contains('operation not permitted') ||
+      text.contains('permission denied') ||
+      text.contains('eacces') ||
+      text.contains('read-only file system') ||
+      text.contains('not writable')) {
+    return 'This folder is not writable. Pick another folder.';
+  }
+  return 'Download failed.';
+}

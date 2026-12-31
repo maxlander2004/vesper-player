@@ -92,6 +92,7 @@ class SearchScreenState extends State<SearchScreen> {
   int _firstResultMs = -1;
   Stopwatch? _searchStopwatch;
   bool _searching = false;
+  bool _showEmptyResults = false;
   bool _sourcesLoading = false;
   bool _offline = false;
   final List<SeenTitle> _seenResults = <SeenTitle>[];
@@ -757,78 +758,129 @@ class SearchScreenState extends State<SearchScreen> {
     Map<String, _PluginBlock> blocks,
     List<String> ids,
   ) {
-    // Every selected module gets a row, in the order the user selected the
-    // modules. A failure, timeout or empty answer becomes a thin one-line row
-    // with its real reason instead of silence.
-    return CustomScrollView(
-      slivers: [
-        if (_offline) const SliverToBoxAdapter(child: _OfflineNote()),
-        if (_searching)
-          const SliverToBoxAdapter(
-            child: LinearProgressIndicator(minHeight: 2),
+    final empty = <Map<String, String>>[];
+    final slivers = <Widget>[];
+    if (_offline) slivers.add(const SliverToBoxAdapter(child: _OfflineNote()));
+    if (_searching) {
+      slivers.add(const SliverToBoxAdapter(
+        child: LinearProgressIndicator(minHeight: 2),
+      ));
+    }
+    for (final id in ids) {
+      final block = blocks[id];
+      if (block == null) continue;
+      final visibleItems = block.items
+          .where((i) => (i.poster ?? '').trim().isNotEmpty)
+          .toList(growable: false);
+      if (visibleItems.isNotEmpty) {
+        slivers.add(SliverToBoxAdapter(
+          child: _PluginRowHeader(
+            name: block.name,
+            count: visibleItems.length,
+            loading: block.loading,
+            error: block.error,
+            hasMore: block.hasMore,
+            onTap: () => _openFullResults(id, block.name),
+            onRetry: () => _retryPlugin(id),
           ),
-        for (final id in ids) ...[
-          if (blocks[id] == null)
-            const SliverToBoxAdapter(child: SizedBox.shrink())
-          else if (blocks[id]!.items.isEmpty)
-            SliverToBoxAdapter(
-              child: _PluginThinRow(
-                name: blocks[id]!.name,
-                loading: blocks[id]!.loading,
-                error: blocks[id]!.error,
-                onRetry: () => _retryPlugin(id),
-              ),
-            )
-          else ...[
-            SliverToBoxAdapter(
-              child: _PluginRowHeader(
-                name: blocks[id]!.name,
-                count: blocks[id]!.items.length,
-                loading: blocks[id]!.loading,
-                error: blocks[id]!.error,
-                hasMore: blocks[id]!.hasMore,
-                onTap: () => _openFullResults(id, blocks[id]!.name),
-                onRetry: () => _retryPlugin(id),
-              ),
+        ));
+        slivers.add(SliverToBoxAdapter(
+          child: SizedBox(
+            height: 184,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+              itemCount: visibleItems.length > 6 ? 7 : visibleItems.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (context, index) {
+                if (index == 6 || index == visibleItems.length) {
+                  final n = visibleItems.length;
+                  final label = block.hasMore ? '$n+' : '$n';
+                  return _SeeAllCard(
+                    label: 'See all $label',
+                    onTap: () => _openFullResults(id, block.name),
+                  );
+                }
+                if (index >= visibleItems.length) {
+                  return const SizedBox.shrink();
+                }
+                final item = visibleItems[index];
+                return _RowCard(
+                  item: item,
+                  onTap: () => _openResult(id, item),
+                );
+              },
             ),
-            SliverToBoxAdapter(
-              child: SizedBox(
-                height: 196,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                  itemCount: blocks[id]!.items.length > 6
-                      ? 7
-                      : blocks[id]!.items.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 10),
-                  itemBuilder: (context, index) {
-                    final items = blocks[id]!.items;
-                    if (index == 6 || index == items.length) {
-                      // See all card
-                      final n = items.length;
-                      final label = blocks[id]!.hasMore ? '$n+' : '$n';
-                      return _SeeAllCard(
-                        label: 'See all $label',
-                        onTap: () => _openFullResults(id, blocks[id]!.name),
-                      );
-                    }
-                    if (index >= items.length) {
-                      return const SizedBox.shrink();
-                    }
-                    final item = items[index];
-                    return _RowCard(
-                      item: item,
-                      onTap: () => _openResult(id, item),
-                    );
-                  },
+          ),
+        ));
+      } else {
+        final reason = block.loading
+            ? 'Searching...'
+            : (block.error ??
+                (block.items.isEmpty ? 'No results' : 'No cover'));
+        empty.add({'id': id, 'name': block.name, 'reason': reason});
+      }
+    }
+    if (empty.isNotEmpty) {
+      slivers.add(SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+          child: InkWell(
+            onTap: () => setState(() => _showEmptyResults = !_showEmptyResults),
+            child: Row(
+              children: [
+                Icon(
+                  _showEmptyResults
+                      ? Icons.expand_less
+                      : Icons.expand_more,
+                  size: 18,
+                  color: Colors.white54,
                 ),
-              ),
+                const SizedBox(width: 6),
+                Text(
+                  'Show empty results (${empty.length})',
+                  style: const TextStyle(fontSize: 12, color: Colors.white54),
+                ),
+              ],
             ),
-          ],
-        ],
-        const SliverToBoxAdapter(child: SizedBox(height: 24)),
-      ],
-    );
+          ),
+        ),
+      ));
+      if (_showEmptyResults) {
+        slivers.add(SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final e in empty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${e['name']} - ${e['reason']}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => _retryPlugin(e['id']!),
+                          child: const Text('Retry', style: TextStyle(fontSize: 11.5)),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ));
+      }
+    }
+    slivers.add(const SliverToBoxAdapter(child: SizedBox(height: 12)));
+    return CustomScrollView(slivers: slivers);
   }
 
   /// Every selected module is listed with its result count and error, so a
@@ -2236,7 +2288,7 @@ class _PluginRowHeader extends StatelessWidget {
     return InkWell(
       onTap: (loading || error != null) ? null : onTap,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 12, 8),
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
         child: Row(
           children: [
             Expanded(
@@ -2245,8 +2297,8 @@ class _PluginRowHeader extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
                   color: Color(0xFFB3E5FC),
                 ),
               ),

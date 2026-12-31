@@ -25,6 +25,8 @@ import 'hls_variant_choice.dart';
 import 'size_memory.dart';
 import 'size_probe.dart';
 import 'subtitle_helpers.dart';
+import 'download_retry.dart';
+export 'download_retry.dart';
 
 class DownloadException implements Exception {
   DownloadException(this.message);
@@ -343,8 +345,13 @@ class DownloadService {
       final base = await getApplicationDocumentsDirectory();
       root = Directory(p.join(base.path, 'downloads'));
     }
+    // A small test write proves the folder is really writable. Scoped storage
+    // on Android 11+ can report a path that then refuses writes.
     try {
       if (!await root.exists()) await root.create(recursive: true);
+      final probe = File(p.join(root.path, '.vesper_write_test'));
+      await probe.writeAsString('ok');
+      if (await probe.exists()) await probe.delete();
     } catch (_) {
       final base = await getApplicationDocumentsDirectory();
       root = Directory(p.join(base.path, 'downloads'));
@@ -371,9 +378,12 @@ class DownloadService {
         request.quality.trim().isEmpty ? 'auto' : request.quality.trim();
     final quality = isHls
         ? requestedQuality
-        : (source.quality.trim().isNotEmpty
-            ? source.quality.trim()
-            : requestedQuality);
+        : (requestedQuality.trim().isNotEmpty &&
+                requestedQuality.trim().toLowerCase() != 'auto'
+            ? requestedQuality.trim()
+            : (source.quality.trim().isNotEmpty
+                ? source.quality.trim()
+                : requestedQuality.trim()));
 
     // Insert the row first and return to the UI at once: no network call in
     // enqueue. The picker's size (when it has one) is stored as-is; anything
@@ -880,7 +890,11 @@ class DownloadService {
         // An HTML answer is not fatal here: the downloader follows the player
         // page to the real file. Only a refusing or dead server is swapped now.
         while (
-            !probe.ok && probe.status != 'html' && !probe.hasSize && hops < 3) {
+            !probe.ok &&
+            probe.status != 'html' &&
+            probe.status != 'protected' &&
+            !probe.hasSize &&
+            hops < 3) {
           final switched = await _switchToAlternate(
             current,
             reason: probe.reason.isEmpty ? 'No answer' : probe.reason,
@@ -890,6 +904,18 @@ class DownloadService {
           current = switched;
           hops++;
           probe = await _probeEntry(entry);
+        }
+        if (probe.status == 'protected') {
+          current = current.copyWith(
+            status: 'failed',
+            error: 'This source is DRM protected and cannot be downloaded.',
+            speedBps: 0,
+          );
+          await _db.updateDownload(current);
+          _changes.add(null);
+          throw DownloadException(
+            'This source is DRM protected and cannot be downloaded.',
+          );
         }
         if (probe.hasSize) {
           current = current.copyWith(
@@ -1124,6 +1150,17 @@ class DownloadService {
           if (token.isCancelled) {
             if (_paused.contains(id)) throw _PauseSignal();
             throw _CancelSignal();
+          }
+          // Permanent errors (permission, space, path, DRM) never retry.
+          if (isPermanentDownloadError(error)) {
+            current = current.copyWith(
+              status: 'failed',
+              error: permanentDownloadErrorMessage(error),
+              speedBps: 0,
+            );
+            await _db.updateDownload(current);
+            _changes.add(null);
+            rethrow;
           }
           // Record exactly which piece stopped and what the server said.
           if (error is _SegmentFailure) {
@@ -1750,7 +1787,7 @@ class DownloadService {
             !RegExp(r'keyformat="identity"', caseSensitive: false)
                 .hasMatch(text)) {
       throw DownloadException(
-        'This stream is protected and can\'t be downloaded. Try another source.',
+        'This source is DRM protected and cannot be downloaded.',
       );
     }
 
@@ -2825,6 +2862,10 @@ class DownloadService {
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
     final stem = sanitized.isEmpty ? 'download' : sanitized;
+    final qualitySuffix = (entry.quality.trim().isNotEmpty &&
+            entry.quality.trim().toLowerCase() != 'auto')
+        ? ' ${entry.quality.trim()}'
+        : '';
     String extension = 'mp4';
     if (entry.kind != 'hls' && actualPath != null) {
       final dot = actualPath.lastIndexOf('.');
@@ -2834,7 +2875,7 @@ class DownloadService {
       }
     }
     if (extension.isEmpty) extension = 'mp4';
-    return '$stem.$extension';
+    return '$stem$qualitySuffix.$extension';
   }
 
   /// Readable sidecar subtitle file name: `<stem>.<lang>.<ext>`, with a

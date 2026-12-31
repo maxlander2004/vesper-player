@@ -1526,7 +1526,7 @@ class SourceInfoService {
       if (RegExp(r'#EXT-X-KEY:METHOD=(?!NONE)', caseSensitive: false).hasMatch(text)) {
         return _ProbeAttempt(
           status: 'protected',
-          reason: 'Protected stream (DRM)',
+          reason: 'This source is DRM protected and cannot be downloaded.',
           source: 'HLS estimate',
           profileIndex: profileIndex,
           statusCode: status,
