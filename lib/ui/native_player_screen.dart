@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui';
 
 import 'dart:convert';
@@ -8,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_state.dart';
+import '../core/orientation_policy.dart';
 import '../core/models.dart';
 import '../core/audio/cross_module_audio.dart';
 import '../core/pip.dart';
@@ -86,6 +88,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
   Duration _buffered = Duration.zero;
   bool _controlsVisible = true;
   bool _locked = false;
+  bool _allowAutoRotate = false;
   double _speed = 1.0;
   double _audioDelay = 0.0;
   bool _fitFill = false;
@@ -152,16 +155,61 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
   Future<void> _boot() async {
     int resume = widget.initialResumeMs ?? 0;
     try {
+      _allowAutoRotate = _state.playerAutoRotate;
+    } catch (_) {}
+    try {
+      await _applyOrientation();
+    } catch (_) {}
+    if (!mounted) return;
+    try {
       final dbResume = await _state.resumeFor(widget.module.moduleId, _itemId);
       if (dbResume != null) resume = dbResume;
     } catch (_) {
       // Database or test environment: fall back to no resume.
     }
-    await _preparePlayback();
+    try {
+      await _preparePlayback();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = 'Could not play this stream: ${shortPlaybackError(e.toString())}';
+          _errorDetails = e.toString();
+        });
+      }
+    }
     if (!mounted) return;
     _resumeMs = (resume > 5000) ? resume : 0;
     setState(() => _ready = true);
+    _controlsVisible = true;
     _resetHideTimer();
+  }
+
+  Future<void> _applyOrientation() async {
+    if (!Platform.isAndroid) return;
+    try {
+      final side = await readCurrentDeviceSide();
+      final allowed = preferredOrientationsForPlayer(
+        currentSide: side,
+        autoRotate: _allowAutoRotate,
+      );
+      await SystemChrome.setPreferredOrientations(allowed);
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    } catch (_) {
+      try {
+        await SystemChrome.setPreferredOrientations(const [
+          DeviceOrientation.landscapeLeft,
+        ]);
+        await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _restoreSystemUi() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await setHomePortraitAuto();
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    } catch (_) {}
   }
 
   int _resumeMs = 0;
@@ -181,6 +229,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
     _toastTimer?.cancel();
     unawaited(_controller?.setSpeed(1.0) ?? Future.value());
     unawaited(WakelockPlus.disable());
+    unawaited(_restoreSystemUi());
     super.dispose();
   }
 
@@ -374,7 +423,15 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
           _buffered = Duration(milliseconds: (e['bufferedMs'] as num?)?.toInt() ?? _buffered.inMilliseconds);
           _buffering = e['buffering'] == true;
           _playing = e['playing'] == true;
+          if (!_playing || _buffering || _error != null) {
+            _controlsVisible = true;
+          }
         });
+        if (!_playing || _buffering || _error != null) {
+          _hideTimer?.cancel();
+        } else if (_controlsVisible) {
+          _resetHideTimer();
+        }
         _maybePrefetchNext();
         _checkSleepEndOfEpisode();
       }
@@ -474,7 +531,9 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
                         _error = 'Could not play this stream: ${shortPlaybackError(msg)}';
                         _errorDetails = msg;
                         _buffering = false;
+                        _controlsVisible = true;
                       });
+                      _hideTimer?.cancel();
                       return;
                     }
                     if (e['event'] == 'tracks') {
@@ -657,12 +716,17 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
     if (_locked) return;
     setState(() => _controlsVisible = !_controlsVisible);
     if (_controlsVisible) _resetHideTimer();
+    else _hideTimer?.cancel();
   }
+
+  bool get _shouldAutoHide =>
+      _playing && !_buffering && _error == null && !_locked;
 
   void _resetHideTimer() {
     _hideTimer?.cancel();
+    if (!_shouldAutoHide) return;
     _hideTimer = Timer(const Duration(seconds: 4), () {
-      if (!mounted || _locked) return;
+      if (!mounted || !_shouldAutoHide) return;
       setState(() => _controlsVisible = false);
     });
   }

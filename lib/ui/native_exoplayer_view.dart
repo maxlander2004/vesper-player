@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 
 class NativeExoPlayerController {
@@ -67,6 +68,7 @@ class _NativeExoPlayerState extends State<NativeExoPlayer> {
         'startMs': widget.startMs,
       },
       creationParamsCodec: const StandardMessageCodec(),
+      gestureRecognizers: const <Factory<OneSequenceGestureRecognizer>>{},
       onPlatformViewCreated: (int id) {
         widget.onCreated(NativeExoPlayerController(id));
       },
