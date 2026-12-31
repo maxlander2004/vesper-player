@@ -555,7 +555,7 @@ class AppDatabase {
     final path = await getDatabasesPath();
     final opened = await openDatabase(
       p.join(path, 'synthetiq.db'),
-      version: 18,
+      version: 19,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -674,9 +674,33 @@ class AppDatabase {
         cache_key TEXT
       )
     ''');
+    await d.execute('''
+      CREATE TABLE IF NOT EXISTS cloudflare_clearance (
+        host TEXT PRIMARY KEY,
+        cookies TEXT NOT NULL,
+        user_agent TEXT,
+        saved_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+      )
+    ''');
   }
 
   Future<void> _onUpgrade(Database d, int oldVersion, int newVersion) async {
+    if (oldVersion < 19) {
+      try {
+        await d.execute('''
+          CREATE TABLE IF NOT EXISTS cloudflare_clearance (
+            host TEXT PRIMARY KEY,
+            cookies TEXT NOT NULL,
+            user_agent TEXT,
+            saved_at INTEGER NOT NULL,
+            expires_at INTEGER NOT NULL
+          )
+        ''');
+      } on Object {
+        // Table may already exist; ignore.
+      }
+    }
     if (oldVersion < 18) {
       for (final col in [
         'ALTER TABLE downloads ADD COLUMN item_id TEXT',
@@ -1212,6 +1236,49 @@ class AppDatabase {
 
   Future<void> clearSearchHistory() async {
     await (await db).delete('search_history');
+  }
+
+  Future<Map<String, Object?>?> cloudflareClearance(String host) async {
+    final rows = await (await db).query(
+      'cloudflare_clearance',
+      where: 'host = ?',
+      whereArgs: [host],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  Future<void> saveCloudflareClearance({
+    required String host,
+    required String cookies,
+    String? userAgent,
+    required int savedAt,
+    required int expiresAt,
+  }) async {
+    await (await db).insert(
+      'cloudflare_clearance',
+      {
+        'host': host,
+        'cookies': cookies,
+        'user_agent': userAgent,
+        'saved_at': savedAt,
+        'expires_at': expiresAt,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> deleteCloudflareClearance(String host) async {
+    await (await db)
+        .delete('cloudflare_clearance', where: 'host = ?', whereArgs: [host]);
+  }
+
+  Future<List<String>> cloudflareClearanceHosts() async {
+    final rows = await (await db).query('cloudflare_clearance');
+    return rows
+        .map((r) => (r['host'] as String?) ?? '')
+        .where((h) => h.isNotEmpty)
+        .toList(growable: false);
   }
 
   Future<void> close() async {

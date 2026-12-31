@@ -6,6 +6,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 import 'module_runtime.dart';
 import '../db/app_database.dart';
+import '../cloudflare_clearance.dart';
 import 'network_health.dart';
 import 'webview_support.dart';
 import '../log.dart';
@@ -289,6 +290,10 @@ class WebviewJsEngine {
       unawaited(_serveFetch(payload));
       return;
     }
+    if (kind == 'solveSite') {
+      unawaited(_serveSolveSite(payload));
+      return;
+    }
     if (kind == 'log') {
       final text = payload['message']?.toString();
       if (text != null && text.isNotEmpty) _logs.add(text);
@@ -379,18 +384,12 @@ class WebviewJsEngine {
             await Future<void>.delayed(const Duration(seconds: 1));
           }
           try {
-            final response = await _dio.request<String>(
-              tryUrl,
-              data: (method == 'GET' || method == 'HEAD') ? null : body,
-              options: Options(
-                method: method,
-                headers: headers,
-                responseType: ResponseType.plain,
-                followRedirects: true,
-                maxRedirects: 5,
-                receiveDataWhenStatusError: true,
-                validateStatus: (_) => true,
-              ),
+            final response = await _requestWithCloudflare(
+              tryUrl: tryUrl,
+              method: method,
+              body: body,
+              headers: headers,
+              host: host,
             );
             final text = response.data ?? '';
             final status = response.statusCode ?? 0;
@@ -450,6 +449,75 @@ class WebviewJsEngine {
     );
   }
 
+  Future<Response<String>> _requestWithCloudflare({
+    required String tryUrl,
+    required String method,
+    required String? body,
+    required Map<String, String> headers,
+    required String host,
+  }) async {
+    var clearance =
+        host.isEmpty ? null : await CloudflareClearanceManager.shared
+            .ensureClearance(tryUrl, background: true);
+    if (clearance != null) {
+      headers['User-Agent'] = clearance.userAgent;
+      if (clearance.cookieHeader.isNotEmpty) {
+        headers['Cookie'] = clearance.cookieHeader;
+      }
+    }
+
+    Response<String> response = await _dio.request<String>(
+      tryUrl,
+      data: (method == 'GET' || method == 'HEAD') ? null : body,
+      options: Options(
+        method: method,
+        headers: headers,
+        responseType: ResponseType.plain,
+        followRedirects: true,
+        maxRedirects: 5,
+        receiveDataWhenStatusError: true,
+        validateStatus: (_) => true,
+      ),
+    );
+
+    final text = response.data ?? '';
+    final responseHeaders = <String, String>{};
+    for (final entry in response.headers.map.entries) {
+      responseHeaders[entry.key.toLowerCase()] = entry.value.join(', ');
+    }
+    if (host.isNotEmpty &&
+        CloudflareClearanceManager.isChallengeResponse(
+          statusCode: response.statusCode,
+          headers: responseHeaders,
+          body: text,
+        )) {
+      final renewed = await CloudflareClearanceManager.shared.solveQuietly(
+        tryUrl,
+        force: true,
+      );
+      if (renewed != null) {
+        headers['User-Agent'] = renewed.userAgent;
+        if (renewed.cookieHeader.isNotEmpty) {
+          headers['Cookie'] = renewed.cookieHeader;
+        }
+        response = await _dio.request<String>(
+          tryUrl,
+          data: (method == 'GET' || method == 'HEAD') ? null : body,
+          options: Options(
+            method: method,
+            headers: headers,
+            responseType: ResponseType.plain,
+            followRedirects: true,
+            maxRedirects: 5,
+            receiveDataWhenStatusError: true,
+            validateStatus: (_) => true,
+          ),
+        );
+      }
+    }
+    return response;
+  }
+
   bool _isAllowedFetchUrl(String raw) {
     final uri = Uri.tryParse(raw);
     if (uri == null) return false;
@@ -481,6 +549,44 @@ class WebviewJsEngine {
     }
     if (host.endsWith('.localhost')) return false;
     return true;
+  }
+
+  Future<void> _serveSolveSite(Map<String, dynamic> payload) async {
+    final id = payload['id']?.toString();
+    final controller = _controller;
+    if (id == null || controller == null) return;
+    final url = payload['url']?.toString() ?? '';
+    Map<String, dynamic> result = const <String, dynamic>{};
+    try {
+      final solved = await CloudflareClearanceManager.shared.solveSite(
+        url,
+        interactive: false,
+        hidden: true,
+      );
+      result = <String, dynamic>{
+        'ok': solved.solved,
+        'status': solved.statusCode,
+        'html': solved.html,
+        'cookies': solved.cookies,
+        'userAgent': solved.userAgent,
+        'challenge': solved.challenge,
+        'solved': solved.solved,
+      };
+    } catch (error) {
+      result = <String, dynamic>{
+        'ok': false,
+        'status': 0,
+        'html': '',
+        'cookies': const <String, String>{},
+        'userAgent': '',
+        'challenge': true,
+        'solved': false,
+        'error': error.toString(),
+      };
+    }
+    await controller.runJavaScript(
+      'window.__resolveSolveSite(${jsonEncode(id)}, ${jsonEncode(jsonEncode(result))})',
+    );
   }
 
   Future<void> dispose() async {
@@ -569,6 +675,23 @@ class WebviewJsEngine {
   };
 
   window.fetchv3 = window.fetchv2;
+
+  var solvePending = {};
+  window.__resolveSolveSite = function (id, text) {
+    var done = solvePending[id];
+    if (!done) return;
+    delete solvePending[id];
+    var parsed = null;
+    try { parsed = JSON.parse(text); } catch (_) { parsed = null; }
+    done(parsed || {});
+  };
+  window.solveSite = function (url) {
+    return new Promise(function (resolve) {
+      var id = 's' + (++seq);
+      solvePending[id] = resolve;
+      post('solveSite', { id: id, url: String(url) });
+    });
+  };
 
   window.fetch = function (url, options) {
     var cfg = options || {};

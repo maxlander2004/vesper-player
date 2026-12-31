@@ -27,6 +27,7 @@ import 'models.dart';
 import 'media_helpers.dart';
 import 'module/module_runtime.dart';
 import 'module/webview_runtime.dart';
+import 'cloudflare_clearance.dart';
 import 'plugin/home_cache.dart';
 import 'plugin/plugin.dart';
 import 'plugin/plugin_router.dart';
@@ -80,6 +81,9 @@ class AppState extends ChangeNotifier {
   static const String _kStremioShowAllQualities = 'stremio.showAllQualities';
 
   final AppDatabase db = AppDatabase.instance;
+
+  /// Cloudflare clearance coordinator for this phone. Shared with network code.
+  CloudflareClearanceManager cloudflare = CloudflareClearanceManager.shared;
   final CatalogueClient catalogue;
   late final DownloadService downloads;
   final ModuleInstaller installer;
@@ -129,6 +133,35 @@ class AppState extends ChangeNotifier {
     continueWatchingList = await db.continueWatching();
     notifyListeners();
   }
+
+  /// Cloudflare helpers used by screens and modules.
+  Future<CloudflareClearance?> ensureCloudflareClearance(
+    String url, {
+    bool userAction = false,
+    bool background = false,
+    bool force = false,
+  }) =>
+      cloudflare.ensureClearance(
+        url,
+        userAction: userAction,
+        background: background,
+        force: force,
+      );
+
+  void beginCloudflareVisit(String host) => cloudflare.beginVisit(host);
+
+  Future<CloudflareSolveResult> solveSite(
+    String url, {
+    bool interactive = false,
+    bool hidden = true,
+    Duration timeout = const Duration(seconds: 25),
+  }) =>
+      cloudflare.solveSite(
+        url,
+        interactive: interactive,
+        hidden: hidden,
+        timeout: timeout,
+      );
 
   Future<List<ContinueWatchingEntry>> allContinueWatching() async {
     return db.continueWatching(limit: 100);
