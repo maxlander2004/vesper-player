@@ -150,6 +150,16 @@ class AppState extends ChangeNotifier {
 
   void beginCloudflareVisit(String host) => cloudflare.beginVisit(host);
 
+  Future<String?> audioChoiceForTitle(String title) async {
+    if (title.trim().isEmpty) return null;
+    return db.setting('audio_choice:${title.trim().toLowerCase()}');
+  }
+
+  Future<void> setAudioChoice(String title, String choice) async {
+    if (title.trim().isEmpty) return;
+    await db.setSetting('audio_choice:${title.trim().toLowerCase()}', choice);
+  }
+
   Future<CloudflareSolveResult> solveSite(
     String url, {
     bool interactive = false,

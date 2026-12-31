@@ -11,6 +11,8 @@ import '../core/app_state.dart';
 import '../core/deep_link.dart';
 import '../core/db/app_database.dart';
 import '../core/models.dart';
+import '../core/audio/audio_language.dart';
+import '../core/audio/cross_module_audio.dart';
 import '../core/title_matcher.dart';
 import '../core/media_helpers.dart';
 import '../core/module/module_runtime.dart';
@@ -1097,6 +1099,77 @@ class _DetailScreenState extends State<DetailScreen> {
         if (proceed != true || !mounted) return;
       }
       if (!await _confirmSpace(choice.probe?.total ?? 0) || !mounted) return;
+      // Decide whether this source needs an extra English audio track.
+      final defaultLang = state.preferredAudioLang.isEmpty ? 'en' : state.preferredAudioLang;
+      String? originalLang;
+      final payload = _payloadMap(queueItem);
+      for (final key in const ['original_language', 'originalLanguage', 'language']) {
+        final v = payload[key]?.toString().trim();
+        if (v != null && v.isNotEmpty) {
+          originalLang = v;
+          break;
+        }
+      }
+      if ((originalLang == null || originalLang.isEmpty) &&
+          (choice.source.audio.toLowerCase() == 'sub') &&
+          (choice.source.language ?? '').trim().isNotEmpty) {
+        originalLang = choice.source.language;
+      }
+      String? extraAudioUrl;
+      if (shouldOfferExtraAudio(
+        streamLanguage: choice.source.language,
+        originalLanguage: originalLang,
+        defaultLanguage: defaultLang,
+        audio: choice.source.audio,
+      )) {
+        final titleKey = _detail?.title ?? widget.item.title;
+        var answer = await state.audioChoiceForTitle(titleKey);
+        if (answer == null) {
+          if (!mounted) return;
+          final langName = choice.source.language?.trim().isNotEmpty == true
+              ? choice.source.language!.trim()
+              : 'this source';
+          final add = await showDialog<bool>(
+            context: context,
+            builder: (dialogContext) => AlertDialog(
+              title: Text('This source is $langName only. Add English audio?'),
+              content: const Text('This uses extra data.'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(false),
+                  child: const Text('No thanks'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(true),
+                  child: const Text('Add'),
+                ),
+              ],
+            ),
+          );
+          answer = (add == true) ? 'yes' : 'no';
+          await state.setAudioChoice(titleKey, answer);
+        }
+        if (answer == 'yes') {
+          final found = await CrossModuleAudioService(state).findSource(
+            currentModule: widget.module,
+            item: queueItem,
+            episode: episode,
+            currentSource: choice.source,
+            targetLanguage: defaultLang,
+          );
+          if (found != null) {
+            extraAudioUrl = found.url;
+          } else {
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('No English audio found for this title.'),
+                ),
+              );
+            }
+          }
+        }
+      }
       await state.queueDownload(
         moduleId: chosenPluginId ?? widget.module.moduleId,
         itemId: '${queueItem.id}:${episode.id}${choice.source.isDub ? ':dub' : ''}',
@@ -1117,7 +1190,7 @@ class _DetailScreenState extends State<DetailScreen> {
         variantHeight: choice.variant?.height,
         variantBandwidth: choice.variant?.bandwidth,
         variantReason: choice.variant?.reason,
-        audioUri: choice.audioUri,
+        audioUri: extraAudioUrl ?? choice.audioUri,
       );
       if (routedLabel != null && mounted) {
         showSnack(

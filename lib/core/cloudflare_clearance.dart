@@ -309,7 +309,7 @@ class CloudflareClearanceManager {
 
   /// Called when a quiet solve fails and the user may solve an interactive
   /// challenge. Returns a clearance when solved, null when closed.
-  final Future<CloudflareClearance?> Function(String url)? onPrompt;
+  Future<CloudflareClearance?> Function(String url)? onPrompt;
 
   static CloudflareClearanceManager? _shared;
 

@@ -41,7 +41,7 @@ class _CloudflareChallengeSheetState extends State<CloudflareChallengeSheet> {
   Future<void> _checkCookies() async {
     final uri = Uri.tryParse(widget.url);
     if (uri == null) return;
-    final cookies = await WebViewCookieManager().getCookies(uri);
+    final cookies = await WebViewCookieManager().getCookies(domain: uri);
     final map = <String, String>{};
     for (final cookie in cookies) {
       map[cookie.name] = cookie.value;
@@ -88,4 +88,22 @@ class _CloudflareChallengeSheetState extends State<CloudflareChallengeSheet> {
       ),
     );
   }
+}
+
+/// Shows the compact Cloudflare check page for [url] and returns the clearance
+/// when the user solves it, or null when the page is closed.
+Future<CloudflareClearance?> showCloudflareCheck(
+  BuildContext context,
+  String url,
+) async {
+  final uri = Uri.tryParse(url);
+  if (uri == null) return null;
+  return showModalBottomSheet<CloudflareClearance?>(
+    context: context,
+    isScrollControlled: true,
+    builder: (_) => CloudflareChallengeSheet(
+      url: url,
+      userAgent: '',
+    ),
+  );
 }

@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../app_state.dart';
+import '../db/app_database.dart';
 import '../models.dart';
 import '../plugin/stremio_runtime.dart';
 import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
@@ -23,6 +24,42 @@ class CrossModuleAudioService {
 
   final AppState state;
 
+  Future<StreamSource?> findSource({
+    required InstalledModule currentModule,
+    required MediaItem item,
+    required Episode? episode,
+    required StreamSource currentSource,
+    required String targetLanguage,
+  }) async {
+    if (targetLanguage.trim().isEmpty) return null;
+    final lang = targetLanguage.trim().toLowerCase();
+    final currentLang = (currentSource.language ?? '').trim().toLowerCase();
+    if (currentLang == lang || (lang == 'en' && currentSource.isDub)) {
+      return null;
+    }
+    for (final module in state.installed) {
+      if (module.moduleId == currentModule.moduleId) continue;
+      final runtime = await state.runtimeFor(module);
+      List<StreamSource> sources;
+      try {
+        sources = await runtime.sources(item, episode: episode).timeout(
+              const Duration(seconds: 8),
+            );
+      } catch (_) {
+        continue;
+      }
+      for (final source in sources) {
+        final sourceLang = (source.language ?? '').trim().toLowerCase();
+        final isMatch = sourceLang == lang ||
+            (lang == 'en' && source.isDub) ||
+            source.audio.toLowerCase() == lang;
+        if (!isMatch) continue;
+        if (item.title.trim().isEmpty) continue;
+        return source;
+      }
+    }
+  }
+
   Future<CrossModuleAudioResult?> findAndMux({
     required InstalledModule currentModule,
     required MediaItem item,
@@ -39,32 +76,19 @@ class CrossModuleAudioService {
       return null;
     }
 
-    for (final module in state.installed) {
-      if (module.moduleId == currentModule.moduleId) continue;
-      final runtime = state.runtimeFor(module);
-      if (runtime == null) continue;
-      List<StreamSource> sources;
-      try {
-        sources = await runtime.sources(item, episode: episode).timeout(
-              const Duration(seconds: 8),
-            );
-      } catch (_) {
-        continue;
-      }
-      for (final source in sources) {
-        final sourceLang = (source.language ?? '').trim().toLowerCase();
-        final isMatch = sourceLang == lang ||
-            (lang == 'en' && source.isDub) ||
-            source.audio.toLowerCase() == lang;
-        if (!isMatch) continue;
-        // Title/year/type/episode are already fixed by the query, but keep the
-        // guard explicit so a wrong title can never be used.
-        if (item.title.trim().isEmpty) continue;
-        if (episode != null &&
-            (source.serverName ?? '').toLowerCase().contains('wrong')) {
-          continue;
-        }
-        try {
+    final source = await findSource(
+      currentModule: currentModule,
+      item: item,
+      episode: episode,
+      currentSource: currentSource,
+      targetLanguage: targetLanguage,
+    );
+    if (source == null) return null;
+    final module = state.installed.firstWhere(
+      (m) => m.moduleId != currentModule.moduleId,
+      orElse: () => currentModule,
+    );
+    try {
           final dir = await getTemporaryDirectory();
           final out = File(p.join(
             dir.path,
@@ -77,15 +101,11 @@ class CrossModuleAudioService {
           if (rc != null && rc.isValueSuccess() && await out.exists()) {
             return CrossModuleAudioResult(
               path: out.path,
-              moduleName: module.displayName,
+              moduleName: module.name,
             );
           }
         } catch (_) {
-          continue;
         }
-      }
-    }
-    return null;
+      return null;
   }
 }
-PY

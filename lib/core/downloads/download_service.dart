@@ -1667,7 +1667,7 @@ class DownloadService {
     Future<void> Function(int done, int total, {bool isEstimate}) progress,
   ) async {
     final baseHeaders = _mergedHeaders(entry.headers, entry.url);
-    final total = await downloadFileWithRanges(
+    var total = await downloadFileWithRanges(
       url: entry.url,
       target: target,
       headers: baseHeaders,
@@ -1675,6 +1675,31 @@ class DownloadService {
       connections: 4,
       onProgress: (done, t) => progress(done, t),
     );
+    // Cross-module extra audio: mux it into the finished file so both tracks
+    // are available offline. Only for plain file downloads (HLS audio is
+    // already merged by the playlist path above).
+    if (entry.kind != 'hls' &&
+        entry.audioUri != null &&
+        entry.audioUri!.trim().isNotEmpty) {
+      try {
+        final extra = entry.audioUri!.trim();
+        final muxed = File('${target.path}.dual.mp4');
+        final cmd =
+            '-y -i "${target.path}" -i "$extra" -map 0:v:0 -map 0:a? -map 1:a:0 -c:v copy -c:a aac "${muxed.path}"';
+        final session = await FFmpegKit.execute(cmd);
+        final rc = await session.getReturnCode();
+        if (rc != null && rc.isValueSuccess() && await muxed.exists()) {
+          try {
+            await target.delete();
+          } on Object {
+            // Best effort.
+          }
+          await muxed.rename(target.path);
+        }
+      } catch (e, s) {
+        AppLog.caught('mux extra audio', e, s);
+      }
+    }
     return total;
   }
 
