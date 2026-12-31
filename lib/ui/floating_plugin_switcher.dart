@@ -305,8 +305,15 @@ Future<void> _togglePluginSource(
     if (context.mounted) showSnack(context, 'Plugin not installed.');
     return;
   }
+  final manager = context.read<PluginManager>();
   try {
     final ok = await state.switchModuleSource(module);
+    // Rebuild the plugin list before reporting, so the tag flips immediately.
+    try {
+      await manager.rebuild();
+    } on Object {
+      // Best effort; state listener will rebuild anyway.
+    }
     if (context.mounted) {
       showSnack(
         context,

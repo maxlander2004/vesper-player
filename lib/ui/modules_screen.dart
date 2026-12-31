@@ -261,6 +261,45 @@ class _ModulesPanelState extends State<ModulesPanel> {
     );
   }
 
+  Future<void> _toggleModuleSource(InstalledModule module) async {
+    final state = context.read<AppState>();
+    try {
+      final ok = await state.switchModuleSource(module);
+      if (!mounted) return;
+      showSnack(
+        context,
+        ok ? 'Switched ${module.name} source.' : 'No counterpart source available.',
+      );
+    } on Object catch (e) {
+      if (!mounted) return;
+      showSnack(context, e.toString());
+    }
+  }
+
+  Widget _sourceTagForModule(AppState state, InstalledModule module) {
+    final secondary = module.moduleId.contains('@');
+    final label = secondary ? 'Secondary' : 'Primary';
+    return InkWell(
+      onTap: () => _toggleModuleSource(module),
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: Colors.white12,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(
+          label,
+          style: const TextStyle(
+            fontSize: 10,
+            color: Colors.white70,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _inspect(InstalledModule module) async {
     final contents = await ModulePackageRuntime.inspect(module.installPath);
     if (!mounted) return;
@@ -546,6 +585,8 @@ class _ModulesPanelState extends State<ModulesPanel> {
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    _sourceTagForModule(state, module),
+                    const SizedBox(width: 4),
                     Switch(
                       value: module.enabled,
                       onChanged: (value) =>

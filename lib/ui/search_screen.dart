@@ -950,6 +950,19 @@ class SearchScreenState extends State<SearchScreen> {
                     Expanded(
                       child: Builder(
                         builder: (context) {
+                          // Recompute from state so a source switch refreshes
+                          // the list (and the tag) immediately.
+                          final pluginsRaw = <InstalledModule>[
+                            ...state.enabledModules,
+                            for (final source in state.stremioSources)
+                              if (source.enabled && source.hasUrl)
+                                state.stremioModuleForAddon(source),
+                          ];
+                          final seenPluginNames = <String>{};
+                          final plugins = pluginsRaw
+                              .where((m) => seenPluginNames.add(_pluginBaseName(m)))
+                              .toList(growable: true)
+                            ..sort((a, b) => a.name.compareTo(b.name));
                           final visible = plugins
                               .where((p) =>
                                   _isSecondaryModule(state, p) ==
@@ -2480,6 +2493,12 @@ Future<void> _togglePluginSource(
   final state = context.read<AppState>();
   try {
     await state.switchModuleSource(plugin);
+    try {
+      final manager = context.read<PluginManager>();
+      await manager.rebuild();
+    } on Object {
+      // Best effort.
+    }
     if (context.mounted) showSnack(context, 'Switched ${plugin.name} source.');
   } on Object catch (e) {
     if (context.mounted) showSnack(context, e.toString());
