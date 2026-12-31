@@ -461,49 +461,6 @@ class _HomeScreenState extends State<HomeScreen>
     return out;
   }
 
-  List<ContentItem> get _topTenItems {
-    final all = _allItems;
-    if (all.isEmpty) return const <ContentItem>[];
-    return all.take(10).toList(growable: false);
-  }
-
-  List<({String title, List<ContentItem> items, bool numbered})>
-      get _derivedRows {
-    final all = _allItems;
-    final rows = <({String title, List<ContentItem> items, bool numbered})>[];
-    final movies = all.where((i) => i.type == 'movie').toList();
-    if (movies.isNotEmpty) {
-      rows.add((
-        title: 'Top 10 Movies Today',
-        items: movies.take(10).toList(growable: false),
-        numbered: true,
-      ));
-    }
-    final best2026 =
-        all.where((i) => i.type == 'movie' && i.year == 2026).toList();
-    if (best2026.isNotEmpty) {
-      rows.add((
-        title: 'Best 2026 Movies',
-        items: best2026,
-        numbered: false,
-      ));
-    }
-    for (final genre in const <String>[
-      'Horror',
-      'Sci-Fi',
-      'Adventure',
-      'Action',
-    ]) {
-      final items = all
-          .where((i) => i.genres
-              .any((g) => g.toLowerCase() == genre.toLowerCase()))
-          .toList();
-      if (items.isNotEmpty) {
-        rows.add((title: genre, items: items, numbered: false));
-      }
-    }
-    return rows;
-  }
 
   void _openSettings() {
     Navigator.of(context).push(
@@ -653,45 +610,12 @@ class _HomeScreenState extends State<HomeScreen>
                     onSave: _saveItem,
                   ),
                 ),
-              if (_topTenItems.isNotEmpty)
-                SliverToBoxAdapter(
-                  child: _TopTenRow(
-                    items: _topTenItems,
-                    onItemTap: _openDetail,
-                    isSaved: (item) =>
-                        moduleId != null && state.isSaved(moduleId, item.id),
-                    onSave: _saveItem,
-                  ),
-                ),
               if (kContinueWatchingRow && state.continueWatching.isNotEmpty)
                 SliverToBoxAdapter(
                   child: _ContinueWatchingRow(
                     entries: state.continueWatching,
                     onOpen: _openContinueWatching,
                   ),
-                ),
-              for (final row in _derivedRows)
-                SliverToBoxAdapter(
-                  child: row.numbered
-                      ? _TopTenRow(
-                          items: row.items,
-                          title: row.title,
-                          onItemTap: _openDetail,
-                          isSaved: (item) =>
-                              moduleId != null && state.isSaved(moduleId, item.id),
-                          onSave: _saveItem,
-                        )
-                      : _ContentRow(
-                          title: row.title,
-                          items: row.items,
-                          onOpenFull: () => _openSection(
-                            HomeSection(title: row.title, items: row.items),
-                          ),
-                          onItemTap: _openDetail,
-                          isSaved: (item) =>
-                              moduleId != null && state.isSaved(moduleId, item.id),
-                          onSave: _saveItem,
-                        ),
                 ),
               if (_loading && !hasSections)
                 const SliverToBoxAdapter(child: _SkeletonRows())
@@ -714,8 +638,7 @@ class _HomeScreenState extends State<HomeScreen>
                   child: EmptyState(
                     icon: Icons.home_outlined,
                     title: 'Nothing on Home yet',
-                    body: 'This module returned no home feed. '
-                        'Try Search, or switch to another installed module.',
+                    body: 'no home lists from this source, use Search.',
                     action: FilledButton(
                       onPressed: _load,
                       child: const Text('Retry'),

@@ -179,6 +179,51 @@ void main() {
     expect(sections.map((s) => s.title).toList(), <String>['News', 'Sports']);
   });
 
+  test('a Home row contains only titles the module returned', () {
+    final payload = <String, dynamic>{
+      'sections': <dynamic>[
+        <String, dynamic>{
+          'title': 'Trending',
+          'items': <dynamic>[
+            <String, dynamic>{'title': 'Alpha', 'url': '/a'},
+            <String, dynamic>{'title': 'Beta', 'url': '/b'},
+          ],
+        },
+      ],
+    };
+    final returned = <String>{'Alpha', 'Beta'};
+    final sections = <HomeSection>[];
+    ModuleWebViewRuntime().parseHomePayload(payload, sections);
+    for (final section in sections) {
+      for (final item in section.items) {
+        expect(returned.contains(item.title), isTrue,
+            reason: 'row leaked a title the module did not return: ${item.title}');
+      }
+    }
+    // The forced TMDB genre rows must not be invented by the client.
+    expect(
+      sections.any((s) => const <String>{
+            'Top 10 Movies Today',
+            'Best 2026 Movies',
+            'Horror',
+            'Sci-Fi',
+            'Adventure',
+            'Action',
+          }.contains(s.title)),
+      isFalse,
+    );
+  });
+
+  test('a module without home rows shows no rows', () {
+    final sections = <HomeSection>[];
+    ModuleWebViewRuntime().parseHomePayload(<dynamic>[], sections);
+    expect(sections, isEmpty);
+
+    final sections2 = <HomeSection>[];
+    ModuleWebViewRuntime().parseHomePayload(null, sections2);
+    expect(sections2, isEmpty);
+  });
+
   test('contentFromMedia still works', () {
     const item = MediaItem(
       id: 'x',
