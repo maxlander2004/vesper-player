@@ -76,7 +76,7 @@ class UpdateCheckRow extends StatelessWidget {
         trailing = const SizedBox(
           width: 18,
           height: 18,
-          child: const VesperLoader(size: 24),
+          child: VesperLoader(size: 24),
         );
         progress = null;
         break;
@@ -128,7 +128,7 @@ class UpdateCheckRow extends StatelessWidget {
         trailing = const SizedBox(
           width: 18,
           height: 18,
-          child: const VesperLoader(size: 24),
+          child: VesperLoader(size: 24),
         );
         progress = -1;
         break;

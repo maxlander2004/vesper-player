@@ -525,7 +525,7 @@ class _LegacySearchScreenState extends State<LegacySearchScreen> {
                     child: SizedBox(
                       width: 18,
                       height: 18,
-                      child: const VesperLoader(size: 24),
+                      child: VesperLoader(size: 24),
                     ),
                   ),
                 IconButton(
@@ -617,7 +617,7 @@ class _LegacySearchScreenState extends State<LegacySearchScreen> {
     if (query.isEmpty) {
       // History
       if (_loadingHistory) {
-        return const Center(child: const VesperLoader(size: 72));
+        return const Center(child: VesperLoader(size: 72));
       }
       if (_history.isEmpty) {
         return const EmptyState(
@@ -678,7 +678,7 @@ class _LegacySearchScreenState extends State<LegacySearchScreen> {
     }
 
     if (_busy && _resultsByPlugin.isEmpty) {
-      return const Center(child: const VesperLoader(size: 72));
+      return const Center(child: VesperLoader(size: 72));
     }
     if (_error != null && _resultsByPlugin.isEmpty) {
       return NoticeCard(title: 'Search could not run', body: _error!);

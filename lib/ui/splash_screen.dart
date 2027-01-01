@@ -1,8 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../core/splash/splash_context.dart';
 
@@ -169,7 +168,7 @@ class _SplashScreenState extends State<SplashScreen>
                         shape: BoxShape.circle,
                         boxShadow: [
                           BoxShadow(
-                            color: scene.accent.withOpacity(0.6),
+                            color: scene.accent.withValues(alpha: 0.6),
                             blurRadius: 18,
                             spreadRadius: 4,
                           ),
@@ -223,7 +222,7 @@ class _SplashScreenState extends State<SplashScreen>
                       ),
                     ),
                   ),
-                  Positioned(
+                  const Positioned(
                     bottom: 24,
                     left: 0,
                     right: 0,
@@ -322,7 +321,7 @@ class _ScenePainter extends CustomPainter {
       final baseY = rng.nextDouble() * size.height;
       final y = (baseY + progress * 60) % size.height;
       final r = 1.5 + rng.nextDouble() * 2.5;
-      final paint = Paint()..color = color.withOpacity(0.35);
+      final paint = Paint()..color = color.withValues(alpha: 0.35);
       canvas.drawCircle(Offset(x, y), r, paint);
     }
   }
@@ -335,7 +334,7 @@ class _ScenePainter extends CustomPainter {
       final drift = sin(progress * 2 * pi + i) * 12;
       final y = (baseY + progress * size.height * speed) % size.height;
       final r = 1.0 + rng.nextDouble() * 2.2;
-      final paint = Paint()..color = Colors.white.withOpacity(0.55 + rng.nextDouble() * 0.35);
+      final paint = Paint()..color = Colors.white.withValues(alpha: 0.55 + rng.nextDouble() * 0.35);
       canvas.drawCircle(Offset(x + drift, y), r, paint);
     }
   }
@@ -382,7 +381,7 @@ class _ScenePainter extends CustomPainter {
     // window glow
     final win = Rect.fromLTWH(cx - w * 0.22, base - h * 0.62, w * 0.44, h * 0.44);
     canvas.drawRRect(RRect.fromRectAndRadius(win, const Radius.circular(4)), Paint()..color = const Color(0xFFFFB347));
-    canvas.drawRRect(RRect.fromRectAndRadius(win, const Radius.circular(4)), Paint()..color = const Color(0xFFFFD700).withOpacity(0.35)..style = PaintingStyle.stroke..strokeWidth = 6);
+    canvas.drawRRect(RRect.fromRectAndRadius(win, const Radius.circular(4)), Paint()..color = const Color(0xFFFFD700).withValues(alpha: 0.35)..style = PaintingStyle.stroke..strokeWidth = 6);
     // door
     canvas.drawRect(
       Rect.fromLTWH(cx - w * 0.08, base - h * 0.45, w * 0.16, h * 0.45),
@@ -403,8 +402,8 @@ class _ScenePainter extends CustomPainter {
       final y = size.height * (0.55 + rng.nextDouble() * 0.2);
       final c = colors[i % colors.length];
       final blink = (sin(progress * 2 * pi * 3 + i) > 0) ? 1.0 : 0.4;
-      canvas.drawCircle(Offset(x, y), 3, Paint()..color = c.withOpacity(blink));
-      canvas.drawCircle(Offset(x, y), 6, Paint()..color = c.withOpacity(0.25 * blink)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4));
+      canvas.drawCircle(Offset(x, y), 3, Paint()..color = c.withValues(alpha: blink));
+      canvas.drawCircle(Offset(x, y), 6, Paint()..color = c.withValues(alpha: 0.25 * blink)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4));
     }
   }
 
@@ -414,11 +413,15 @@ class _ScenePainter extends CustomPainter {
       final angle = (i * pi / 5) - pi / 2;
       final radius = i.isEven ? r : r * 0.45;
       final p = Offset(c.dx + cos(angle) * radius, c.dy + sin(angle) * radius);
-      if (i == 0) path.moveTo(p.dx, p.dy); else path.lineTo(p.dx, p.dy);
+      if (i == 0) {
+        path.moveTo(p.dx, p.dy);
+      } else {
+        path.lineTo(p.dx, p.dy);
+      }
     }
     path.close();
     canvas.drawPath(path, Paint()..color = color);
-    canvas.drawPath(path, Paint()..color = color.withOpacity(0.4)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12)..style = PaintingStyle.fill);
+    canvas.drawPath(path, Paint()..color = color.withValues(alpha: 0.4)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12)..style = PaintingStyle.fill);
   }
 
   void _paintFireworks(Canvas canvas, Size size, double progress) {
@@ -434,11 +437,11 @@ class _ScenePainter extends CustomPainter {
       for (var i = 0; i < 16; i++) {
         final ang = i * 2 * pi / 16;
         final p = Offset(cx + cos(ang) * radius, cy + sin(ang) * radius);
-        canvas.drawCircle(p, 2.5, Paint()..color = color.withOpacity(fade * 0.9));
+        canvas.drawCircle(p, 2.5, Paint()..color = color.withValues(alpha: fade * 0.9));
       }
       // center flash
       if (burst < 0.2) {
-        canvas.drawCircle(Offset(cx, cy), 6, Paint()..color = Colors.white.withOpacity(1 - burst * 5));
+        canvas.drawCircle(Offset(cx, cy), 6, Paint()..color = Colors.white.withValues(alpha: 1 - burst * 5));
       }
     }
   }
@@ -454,7 +457,7 @@ class _ScenePainter extends CustomPainter {
       canvas.save();
       canvas.translate(x, y);
       canvas.rotate(r);
-      final paint = Paint()..color = cols[i % cols.length].withOpacity(0.8);
+      final paint = Paint()..color = cols[i % cols.length].withValues(alpha: 0.8);
       canvas.drawRect(Rect.fromCenter(center: Offset.zero, width: 6, height: 3), paint);
       canvas.restore();
     }
@@ -463,7 +466,7 @@ class _ScenePainter extends CustomPainter {
   void _paintGlow(Canvas canvas, Size size, Color accent) {
     final paint = Paint()
       ..shader = RadialGradient(
-        colors: [accent.withOpacity(0.35), Colors.transparent],
+        colors: [accent.withValues(alpha: 0.35), Colors.transparent],
       ).createShader(Rect.fromCircle(center: Offset(size.width * 0.5, size.height * 0.45), radius: size.width * 0.6));
     canvas.drawCircle(Offset(size.width * 0.5, size.height * 0.45), size.width * 0.6, paint);
   }
@@ -476,7 +479,7 @@ class _ScenePainter extends CustomPainter {
       final y = (baseY - progress * (60 + rng.nextDouble() * 80) + size.height) % size.height;
       final s = 10.0 + rng.nextDouble() * 14;
       final color = (i % 2 == 0) ? const Color(0xFFFF6B9D) : Colors.redAccent;
-      _drawHeart(canvas, Offset(x, y), s, color.withOpacity(0.75));
+      _drawHeart(canvas, Offset(x, y), s, color.withValues(alpha: 0.75));
     }
   }
 
@@ -492,11 +495,11 @@ class _ScenePainter extends CustomPainter {
   void _paintSunrise(Canvas canvas, Size size, Color accent) {
     // gentle sun arc at top
     final sunY = size.height * 0.18 + sin(progress * pi) * 8;
-    canvas.drawCircle(Offset(size.width * 0.5, sunY), 40, Paint()..color = const Color(0xFFFFE4B5).withOpacity(0.9));
-    canvas.drawCircle(Offset(size.width * 0.5, sunY), 60, Paint()..color = const Color(0xFFFFDAB9).withOpacity(0.25)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 20));
+    canvas.drawCircle(Offset(size.width * 0.5, sunY), 40, Paint()..color = const Color(0xFFFFE4B5).withValues(alpha: 0.9));
+    canvas.drawCircle(Offset(size.width * 0.5, sunY), 60, Paint()..color = const Color(0xFFFFDAB9).withValues(alpha: 0.25)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 20));
     // horizon glow
     final rect = Rect.fromLTWH(0, size.height * 0.4, size.width, size.height * 0.6);
-    canvas.drawRect(rect, Paint()..shader = LinearGradient(colors: [accent.withOpacity(0.15), Colors.transparent], begin: Alignment.topCenter, end: Alignment.bottomCenter).createShader(rect));
+    canvas.drawRect(rect, Paint()..shader = LinearGradient(colors: [accent.withValues(alpha: 0.15), Colors.transparent], begin: Alignment.topCenter, end: Alignment.bottomCenter).createShader(rect));
   }
 
   void _paintFlowers(Canvas canvas, Size size, double progress) {
@@ -509,7 +512,7 @@ class _ScenePainter extends CustomPainter {
       // petals
       for (var p = 0; p < 5; p++) {
         final ang = p * 2 * pi / 5;
-        canvas.drawCircle(Offset(x + cos(ang) * 6, y + sin(ang) * 6), 5, Paint()..color = c.withOpacity(0.85));
+        canvas.drawCircle(Offset(x + cos(ang) * 6, y + sin(ang) * 6), 5, Paint()..color = c.withValues(alpha: 0.85));
       }
       canvas.drawCircle(Offset(x, y), 4, Paint()..color = const Color(0xFFFFD700));
     }
@@ -521,7 +524,7 @@ class _ScenePainter extends CustomPainter {
       final x = rng.nextDouble() * size.width;
       final baseY = rng.nextDouble() * size.height;
       final y = (baseY + progress * 50) % size.height;
-      final paint = Paint()..color = const Color(0xFFFFB7C5).withOpacity(0.6);
+      final paint = Paint()..color = const Color(0xFFFFB7C5).withValues(alpha: 0.6);
       canvas.drawOval(Rect.fromCenter(center: Offset(x, y), width: 8, height: 5), paint);
     }
   }
@@ -530,13 +533,13 @@ class _ScenePainter extends CustomPainter {
     final cx = size.width * 0.8;
     final cy = size.height * 0.18;
     canvas.drawCircle(Offset(cx, cy), 46, Paint()..color = const Color(0xFFFFE066));
-    canvas.drawCircle(Offset(cx, cy), 62, Paint()..color = const Color(0xFFFFE066).withOpacity(0.25)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 20));
+    canvas.drawCircle(Offset(cx, cy), 62, Paint()..color = const Color(0xFFFFE066).withValues(alpha: 0.25)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 20));
     // rays
     for (var i = 0; i < 12; i++) {
       final ang = i * 2 * pi / 12 + progress * 0.5;
       final p1 = Offset(cx + cos(ang) * 52, cy + sin(ang) * 52);
       final p2 = Offset(cx + cos(ang) * 78, cy + sin(ang) * 78);
-      canvas.drawLine(p1, p2, Paint()..color = const Color(0xFFFFE066).withOpacity(0.6)..strokeWidth = 2);
+      canvas.drawLine(p1, p2, Paint()..color = const Color(0xFFFFE066).withValues(alpha: 0.6)..strokeWidth = 2);
     }
   }
 
@@ -552,12 +555,12 @@ class _ScenePainter extends CustomPainter {
       path.lineTo(size.width, size.height);
       path.lineTo(0, size.height);
       path.close();
-      canvas.drawPath(path, Paint()..color = const Color(0xFF0A3A4A).withOpacity(0.6 - w * 0.15));
+      canvas.drawPath(path, Paint()..color = const Color(0xFF0A3A4A).withValues(alpha: 0.6 - w * 0.15));
     }
   }
 
   void _paintPalmLeaves(Canvas canvas, Size size) {
-    final paint = Paint()..color = const Color(0xFF1B5E20).withOpacity(0.85);
+    final paint = Paint()..color = const Color(0xFF1B5E20).withValues(alpha: 0.85);
     // left palm
     _drawPalm(canvas, Offset(size.width * 0.12, size.height * 0.35), paint, -1);
     // right palm
@@ -582,7 +585,7 @@ class _ScenePainter extends CustomPainter {
       canvas.drawOval(Rect.fromCenter(center: p, width: 70, height: 56), Paint()..color = const Color(0xFFFF8C42));
       // ridges
       for (var i = -2; i <= 2; i++) {
-        canvas.drawArc(Rect.fromCenter(center: p, width: 70 + i.abs() * 2, height: 56), pi / 2, pi, false, Paint()..color = const Color(0xFFE67A33).withOpacity(0.6)..style = PaintingStyle.stroke..strokeWidth = 1.5);
+        canvas.drawArc(Rect.fromCenter(center: p, width: 70 + i.abs() * 2, height: 56), pi / 2, pi, false, Paint()..color = const Color(0xFFE67A33).withValues(alpha: 0.6)..style = PaintingStyle.stroke..strokeWidth = 1.5);
       }
       // stem
       canvas.drawRect(Rect.fromLTWH(p.dx - 4, p.dy - 34, 8, 10), Paint()..color = const Color(0xFF2E7D32));
@@ -600,7 +603,7 @@ class _ScenePainter extends CustomPainter {
         ..quadraticBezierTo(p.dx + 9, p.dy + 18, p.dx + 18, p.dy + 10);
       canvas.drawPath(mouth, eyePaint..style = PaintingStyle.stroke..strokeWidth = 2);
       // glow
-      canvas.drawOval(Rect.fromCenter(center: p, width: 90, height: 76), Paint()..color = const Color(0xFFFF8C42).withOpacity(0.18)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 16));
+      canvas.drawOval(Rect.fromCenter(center: p, width: 90, height: 76), Paint()..color = const Color(0xFFFF8C42).withValues(alpha: 0.18)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 16));
     }
   }
 
@@ -614,13 +617,13 @@ class _ScenePainter extends CustomPainter {
       ..quadraticBezierTo(c.dx - 4, c.dy + 30, c.dx + 4, c.dy + 18)
       ..quadraticBezierTo(c.dx + 12, c.dy + 30, c.dx + 25, c.dy + 10)
       ..close();
-    canvas.drawPath(path, Paint()..color = Colors.white.withOpacity(0.9));
+    canvas.drawPath(path, Paint()..color = Colors.white.withValues(alpha: 0.9));
     // eyes
     canvas.drawCircle(Offset(c.dx - 8, c.dy - 12), 4, Paint()..color = const Color(0xFF1A0D2E));
     canvas.drawCircle(Offset(c.dx + 8, c.dy - 12), 4, Paint()..color = const Color(0xFF1A0D2E));
     // blush
-    canvas.drawCircle(Offset(c.dx - 14, c.dy - 2), 4, Paint()..color = Colors.pinkAccent.withOpacity(0.4));
-    canvas.drawCircle(Offset(c.dx + 14, c.dy - 2), 4, Paint()..color = Colors.pinkAccent.withOpacity(0.4));
+    canvas.drawCircle(Offset(c.dx - 14, c.dy - 2), 4, Paint()..color = Colors.pinkAccent.withValues(alpha: 0.4));
+    canvas.drawCircle(Offset(c.dx + 14, c.dy - 2), 4, Paint()..color = Colors.pinkAccent.withValues(alpha: 0.4));
   }
 
   void _paintBat(Canvas canvas, Size size, double progress) {
@@ -654,7 +657,7 @@ class _ScenePainter extends CustomPainter {
       final baseY = rng.nextDouble() * size.height;
       final y = (baseY + progress * (50 + rng.nextDouble() * 40)) % size.height;
       final drift = sin(progress * 2 * pi + i) * 18;
-      final paint = Paint()..color = colors[i % colors.length].withOpacity(0.8);
+      final paint = Paint()..color = colors[i % colors.length].withValues(alpha: 0.8);
       canvas.save();
       canvas.translate(x + drift, y);
       canvas.rotate(progress * 2 * pi + i);

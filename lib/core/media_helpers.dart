@@ -387,7 +387,7 @@ String noStreamMessage(
 }) {
   var text = title.trim();
   if (season != null && season > 0 && episode != null && episode > 0) {
-    text += ' S$season' + 'E' + episode.toString().padLeft(2, '0');
+    text += ' S${season}E${episode.toString().padLeft(2, '0')}';
   } else if (episode != null && episode > 0) {
     text += ' E${episode.toString().padLeft(2, '0')}';
   }

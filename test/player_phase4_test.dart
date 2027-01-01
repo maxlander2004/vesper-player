@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
@@ -54,15 +54,15 @@ class FakeController4 extends NativeExoPlayerController {
 void main() {
   Future<void> pumpPlayer(WidgetTester tester, FakeController4 controller, {List<StreamSource>? sources}) async {
     final module = fakeModule('m', name: 'M');
-    final item = MediaItem(id: 'i', title: 'Lost in Space');
+    final item = const MediaItem(id: 'i', title: 'Lost in Space');
     final srcs = sources ?? <StreamSource>[
-      StreamSource(url: 'https://example.com/a.mp4', type: 'mp4', serverName: 'Netflix Auto', height: 1080, subtitles: const [SubtitleRef(url: 's1'), SubtitleRef(url: 's2')]),
-      StreamSource(url: 'https://example.com/b.mp4', type: 'mp4', serverName: 'DRM Server', height: 720, contentType: 'drm', subtitles: const [SubtitleRef(url: 's3')]),
+      const StreamSource(url: 'https://example.com/a.mp4', type: 'mp4', serverName: 'Netflix Auto', height: 1080, subtitles: [SubtitleRef(url: 's1'), SubtitleRef(url: 's2')]),
+      const StreamSource(url: 'https://example.com/b.mp4', type: 'mp4', serverName: 'DRM Server', height: 720, contentType: 'drm', subtitles: [SubtitleRef(url: 's3')]),
     ];
-    final episode = Episode(id: 'e1', title: 'Impact', number: 1, season: 1);
+    final episode = const Episode(id: 'e1', title: 'Impact', number: 1, season: 1);
     final episodes = <Episode>[
       episode,
-      Episode(id: 'e2', title: 'Trust', number: 2, season: 1),
+      const Episode(id: 'e2', title: 'Trust', number: 2, season: 1),
     ];
     final state = FakeAppState(modules: [module], runtimes: const {});
     await tester.pumpWidget(

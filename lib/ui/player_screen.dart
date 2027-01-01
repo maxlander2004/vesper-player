@@ -2946,7 +2946,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                   child: SizedBox(
                     width: 48,
                     height: 48,
-                    child: const VesperLoader(size: 36),
+                    child: VesperLoader(size: 36),
                   ),
                 ),
               ),
@@ -3027,7 +3027,7 @@ class _PlayerScreenState extends State<PlayerScreen>
               const Positioned.fill(
                 child: ColoredBox(
                   color: Colors.black54,
-                  child: Center(child: const VesperLoader(size: 72)),
+                  child: Center(child: VesperLoader(size: 72)),
                 ),
               ),
           ],

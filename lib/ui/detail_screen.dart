@@ -25,9 +25,7 @@ import '../core/downloads/hls_variant_choice.dart';
 import '../core/downloads/free_space.dart';
 import '../core/feature_flags.dart';
 import 'downloads_screen.dart';
-import 'player_screen.dart';
 import 'native_player_screen.dart';
-import 'image_reader_screen.dart';
 import '../core/format.dart';
 import '../core/downloads/subtitle_helpers.dart';
 import 'widgets.dart';
@@ -75,7 +73,7 @@ class _DetailScreenState extends State<DetailScreen> {
   final Set<String> _selectedEpisodeIds = <String>{};
   int _selectedSeason = 0;
   int _rangeIndex = 0;
-  bool _overviewExpanded = false;
+  final bool _overviewExpanded = false;
   String? _dragAnchorId;
   bool _externalEpisodes = false;
   String _audioValue = 'Original Audio';
@@ -334,7 +332,7 @@ class _DetailScreenState extends State<DetailScreen> {
     }
     final key = '${widget.module.moduleId}:${widget.item.id}:${episode.id}';
     for (final e in state.downloadList) {
-      if (e.key == key || e.key.startsWith('$key')) return e;
+      if (e.key == key || e.key.startsWith(key)) return e;
     }
     return null;
   }
@@ -447,7 +445,7 @@ class _DetailScreenState extends State<DetailScreen> {
     }
     final key = '${widget.module.moduleId}:${widget.item.id}:${episode.id}';
     for (final e in state.downloadList) {
-      if (e.key == key || e.key.startsWith('$key')) return e;
+      if (e.key == key || e.key.startsWith(key)) return e;
     }
     return null;
   }
@@ -874,7 +872,7 @@ class _DetailScreenState extends State<DetailScreen> {
                     ? const SizedBox(
                         width: 24,
                         height: 24,
-                        child: const VesperLoader(size: 24),
+                        child: VesperLoader(size: 24),
                       )
                     : Icon(
                         source.isHls ? Icons.hd_outlined : Icons.movie_outlined,
@@ -1027,8 +1025,8 @@ class _DetailScreenState extends State<DetailScreen> {
           noStreamMessage(
             moduleName,
             detailTitle,
-            season: episode?.season,
-            episode: episode?.number,
+            season: episode.season,
+            episode: episode.number,
           ),
         );
         return;
@@ -1815,7 +1813,7 @@ class _DetailScreenState extends State<DetailScreen> {
         body: Stack(
           children: [
             if (_loading)
-              const Center(child: const VesperLoader(size: 72))
+              const Center(child: VesperLoader(size: 72))
             else if (_error != null)
               Padding(
                 padding: const EdgeInsets.all(16),
@@ -2129,7 +2127,7 @@ class _DetailScreenState extends State<DetailScreen> {
                       const Spacer(),
                       OutlinedButton(
                         onPressed: () => setState(() => _externalEpisodes = !_externalEpisodes),
-                        child: Text('External'),
+                        child: const Text('External'),
                       ),
                     ],
                   ),
@@ -2138,7 +2136,7 @@ class _DetailScreenState extends State<DetailScreen> {
                     children: [
                       Expanded(
                         child: DropdownButtonFormField<String>(
-                          value: _audioValue,
+                          initialValue: _audioValue,
                           decoration: const InputDecoration(labelText: 'Audio'),
                           items: _audioOptions
                               .map((a) => DropdownMenuItem(value: a, child: Text(a)))
@@ -2151,16 +2149,18 @@ class _DetailScreenState extends State<DetailScreen> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: DropdownButtonFormField<int>(
-                          value: _selectedSeason,
+                          initialValue: _selectedSeason,
                           decoration: const InputDecoration(labelText: 'Season'),
                           items: _seasons
                               .map((s) => DropdownMenuItem(value: s, child: Text('Season $s')))
                               .toList(),
                           onChanged: (v) {
-                            if (v != null) setState(() {
+                            if (v != null) {
+                              setState(() {
                               _selectedSeason = v;
                               _rangeIndex = 0;
                             });
+                            }
                           },
                         ),
                       ),
@@ -2274,7 +2274,7 @@ class _DetailScreenState extends State<DetailScreen> {
               ),
             ),
           ),
-        SliverToBoxAdapter(child: SizedBox(height: 24)),
+        const SliverToBoxAdapter(child: SizedBox(height: 24)),
       ],
     );
   }
@@ -2431,7 +2431,7 @@ class _DetailScreenState extends State<DetailScreen> {
                         if (detail?.year != null) '${detail?.year}',
                         moduleDisplayName(widget.module.name),
                         if (detail != null)
-                          _detailCountText(detail!),
+                          _detailCountText(detail),
                       ].join('  ·  '),
                       style: TextStyle(
                           color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6), fontSize: 12.5),
@@ -2472,7 +2472,7 @@ class _DetailScreenState extends State<DetailScreen> {
               if (_loading)
                 const Padding(
                   padding: EdgeInsets.all(32),
-                  child: Center(child: const VesperLoader(size: 72)),
+                  child: Center(child: VesperLoader(size: 72)),
                 )
               else if (_error != null)
                 _ModuleErrorCard(
@@ -3383,7 +3383,7 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
           ? const SizedBox(
               width: 22,
               height: 22,
-              child: const VesperLoader(size: 24),
+              child: VesperLoader(size: 24),
             )
           : Icon(
               row.source.isHls ? Icons.hd_outlined : Icons.movie_outlined,
@@ -3734,7 +3734,7 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
           ? const SizedBox(
               width: 22,
               height: 22,
-              child: const VesperLoader(size: 24),
+              child: VesperLoader(size: 24),
             )
           : Icon(
               failed
@@ -3966,7 +3966,7 @@ class _ConnectionDiagnosisSheetState extends State<_ConnectionDiagnosisSheet> {
             ),
             const SizedBox(height: 12),
             if (_running)
-              const Center(child: const VesperLoader(size: 72))
+              const Center(child: VesperLoader(size: 72))
             else ...[
               for (final step in result!.steps)
                 Padding(

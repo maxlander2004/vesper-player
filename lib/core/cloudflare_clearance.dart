@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
-import 'package:sqflite/sqflite.dart';
 
 import 'db/app_database.dart';
 import 'log.dart';
@@ -246,7 +244,7 @@ class RealCloudflareWebViewOpener implements CloudflareWebViewOpener {
 /// the UI layer when a hidden or check WebView is mounted.
 class WebViewControllerShim implements CloudflareWebViewSession {
   String _userAgent = '';
-  String _html = '';
+  final String _html = '';
   Uri? _url;
   final Map<String, String> _cookies = <String, String>{};
 

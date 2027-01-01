@@ -357,7 +357,7 @@ class _ModulesPanelState extends State<ModulesPanel> {
     final snapshot = state.snapshot;
 
     if (state.loadingCatalogue && snapshot == null) {
-      return const Center(child: const VesperLoader(size: 72));
+      return const Center(child: VesperLoader(size: 72));
     }
     if (snapshot == null) {
       return ListView(
@@ -464,7 +464,7 @@ class _ModulesPanelState extends State<ModulesPanel> {
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
             )
-          else if (updatable.length >= 1)
+          else if (updatable.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
               child: FilledButton.icon(
@@ -537,7 +537,7 @@ class _ModulesPanelState extends State<ModulesPanel> {
                   ? const SizedBox(
                       width: 20,
                       height: 20,
-                      child: const VesperLoader(size: 24),
+                      child: VesperLoader(size: 24),
                     )
                   : () {
                       if (isAccountGatedName(module.title, id: module.moduleId)) {

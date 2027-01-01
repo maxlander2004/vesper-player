@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
@@ -40,9 +40,9 @@ class FakeNativeController2 extends NativeExoPlayerController {
 void main() {
   Future<void> pumpPlayer(WidgetTester tester, FakeNativeController2 controller) async {
     final module = fakeModule('m', name: 'M');
-    final item = MediaItem(id: 'i', title: 'Lost in Space');
-    final source = StreamSource(url: 'https://example.com/v.mp4', type: 'mp4');
-    final episode = Episode(id: 'e1', title: 'Impact', number: 1, season: 1);
+    final item = const MediaItem(id: 'i', title: 'Lost in Space');
+    final source = const StreamSource(url: 'https://example.com/v.mp4', type: 'mp4');
+    final episode = const Episode(id: 'e1', title: 'Impact', number: 1, season: 1);
     final state = FakeAppState(modules: [module], runtimes: const {});
     await tester.pumpWidget(
       ChangeNotifierProvider<AppState>.value(

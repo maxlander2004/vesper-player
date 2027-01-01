@@ -3,7 +3,7 @@ import 'package:vesper_player/core/media_helpers.dart';
 
 void main() {
   test('refuses movie source for series episode', () {
-    final info = DownloadMatchInfo(
+    final info = const DownloadMatchInfo(
       detailTitle: 'Continuum',
       detailType: 'series',
       sourceTitle: 'Continuum',
@@ -16,7 +16,7 @@ void main() {
   });
 
   test('refuses mismatched title', () {
-    final info = DownloadMatchInfo(
+    final info = const DownloadMatchInfo(
       detailTitle: 'Continuum',
       detailType: 'series',
       sourceTitle: 'Avatar',
@@ -29,7 +29,7 @@ void main() {
   });
 
   test('refuses junk size for episode', () {
-    final info = DownloadMatchInfo(
+    final info = const DownloadMatchInfo(
       detailTitle: 'Continuum',
       detailType: 'series',
       sourceTitle: 'Continuum',
@@ -42,7 +42,7 @@ void main() {
   });
 
   test('accepts valid source', () {
-    final info = DownloadMatchInfo(
+    final info = const DownloadMatchInfo(
       detailTitle: 'Continuum',
       detailType: 'series',
       sourceTitle: 'Continuum',
@@ -62,7 +62,7 @@ void main() {
   });
 
   test('refuseDownloadSource alias', () {
-    final info = DownloadMatchInfo(
+    final info = const DownloadMatchInfo(
       detailTitle: 'A',
       detailType: 'series',
       sourceTitle: 'A',

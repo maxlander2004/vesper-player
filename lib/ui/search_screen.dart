@@ -1556,7 +1556,7 @@ class SearchScreenState extends State<SearchScreen> {
                               width: 16,
                               height: 16,
                               child:
-                                  const VesperLoader(size: 24),
+                                  VesperLoader(size: 24),
                             )
                           : const Text('Load more'),
                     ),
@@ -2000,7 +2000,7 @@ class _PluginHeader extends StatelessWidget {
             const SizedBox(
               width: 14,
               height: 14,
-              child: const VesperLoader(size: 24),
+              child: VesperLoader(size: 24),
             )
           else if (error != null)
             Row(
@@ -2369,7 +2369,7 @@ class _PluginRowHeader extends StatelessWidget {
               const SizedBox(
                 width: 14,
                 height: 14,
-                child: const VesperLoader(size: 24),
+                child: VesperLoader(size: 24),
               )
             else if (error != null)
               TextButton(
@@ -2626,7 +2626,7 @@ class _FullResultsScreenState extends State<_FullResultsScreen> {
                     ? const SizedBox(
                         width: 16,
                         height: 16,
-                        child: const VesperLoader(size: 24),
+                        child: VesperLoader(size: 24),
                       )
                     : const Text('Load more'),
               ),

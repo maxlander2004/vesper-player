@@ -279,9 +279,9 @@ class StremioAddonsScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Stremio add-ons')),
       body: ListView(
-        padding: EdgeInsets.only(bottom: 24),
+        padding: const EdgeInsets.only(bottom: 24),
         children: [
-          StremioSourcesPanel(),
+          const StremioSourcesPanel(),
         ],
       ),
     );

@@ -14,7 +14,6 @@ import '../core/downloads/download_service.dart';
 import '../core/downloads/free_space.dart';
 import '../core/format.dart';
 import '../core/models.dart';
-import 'player_screen.dart';
 import 'native_player_screen.dart';
 import 'widgets.dart';
 

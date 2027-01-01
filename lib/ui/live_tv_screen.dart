@@ -13,10 +13,9 @@ import '../core/live_tv.dart';
 import '../core/module/module_kind.dart';
 import '../core/db/app_database.dart';
 import '../core/plugin/plugin.dart';
+import 'native_player_screen.dart';
 import 'widgets.dart';
 import '../core/models.dart';
-import 'player_screen.dart';
-import 'native_player_screen.dart';
 
 const List<String> _liveCategories = <String>[
   'News',
@@ -343,7 +342,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
                 if (_moduleSearching)
                   const Padding(
                     padding: EdgeInsets.all(24),
-                    child: Center(child: const VesperLoader(size: 72)),
+                    child: Center(child: VesperLoader(size: 72)),
                   )
                 else if (searching) ...[
                   if (results.isEmpty)
@@ -360,7 +359,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
                 ] else if (sections.isEmpty && _loading)
                   const Padding(
                     padding: EdgeInsets.all(24),
-                    child: Center(child: const VesperLoader(size: 72)),
+                    child: Center(child: VesperLoader(size: 72)),
                   )
                 else if (sections.isEmpty && _error != null)
                   Padding(
@@ -1196,7 +1195,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
                     const SliverToBoxAdapter(
                       child: Padding(
                         padding: EdgeInsets.all(24),
-                        child: Center(child: const VesperLoader(size: 72)),
+                        child: Center(child: VesperLoader(size: 72)),
                       ),
                     )
                   else if (_error != null && _channels.isEmpty)

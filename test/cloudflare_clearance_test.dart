@@ -201,7 +201,7 @@ void main() {
 class _MutableClock {
   _MutableClock(this._value);
 
-  DateTime _value;
+  final DateTime _value;
 
   DateTime now() => _value;
 }

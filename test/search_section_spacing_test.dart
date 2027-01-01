@@ -12,12 +12,12 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final items = <MediaItem>[
-      MediaItem(
+      const MediaItem(
         id: '1',
         title: 'Continuum (2026) The Very Long Title That Wraps',
         poster: 'https://example.com/p1.png',
       ),
-      MediaItem(
+      const MediaItem(
         id: '2',
         title: 'Another Long Movie Title For Testing',
         poster: 'https://example.com/p2.png',

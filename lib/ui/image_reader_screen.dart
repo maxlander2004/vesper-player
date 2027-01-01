@@ -71,7 +71,7 @@ class _ImageReaderScreenState extends State<ImageReaderScreen> {
                 fit: BoxFit.contain,
                 loadingBuilder: (context, child, progress) {
                   if (progress == null) return child;
-                  return const Center(child: const VesperLoader(size: 72));
+                  return const Center(child: VesperLoader(size: 72));
                 },
                 errorBuilder: (_, __, ___) => const Center(
                   child: Icon(Icons.broken_image_outlined, size: 48),

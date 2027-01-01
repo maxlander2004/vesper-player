@@ -11,7 +11,6 @@ import 'package:vesper_player/core/models.dart';
 import 'package:vesper_player/core/module/module_runtime.dart';
 import 'package:vesper_player/core/title_matcher.dart';
 import 'package:vesper_player/ui/detail_screen.dart';
-import 'package:vesper_player/ui/player_screen.dart';
 import 'package:vesper_player/ui/native_player_screen.dart';
 
 import 'support/fake_module.dart';

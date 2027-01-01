@@ -5,19 +5,19 @@ import 'package:vesper_player/core/models.dart';
 void main() {
   group('title identity', () {
     test('animated 2026 film never resolves to a live-action or 2005 series', () {
-      final film = TitleIdentity(
+      final film = const TitleIdentity(
         title: 'Avatar: Aang: The Last Airbender',
         year: 2026,
         type: 'movie',
         isAnimation: true,
       );
-      final liveAction = TitleIdentity(
+      final liveAction = const TitleIdentity(
         title: 'Avatar: The Last Airbender',
         year: 2024,
         type: 'series',
         isAnimation: false,
       );
-      final oldSeries = TitleIdentity(
+      final oldSeries = const TitleIdentity(
         title: 'Avatar: The Last Airbender',
         year: 2005,
         type: 'series',
@@ -60,8 +60,8 @@ void main() {
     });
 
     test('TMDB ID wins when both sides have one', () {
-      final a = TitleIdentity(title: 'One Piece', tmdbId: '1');
-      final b = TitleIdentity(title: 'One Piece', tmdbId: '2');
+      final a = const TitleIdentity(title: 'One Piece', tmdbId: '1');
+      final b = const TitleIdentity(title: 'One Piece', tmdbId: '2');
       expect(sameTitle(a, b), isFalse);
     });
 

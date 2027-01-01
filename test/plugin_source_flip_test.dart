@@ -19,16 +19,16 @@ class _SwitchableState extends FakeAppState {
       : super(modules: modules, runtimes: const <String, ModuleRuntime>{}) {
     installed = modules;
     sourcesLoaded = true;
-    snapshot = CatalogueSnapshot(
+    snapshot = const CatalogueSnapshot(
       repositoryUrl: 'https://github.com/o/r',
       repository: RepositoryIndex(
         schemaVersion: 1,
         repositoryId: 'r',
         name: 'Repo',
         enabled: true,
-        modules: const <ModuleRelease>[],
+        modules: <ModuleRelease>[],
       ),
-      modules: const <CatalogueModule>[],
+      modules: <CatalogueModule>[],
     );
   }
 
@@ -158,7 +158,7 @@ void main() {
     await tester.pumpWidget(
       ChangeNotifierProvider<AppState>.value(
         value: state,
-        child: MaterialApp(
+        child: const MaterialApp(
           home: Scaffold(body: SearchScreen(embedded: true)),
         ),
       ),

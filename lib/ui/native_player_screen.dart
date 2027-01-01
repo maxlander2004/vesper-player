@@ -1,9 +1,8 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui';
 
 import 'dart:convert';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -820,8 +819,11 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
   void _toggleControls() {
     if (_locked) return;
     setState(() => _controlsVisible = !_controlsVisible);
-    if (_controlsVisible) _resetHideTimer();
-    else _hideTimer?.cancel();
+    if (_controlsVisible) {
+      _resetHideTimer();
+    } else {
+      _hideTimer?.cancel();
+    }
   }
 
   bool get _shouldAutoHide =>
@@ -1632,8 +1634,8 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
                 children: [
                   Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2))),
                   const SizedBox(height: 12),
-                  Row(
-                    children: const [
+                  const Row(
+                    children: [
                       Expanded(child: Text('SERVER', style: TextStyle(color: Color(0xFF9AA3AD), fontSize: 11, letterSpacing: 1.5, fontWeight: FontWeight.w600))),
                       SizedBox(width: 1),
                       Expanded(child: Text('QUALITY', style: TextStyle(color: Color(0xFF9AA3AD), fontSize: 11, letterSpacing: 1.5, fontWeight: FontWeight.w600))),

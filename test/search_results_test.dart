@@ -1,9 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vesper_player/core/app_state.dart';
 import 'package:vesper_player/core/models.dart';
-import 'package:vesper_player/core/plugin/module_plugin.dart';
 import 'package:vesper_player/core/module/module_runtime.dart';
 import 'package:vesper_player/core/search/search_engine.dart';
 import 'package:vesper_player/core/search/search_results.dart';
@@ -12,7 +10,7 @@ import 'package:vesper_player/core/db/app_database.dart';
 import 'support/fake_module.dart';
 
 class _DelayedRuntime extends ModuleRuntime {
-  _DelayedRuntime(this.delay, this.items, {this.error, this.never = false});
+  _DelayedRuntime(this.delay, this.items, {this.never = false}) : error = null;
   final Duration delay;
   final List<MediaItem> items;
   final Object? error;
@@ -53,11 +51,11 @@ class _DelayedRuntime extends ModuleRuntime {
 void main() {
   test('relevance puts Continuum (2012) first', () {
     final items = <MediaItem>[
-      MediaItem(id: '1', title: 'Continuum FM'),
-      MediaItem(id: '2', title: 'Continuum 1'),
-      MediaItem(id: '3', title: 'Continuum: 1. Initiation'),
-      MediaItem(id: '4', title: 'Continuum (2012)'),
-      MediaItem(id: '5', title: 'Continuum: Parts 1 & 2'),
+      const MediaItem(id: '1', title: 'Continuum FM'),
+      const MediaItem(id: '2', title: 'Continuum 1'),
+      const MediaItem(id: '3', title: 'Continuum: 1. Initiation'),
+      const MediaItem(id: '4', title: 'Continuum (2012)'),
+      const MediaItem(id: '5', title: 'Continuum: Parts 1 & 2'),
     ];
     items.sort((a, b) => compareSearchItems(a, b, 'continuum'));
     expect(items.first.title, 'Continuum (2012)');
@@ -65,10 +63,10 @@ void main() {
 
   test('addon filter drops unrelated titles and keeps Continuum', () {
     final items = <MediaItem>[
-      MediaItem(id: 'a', title: 'Stargate: Continuum'),
-      MediaItem(id: 'b', title: 'Notes From The'),
-      MediaItem(id: 'c', title: 'Continuum'),
-      MediaItem(id: 'd', title: 'Cobra Kai Season'),
+      const MediaItem(id: 'a', title: 'Stargate: Continuum'),
+      const MediaItem(id: 'b', title: 'Notes From The'),
+      const MediaItem(id: 'c', title: 'Continuum'),
+      const MediaItem(id: 'd', title: 'Cobra Kai Season'),
     ];
     final filtered = filterAddonItems(items, 'continuum');
     expect(filtered.map((i) => i.title).toList(),
@@ -115,7 +113,7 @@ void main() {
           never: true),
       'slow': _DelayedRuntime(
         const Duration(milliseconds: 100),
-        <MediaItem>[MediaItem(id: 's', title: 'Continuum (2012)')],
+        <MediaItem>[const MediaItem(id: 's', title: 'Continuum (2012)')],
       ),
     };
     final state = FakeAppState(modules: modules, runtimes: runtimes);

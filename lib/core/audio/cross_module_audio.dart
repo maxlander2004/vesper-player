@@ -6,7 +6,6 @@ import 'package:path_provider/path_provider.dart';
 import '../app_state.dart';
 import '../db/app_database.dart';
 import '../models.dart';
-import '../plugin/stremio_runtime.dart';
 import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
 
 class CrossModuleAudioResult {
@@ -58,6 +57,7 @@ class CrossModuleAudioService {
         return source;
       }
     }
+    return null;
   }
 
   Future<CrossModuleAudioResult?> findAndMux({

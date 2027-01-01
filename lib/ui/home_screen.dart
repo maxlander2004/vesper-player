@@ -18,7 +18,6 @@ import '../core/plugin/plugin_manager.dart';
 import '../core/plugin/stremio_addon.dart';
 import 'cached_image.dart';
 import 'detail_screen.dart';
-import 'player_screen.dart';
 import 'native_player_screen.dart';
 import 'floating_plugin_switcher.dart';
 import 'section_screen.dart';
@@ -468,7 +467,7 @@ class _HomeScreenState extends State<HomeScreen>
     // (Handled by listening below.)
 
     if (state.loadingCatalogue && state.snapshot == null) {
-      return const Center(child: const VesperLoader(size: 72));
+      return const Center(child: VesperLoader(size: 72));
     }
 
     if (state.catalogueError != null && state.snapshot == null) {
@@ -530,11 +529,11 @@ class _HomeScreenState extends State<HomeScreen>
                         ),
                       ),
                       const SizedBox(width: 16),
-                      Expanded(
+                      const Expanded(
                         child: SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
                           child: Row(
-                            children: const [
+                            children: [
                               Text(
                                 'Home',
                                 style: TextStyle(
@@ -639,15 +638,15 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
                 )
               else if (!hasSections && _error == null)
-                SliverFillRemaining(
+                const SliverFillRemaining(
                   hasScrollBody: false,
                   child: Center(
                     child: Padding(
-                      padding: const EdgeInsets.all(28),
+                      padding: EdgeInsets.all(28),
                       child: Text(
                         'This source has no home lists. Use Search.',
                         textAlign: TextAlign.center,
-                        style: const TextStyle(color: Colors.white54, height: 1.4),
+                        style: TextStyle(color: Colors.white54, height: 1.4),
                       ),
                     ),
                   ),
@@ -875,18 +874,18 @@ class _HeroSlide extends StatelessWidget {
             ),
           ),
           // hamburger and profile over the art
-          Positioned(
+          const Positioned(
             top: 12,
             left: 16,
             child: Icon(Icons.menu, color: Colors.white),
           ),
-          Positioned(
+          const Positioned(
             top: 12,
             right: 16,
             child: CircleAvatar(
               radius: 16,
-              backgroundColor: const Color(0xFF1C1E27),
-              child: const Icon(Icons.person, size: 18, color: Colors.white70),
+              backgroundColor: Color(0xFF1C1E27),
+              child: Icon(Icons.person, size: 18, color: Colors.white70),
             ),
           ),
           Positioned(
@@ -1432,7 +1431,7 @@ class _ContentRow extends StatelessWidget {
                                     onTap: onSave == null ? null : () => onSave!(item),
                                     child: Container(
                                       padding: const EdgeInsets.all(4),
-                                      decoration: BoxDecoration(
+                                      decoration: const BoxDecoration(
                                         color: Colors.black54,
                                         shape: BoxShape.circle,
                                       ),
@@ -1686,11 +1685,10 @@ class _HeroState extends State<_Hero> {
 class _TopTenRow extends StatelessWidget {
   const _TopTenRow({
     required this.items,
-    this.title = 'Top 10 Today',
     required this.onItemTap,
     required this.isSaved,
     required this.onSave,
-  });
+  }) : title = 'Top 10 Today';
 
   final List<ContentItem> items;
   final String title;
@@ -1894,7 +1892,7 @@ class _OpeningStreamDialog extends StatelessWidget {
               SizedBox(
                 width: 22,
                 height: 22,
-                child: const VesperLoader(size: 24),
+                child: VesperLoader(size: 24),
               ),
               SizedBox(width: 16),
               Text(

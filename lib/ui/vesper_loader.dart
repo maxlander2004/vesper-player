@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Vesper's logo as a looping loader. Usage: const VesperLoader(size: 120)
 class VesperLoader extends StatefulWidget {

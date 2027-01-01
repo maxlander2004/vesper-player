@@ -195,7 +195,7 @@ class _OnlineSubtitleSearchSheetState extends State<OnlineSubtitleSearchSheet> {
       return const Center(
         child: Padding(
           padding: EdgeInsets.all(24),
-          child: const VesperLoader(size: 72),
+          child: VesperLoader(size: 72),
         ),
       );
     }
@@ -235,7 +235,7 @@ class _OnlineSubtitleSearchSheetState extends State<OnlineSubtitleSearchSheet> {
               ? const SizedBox(
                   width: 20,
                   height: 20,
-                  child: const VesperLoader(size: 24),
+                  child: VesperLoader(size: 24),
                 )
               : const Icon(Icons.download),
           onTap: _downloadingIndex == null ? () => _download(index) : null,

@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Resolves a module icon URL: uses the published icon URL when present, else
@@ -44,9 +44,7 @@ class ModuleIconResolver {
       candidate = _extract(html, site, const <String>[
         'apple-touch-icon',
       ]);
-      if (candidate == null) {
-        candidate = _metaContent(html, 'og:image', site);
-      }
+      candidate ??= _metaContent(html, 'og:image', site);
     } on Object {
       // Fall through to favicon.ico.
     }
@@ -73,21 +71,21 @@ class ModuleIconResolver {
       candidate = '$origin/favicon.ico';
     }
 
-    if (candidate != null && candidate.trim().isNotEmpty) {
+    if (candidate.trim().isNotEmpty) {
       await prefs.setString(key, candidate.trim());
     }
-    return candidate?.trim();
+    return candidate.trim();
   }
 
   static String? _extract(String html, String base, List<String> rels) {
     for (final rel in rels) {
       // <link rel="apple-touch-icon" href="...">
       var m = RegExp(
-        '<link[^>]+rel=["\\x27][^"\\x27]*' + rel + r'[^"\\x27]*["\\x27][^>]*href=["\\x27]([^"\\x27]+)["\\x27]',
+        '<link[^>]+rel=["\\x27][^"\\x27]*$rel[^"\\x27]*["\\x27][^>]*href=["\\x27]([^"\\x27]+)["\\x27]',
         caseSensitive: false,
       ).firstMatch(html);
       m ??= RegExp(
-        '<link[^>]+href=["\\x27]([^"\\x27]+)["\\x27][^>]*rel=["\\x27][^"\\x27]*' + rel + r'[^"\\x27]*["\\x27]',
+        '<link[^>]+href=["\\x27]([^"\\x27]+)["\\x27][^>]*rel=["\\x27][^"\\x27]*$rel[^"\\x27]*["\\x27]',
         caseSensitive: false,
       ).firstMatch(html);
       if (m != null) {
@@ -100,11 +98,11 @@ class ModuleIconResolver {
 
   static String? _metaContent(String html, String property, String base) {
     RegExpMatch? m = RegExp(
-      '<meta[^>]+property=["\\x27]' + property + r'["\\x27][^>]*content=["\\x27]([^"\\x27]+)["\\x27]',
+      '<meta[^>]+property=["\\x27]$property["\\x27][^>]*content=["\\x27]([^"\\x27]+)["\\x27]',
       caseSensitive: false,
     ).firstMatch(html);
     m ??= RegExp(
-      '<meta[^>]+content=["\\x27]([^"\\x27]+)["\\x27][^>]*property=["\\x27]' + property + r'["\\x27]',
+      '<meta[^>]+content=["\\x27]([^"\\x27]+)["\\x27][^>]*property=["\\x27]$property["\\x27]',
       caseSensitive: false,
     ).firstMatch(html);
     if (m == null) return null;
