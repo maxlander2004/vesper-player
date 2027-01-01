@@ -1,10 +1,13 @@
 {
-  "version": "0.5.65",
-  "build": 10835,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.65/Vesper-Player-v0.5.65.apk",
-  "sha256": "1da5ab39ce3116e2460b6769bf65c197f2c26ff1e150f52190644f3913be3264",
-  "sizeBytes": 170424744,
+  "version": "0.5.66",
+  "build": 10836,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.66/Vesper-Player-v0.5.66.apk",
+  "sha256": "25b9550eecee1950d9f6390190c4c9de3fe604cb3dc55f237c8812be731f0267",
+  "sizeBytes": 170424727,
   "changelog": [
-    "chore: bump version to 0.5.65+10835"
+    "fix: restore the full pubspec.yaml (the version bump commit cut it short)",
+    "chore: bump version to 0.5.66+10836 for the v0.5.66 release",
+    "feat: fix detail page for TV series, module pill display, and toast messages",
+    "Refresh check.json for v0.5.65 [skip ci]"
   ]
 }
