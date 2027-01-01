@@ -11,6 +11,7 @@ import 'package:provider/provider.dart';
 import '../core/app_state.dart';
 import '../core/orientation_policy.dart';
 import '../core/models.dart';
+import '../core/player_tools.dart';
 import '../core/audio/cross_module_audio.dart';
 import '../core/pip.dart';
 import '../core/downloads/subtitle_helpers.dart';
@@ -101,6 +102,8 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
   Timer? _hideTimer;
   bool _prefetchedNext = false;
   Timer? _saveTimer;
+  final Set<String> _failedSourceKeys = <String>{};
+  bool _handlingError = false;
 
   String get _itemId => widget.episode == null
       ? widget.item.id
@@ -254,10 +257,11 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
   }
 
   Future<void> _preparePlayback() async {
-    if (widget.source.isTorrent) return;
+    final source = _source;
+    if (source.isTorrent) return;
     _originalPlayUrl = '';
-    final headers = widget.source.headers;
-    final rawUrl = widget.source.url;
+    final headers = source.headers;
+    final rawUrl = source.url;
     final path = Uri.tryParse(rawUrl)?.path.toLowerCase() ?? '';
     final isHls = widget.source.isHls || path.endsWith('.m3u8');
     if (headers.isEmpty && !isHls) {
@@ -282,9 +286,55 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
     if (mounted) setState(() {});
   }
 
+  Future<void> _handlePlayerError(String message) async {
+    if (_handlingError) return;
+    _handlingError = true;
+    try {
+      _failedSourceKeys.add(streamSourceKey(_source));
+      final keys = _sources.map(streamSourceKey).toList(growable: false);
+      final next = nextSourceIndex(_sourceIndex, keys, _failedSourceKeys);
+      if (next != null) {
+        _sourceIndex = next;
+        _source = _sources[next];
+        await _preparePlayback();
+        final resume = _position.inMilliseconds > 5000 ? _position.inMilliseconds : 0;
+        await _controller?.load(
+          _playUrl.isNotEmpty ? _playUrl : _source.url,
+          headers: _playHeaders,
+          startMs: resume,
+        );
+        if (mounted) setState(() {});
+        return;
+      }
+      // All servers failed: show a clear message instead of a black screen.
+      if (mounted) {
+        setState(() {
+          _error = 'Could not play this stream: ${shortPlaybackError(message)}';
+          _errorDetails = message;
+          _buffering = false;
+          _controlsVisible = true;
+        });
+        _hideTimer?.cancel();
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = 'Could not play this stream: ${shortPlaybackError(e.toString())}';
+          _errorDetails = e.toString();
+          _buffering = false;
+          _controlsVisible = true;
+        });
+        _hideTimer?.cancel();
+      }
+    } finally {
+      _handlingError = false;
+    }
+  }
+
   Map<String, String> _headersFor(StreamSource s) {
-    // Keep it simple: pass module headers if present.
-    return const <String, String>{};
+    // Pass module headers through to the player when a stream is played
+    // directly (no proxy).
+    return Map<String, String>.from(s.headers);
   }
 
 
@@ -389,11 +439,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
       if (!mounted) return;
       if (e['event'] == 'error') {
         final msg = e['message']?.toString() ?? 'Playback failed.';
-        setState(() {
-          _error = 'Could not play this stream: ${shortPlaybackError(msg)}';
-          _errorDetails = msg;
-          _buffering = false;
-        });
+        unawaited(_handlePlayerError(msg));
         return;
       }
       if (e['event'] == 'tracks') {
@@ -527,13 +573,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
                     if (!mounted) return;
                     if (e['event'] == 'error') {
                       final msg = e['message']?.toString() ?? 'Playback failed.';
-                      setState(() {
-                        _error = 'Could not play this stream: ${shortPlaybackError(msg)}';
-                        _errorDetails = msg;
-                        _buffering = false;
-                        _controlsVisible = true;
-                      });
-                      _hideTimer?.cancel();
+                      unawaited(_handlePlayerError(msg));
                       return;
                     }
                     if (e['event'] == 'tracks') {
