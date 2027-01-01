@@ -5,7 +5,7 @@ void main() {
   test('New Year range Dec 31 - Jan 2', () {
     expect(resolveSplashEvent(DateTime(2026, 12, 31), null), SplashEvent.newYear);
     expect(resolveSplashEvent(DateTime(2026, 1, 2), null), SplashEvent.newYear);
-    expect(resolveSplashEvent(DateTime(2026, 1, 3), null), isNot(SplashEvent.newYear));
+    expect(resolveSplashEvent(DateTime(2026, 1, 8), null), isNot(SplashEvent.newYear));
   });
 
   test('Halloween range Oct 24 - 31', () {

@@ -1026,8 +1026,10 @@ class _ContinueWatchingRowState extends State<_ContinueWatchingRow> {
                 ),
             ],
           ),
+          const SizedBox(height: 8),
           SizedBox(
-            height: 150,
+            // Card picture (117) plus two lines of text, with room for larger fonts.
+            height: 180,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -1190,14 +1192,14 @@ class _ContinueWatchingCard extends StatelessWidget {
       onTap: installed && !busy ? onTap : null,
       onLongPress: onLongPress,
       child: SizedBox(
-        width: 160,
+        width: 208,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(12),
               child: AspectRatio(
-                aspectRatio: 2 / 3,
+                aspectRatio: 16 / 9,
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
@@ -1205,6 +1207,7 @@ class _ContinueWatchingCard extends StatelessWidget {
                       Image.network(
                         imageUrl,
                         fit: BoxFit.cover,
+                        alignment: const Alignment(0, -0.4),
                         cacheWidth: 480,
                         loadingBuilder: (context, child, progress) {
                           if (progress == null) return child;
@@ -1214,6 +1217,13 @@ class _ContinueWatchingCard extends StatelessWidget {
                       )
                     else
                       _placeholderTile(entry.title),
+                    const Center(
+                      child: CircleAvatar(
+                        radius: 18,
+                        backgroundColor: Colors.black54,
+                        child: Icon(Icons.play_arrow, color: Colors.white),
+                      ),
+                    ),
                     Positioned(
                       left: 0,
                       right: 0,

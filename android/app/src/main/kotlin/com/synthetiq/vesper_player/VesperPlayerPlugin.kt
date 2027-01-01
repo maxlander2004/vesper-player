@@ -67,6 +67,7 @@ class VesperPlayerView(
     private var mediaSession: MediaSession? = null
     private var currentUrl: String = ""
     private var retried = false
+    private var asHls = false
     private var currentHeaders: Map<String, String> = emptyMap()
     private val handler = Handler(Looper.getMainLooper())
     private val delays = DelayRenderersFactory.Delays()
@@ -209,7 +210,12 @@ class VesperPlayerView(
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) { sendEvent() }
             override fun onPlayerError(error: PlaybackException) {
-                if (!retried) {
+                // Some playlists have no .m3u8 in their address: try once as HLS.
+                if (!asHls && error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED) {
+                    asHls = true
+                    val position = player.currentPosition
+                    handler.post { loadUrl(currentUrl, currentHeaders, position) }
+                } else if (!retried) {
                     retried = true
                     val position = player.currentPosition
                     handler.post { loadUrl(currentUrl, currentHeaders, position) }
@@ -222,7 +228,10 @@ class VesperPlayerView(
     }
 
     private fun loadUrl(url: String, headers: Map<String, String>, startMs: Long) {
-        if (url != currentUrl) retried = false
+        if (url != currentUrl) {
+            retried = false
+            asHls = false
+        }
         currentUrl = url
         currentHeaders = headers
         player.release()
@@ -241,7 +250,9 @@ class VesperPlayerView(
         mediaSession?.release()
         mediaSession = MediaSession.Builder(context, player).build()
         attachListener()
-        val item = MediaItem.fromUri(url)
+        val builder = MediaItem.Builder().setUri(url)
+        if (asHls) builder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+        val item = builder.build()
         player.setMediaItem(item)
         if (startMs > 0) player.seekTo(startMs)
         player.prepare()

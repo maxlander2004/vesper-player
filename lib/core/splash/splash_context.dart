@@ -138,7 +138,7 @@ bool _inRange(DateTime d, int sm, int sd, int em, int ed) {
 /// Resolves the splash event for a given date and country code.
 SplashEvent resolveSplashEvent(DateTime now, String? countryCode) {
   // Worldwide events first (they win on date conflicts).
-  if (_inRange(now, 12, 31, 1, 2)) return SplashEvent.newYear;
+  if (_inRange(now, 12, 31, 1, 7)) return SplashEvent.newYear;
   if (_inRange(now, 2, 10, 2, 16)) return SplashEvent.valentine;
   if (_inRange(now, 3, 20, 4, 20)) {
     // Easter week greeting only, but event covers the whole spring range.
@@ -146,7 +146,7 @@ SplashEvent resolveSplashEvent(DateTime now, String? countryCode) {
   }
   if (_inRange(now, 6, 1, 8, 31)) return SplashEvent.summer;
   if (_inRange(now, 10, 24, 10, 31)) return SplashEvent.halloween;
-  if (_inRange(now, 12, 1, 12, 30)) return SplashEvent.christmas;
+  if (_inRange(now, 12, 1, 12, 26)) return SplashEvent.christmas;
   if (_inRange(now, 11, 1, 11, 30)) return SplashEvent.autumn;
 
   // Country events only when region matches and no worldwide event active.

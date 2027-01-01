@@ -270,6 +270,10 @@ class _ScenePainter extends CustomPainter {
         _paintLights(canvas, size, progress);
         break;
       case SplashEvent.newYear:
+        _paintSnow(canvas, size, count: 40, speed: 0.25);
+        _paintGround(canvas, size);
+        _paintCabin(canvas, size);
+        _paintLights(canvas, size, progress);
         _paintFireworks(canvas, size, progress);
         _paintConfetti(canvas, size, progress);
         break;
@@ -340,21 +344,33 @@ class _ScenePainter extends CustomPainter {
   }
 
   void _paintPineTrees(Canvas canvas, Size size) {
-    final paint = Paint()..color = const Color(0xFF0B3D2E);
-    final count = 7;
+    const count = 7;
+    final base = size.height * 0.82;
     for (var i = 0; i < count; i++) {
       final x = (i + 0.5) / count * size.width;
       final h = size.height * (0.18 + (i % 3) * 0.05);
-      final w = size.width / count * 0.7;
-      final base = size.height * 0.82;
-      final path = Path()
-        ..moveTo(x, base - h)
-        ..lineTo(x - w / 2, base)
-        ..lineTo(x + w / 2, base)
-        ..close();
-      canvas.drawPath(path, paint);
+      final w = size.width / count * 0.85;
+      final paint = Paint()
+        ..color = i.isEven ? const Color(0xFF0F5138) : const Color(0xFF0B3D2E);
+      // Three overlapping tiers, widest at the bottom.
+      for (var tier = 0; tier < 3; tier++) {
+        final top = base - h + tier * h * 0.22;
+        final bottom = base - h * 0.44 + tier * h * 0.22;
+        final half = w * (0.28 + tier * 0.11);
+        canvas.drawPath(
+          Path()
+            ..moveTo(x, top)
+            ..lineTo(x - half, bottom)
+            ..lineTo(x + half, bottom)
+            ..close(),
+          paint,
+        );
+      }
     }
-    // ground
+    _paintGround(canvas, size);
+  }
+
+  void _paintGround(Canvas canvas, Size size) {
     canvas.drawRect(
       Rect.fromLTWH(0, size.height * 0.82, size.width, size.height * 0.18),
       Paint()..color = const Color(0xFF061A1F),

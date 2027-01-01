@@ -86,11 +86,23 @@ class StreamProxy {
 
   /// Starts the proxy when needed and returns a local URL that plays [url]
   /// with [headers] added to every upstream request.
-  Future<String> wrap(String url, Map<String, String> headers) async {
+  Future<String> wrap(
+    String url,
+    Map<String, String> headers, {
+    bool isHls = false,
+  }) async {
     await _ensureStarted();
     final sessionId = 's${++_nextSession}';
     _sessions[sessionId] = _ProxySession(url, Map<String, String>.from(headers));
-    return _proxyUrl(sessionId, url);
+    // The player picks its reader from the file name, so keep one on the link.
+    final path = Uri.tryParse(url)?.path.toLowerCase() ?? '';
+    final name = isHls || path.endsWith('.m3u8')
+        ? '/index.m3u8'
+        : path.endsWith('.mpd')
+            ? '/index.mpd'
+            : '';
+    final local = _proxyUrl(sessionId, url);
+    return name.isEmpty ? local : local.replaceFirst('?u=', '$name?u=');
   }
 
   String _proxyUrl(String sessionId, String targetUrl) {
