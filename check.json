@@ -1,11 +1,11 @@
 {
-  "version": "0.5.69",
-  "build": 10839,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.69/Vesper-Player-v0.5.69.apk",
-  "sha256": "ce9e9f53f6b46722b82ccce40fca4ba4bc8bf91ec6807dff85b85fa9dffe1924",
-  "sizeBytes": 170424745,
+  "version": "0.5.71",
+  "build": 10841,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.71/Vesper-Player-v0.5.71.apk",
+  "sha256": "7f083c33b492a4935e34d89918ea0a1fc1f3bb486bd48395538d3976610cd008",
+  "sizeBytes": 169671085,
   "changelog": [
-    "chore: bump version to 0.5.69+10839\\n\\nBump pubspec.yaml version to 0.5.69+10839\\n\\nCo-Authored-By: Freebuff <noreply@freebuff.com>",
-    "Refresh check.json for v0.5.68 [skip ci]"
+    "fix: fix module signature verification and playback header forwarding\\n\\n- Add max-modules ECDSA P-256 key as trusted catalogue key\\n- Fix _playHeaders forwarding in native_player_screen.dart and player_screen.dart\\n- Bump version to 0.5.71+10841\\n\\nCo-Authored-By: Freebuff <noreply@freebuff.com>",
+    "fix: fix module signature verification and playback header forwarding\\n\\n- Add max-modules ECDSA P-256 key (x=3fpKBjGpzEAbruobcjtF52l05_P1FVtRxzD7jWqfdPQ, y=Nc5f8bxRZ7xG4BXU831iViwtb1_mjm_YTFt_p6M0xrQ) as trusted catalogue key\\n- Fix _playHeaders forwarding in native_player_screen.dart (removed const)\\n- Fix player_screen.dart torrent path to forward headers\\n- Bump version to 0.5.71+10841\\n\\nCo-Authored-By: Freebuff <noreply@freebuff.com>"
   ]
 }
