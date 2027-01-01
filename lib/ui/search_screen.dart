@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import '../core/app_state.dart';
 import '../core/media_helpers.dart';
+import '../core/module_icon.dart';
 import '../core/db/app_database.dart';
 import '../core/models.dart';
 import '../core/cloudflare_clearance.dart';
@@ -1044,6 +1045,10 @@ class SearchScreenState extends State<SearchScreen> {
                             children: [
                               for (final plugin in visible)
                                 CheckboxListTile(
+                                  secondary: ModuleIcon(
+                                    iconUrl: plugin.iconUrl,
+                                    siteUrl: plugin.siteUrl,
+                                  ),
                                   title: Row(
                                     children: [
                                       Expanded(child: Text(plugin.name)),

@@ -159,6 +159,7 @@ class CatalogueEntry {
     required this.languages,
     this.supports = const <String>[],
     required this.iconUrl,
+    this.siteUrl = '',
     required this.changelog,
   });
 
@@ -170,6 +171,7 @@ class CatalogueEntry {
   final List<String> languages;
   final List<String> supports;
   final String iconUrl;
+  final String siteUrl;
   final List<String> changelog;
 
   String get fileName => file.split('/').last;
@@ -195,6 +197,9 @@ class CatalogueEntry {
           ? langs.map((e) => e.toString()).toList(growable: false)
           : const <String>[],
       iconUrl: (presentation['iconUrl'] as String?) ?? '',
+      siteUrl: (presentation['siteUrl'] as String?) ??
+          (presentation['baseUrl'] as String?) ??
+          '',
       changelog: changes is List
           ? changes.map((e) => e.toString()).toList(growable: false)
           : const <String>[],
@@ -290,6 +295,7 @@ class CatalogueModule {
   String get version => release.version;
   String get category => entry?.category ?? 'Other';
   String get iconUrl => entry?.iconUrl ?? '';
+  String get siteUrl => entry?.siteUrl ?? '';
   String get purpose => entry?.purpose ?? '';
   bool get recommended => entry?.recommended ?? false;
   String get contentType => release.contentType;

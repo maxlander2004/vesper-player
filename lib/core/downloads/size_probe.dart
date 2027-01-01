@@ -1734,15 +1734,27 @@ class SourceInfoService {
   }
 
   static bool _looksHtml(String contentType, List<int>? prefix) {
-    final ct = contentType.toLowerCase();
-    if (ct.contains('text/html') || ct.contains('application/json')) return true;
+    // A content-type label alone is not evidence of an HTML page: CDNs serve
+    // real media under text/html or image/jpeg. Trust the bytes first.
     if (prefix != null && prefix.isNotEmpty) {
+      if (looksLikeMediaBytes(prefix)) return false;
       final head = String.fromCharCodes(prefix.take(64)).trimLeft().toLowerCase();
+      if (head.startsWith('#extm3u')) return false;
       if (head.startsWith('<!doctype') ||
           head.startsWith('<html') ||
-          head.startsWith('{"')) {
+          head.startsWith('<head') ||
+          head.startsWith('<body')) {
         return true;
       }
+      if (head.startsWith('{') || head.startsWith('[')) return true;
+    }
+    final ct = contentType.toLowerCase();
+    if (ct.contains('text/html') || ct.contains('application/json')) {
+      // Only treat as HTML when the bytes do not prove otherwise.
+      if (prefix != null && prefix.isNotEmpty && looksLikeMediaBytes(prefix)) {
+        return false;
+      }
+      if (prefix == null || prefix.isEmpty) return true;
     }
     return false;
   }
@@ -1835,3 +1847,64 @@ class SourceInfoService {
 /// Formats a probe result the same way everywhere: exact size, `~` for an
 /// estimate, or "Size unknown".
 String formatProbeSize(ProbeResult probe) => probe.sizeLabel;
+
+/// True when [data] looks like an HTML or JSON error page rather than media.
+bool looksLikeHtmlBytes(List<int> data) {
+  if (data.isEmpty) return false;
+  var i = 0;
+  while (i < data.length &&
+      (data[i] == 0x20 ||
+          data[i] == 0x09 ||
+          data[i] == 0x0a ||
+          data[i] == 0x0d)) {
+    i++;
+  }
+  if (i >= data.length) return false;
+  if (data[i] == 0x7b || data[i] == 0x5b) return true; // { or [
+  final head = String.fromCharCodes(data.skip(i).take(64)).toLowerCase();
+  if (head.startsWith('<!doctype') ||
+      head.startsWith('<html') ||
+      head.startsWith('<head') ||
+      head.startsWith('<body')) {
+    return true;
+  }
+  final sample = String.fromCharCodes(data.take(512)).toLowerCase();
+  if (sample.contains('<html') || sample.contains('<!doctype')) return true;
+  return false;
+}
+
+/// True when [data] is clearly media: MPEG-TS, fMP4, ID3/audio, or a playlist.
+bool looksLikeMediaBytes(List<int> data) {
+  if (data.isEmpty) return false;
+  if (data[0] == 0x47) return true; // MPEG-TS sync
+  if (data.length >= 3 &&
+      data[0] == 0x49 &&
+      data[1] == 0x44 &&
+      data[2] == 0x33) {
+    return true; // ID3
+  }
+  if (data.length >= 2 && data[0] == 0xFF && (data[1] & 0xE0) == 0xE0) {
+    return true; // MPEG audio sync
+  }
+  // fMP4: ftyp or moof box within the first 64 bytes.
+  final limit = data.length < 64 ? data.length - 3 : 61;
+  for (var i = 0; i <= limit; i++) {
+    if (data[i] == 0x66 &&
+        i + 3 < data.length &&
+        data[i + 1] == 0x74 &&
+        data[i + 2] == 0x79 &&
+        data[i + 3] == 0x70) {
+      return true; // ftyp
+    }
+    if (data[i] == 0x6d &&
+        i + 3 < data.length &&
+        data[i + 1] == 0x6f &&
+        data[i + 2] == 0x6f &&
+        data[i + 3] == 0x66) {
+      return true; // moof
+    }
+  }
+  final text = String.fromCharCodes(data.take(8)).trimLeft();
+  if (text.startsWith('#EXTM3U')) return true;
+  return false;
+}

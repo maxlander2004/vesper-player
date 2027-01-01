@@ -173,13 +173,48 @@ class ModuleInstaller {
         }
       }
 
+      // Read the module manifest so its own icon URL and site URL survive
+      // even when the repository entry did not publish them.
+      var manifestIconUrl = '';
+      var manifestSiteUrl = '';
+      final manifestFile = File(p.join(tempExtract.path, 'module.json'));
+      if (await manifestFile.exists()) {
+        try {
+          final decoded = jsonDecode(await manifestFile.readAsString());
+          if (decoded is Map) {
+            final pres = decoded['presentation'];
+            if (pres is Map) {
+              manifestIconUrl = (pres['iconUrl'] as String?) ?? '';
+            }
+            final cfg = decoded['config'];
+            if (cfg is Map) {
+              manifestSiteUrl = (cfg['baseUrl'] as String?) ??
+                  (cfg['site'] as String?) ??
+                  '';
+            }
+            if (manifestSiteUrl.isEmpty) {
+              manifestSiteUrl = (decoded['baseUrl'] as String?) ??
+                  (decoded['site'] as String?) ??
+                  '';
+            }
+          }
+        } on Object {
+          // Ignore malformed manifests; fall back to the catalogue entry.
+        }
+      }
+      final resolvedIconUrl =
+          module.iconUrl.isNotEmpty ? module.iconUrl : manifestIconUrl;
+      final resolvedSiteUrl =
+          module.siteUrl.isNotEmpty ? module.siteUrl : manifestSiteUrl;
+
       final installed = InstalledModule(
         moduleId: installedModuleId,
         familyId: module.release.familyId,
         name: module.title,
         version: module.version,
         category: module.category,
-        iconUrl: module.iconUrl,
+        iconUrl: resolvedIconUrl,
+        siteUrl: resolvedSiteUrl,
         contentType: module.contentType,
         installPath: target.path,
         sha256: actualHex,

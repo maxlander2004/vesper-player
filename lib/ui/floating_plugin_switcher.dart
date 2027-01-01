@@ -10,6 +10,7 @@ import '../core/plugin/plugin.dart';
 import '../core/plugin/plugin_manager.dart';
 import 'widgets.dart';
 import '../core/plugin/stremio_addon.dart';
+import '../core/module_icon.dart';
 
 class FloatingPluginSwitcher extends StatefulWidget {
   const FloatingPluginSwitcher({
@@ -253,8 +254,22 @@ class _PluginMenuState extends State<_PluginMenu> {
                               builder: (context) {
                                 final isActive = plugin.id == activeId;
                                 return ListTile(
-                                  leading:
-                                      Icon(plugin.icon, color: Colors.white70),
+                                  leading: Builder(
+                                    builder: (context) {
+                                      final state = context.read<AppState>();
+                                      final module = state.installed
+                                          .where((m) => m.moduleId == plugin.id)
+                                          .firstOrNull;
+                                      if (module == null) {
+                                        return Icon(plugin.icon,
+                                            color: Colors.white70);
+                                      }
+                                      return ModuleIcon(
+                                        iconUrl: module.iconUrl,
+                                        siteUrl: module.siteUrl,
+                                      );
+                                    },
+                                  ),
                                   title: Row(
                                     children: [
                                       Expanded(child: Text(plugin.name)),

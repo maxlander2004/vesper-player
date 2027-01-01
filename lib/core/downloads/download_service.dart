@@ -114,7 +114,7 @@ class _SegmentFailure implements Exception {
       );
 
   @override
-  String toString() => short;
+  String toString() => message.isEmpty ? short : message;
 }
 
 /// Thrown when an HLS piece is refused and the episode has been re-resolved;
@@ -1347,10 +1347,18 @@ class DownloadService {
           // alternate switch above already did their work.
           final errText = error.toString().toLowerCase();
           if (errText.contains('refused the download') ||
+              errText.contains('server refused') ||
               errText.contains('(403)') ||
               errText.contains('(401)') ||
               errText.contains('(400)') ||
-              errText.contains('bad request (400)')) {
+              errText.contains('(404)') ||
+              errText.contains('(410)') ||
+              errText.contains('bad request') ||
+              errText.contains('link expired') ||
+              errText.contains('html') ||
+              errText.contains('json') ||
+              errText.contains('not a video') ||
+              errText.contains('empty response')) {
             rethrow;
           }
           attempt++;
@@ -2726,7 +2734,7 @@ class DownloadService {
             message: 'Empty response body',
           );
         }
-        if (ct.toLowerCase().contains('text/html') || _looksJsonBytes(data)) {
+        if (looksLikeHtmlBytes(data) || _looksJsonBytes(data)) {
           throw _SegmentFailure(
             piece: piece,
             url: url,

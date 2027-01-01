@@ -183,9 +183,13 @@ class _HomeScreenState extends State<HomeScreen>
       // them; the error is surfaced only when there is nothing to show.
       if (sections.isNotEmpty) _sections = sections;
       _loading = false;
-      _error = sections.isNotEmpty
-          ? null
-          : shortHomeReason(manager.error ?? 'no home data');
+      if (sections.isNotEmpty) {
+        _error = null;
+      } else if (manager.error != null) {
+        _error = shortHomeReason(manager.error!);
+      } else {
+        _error = null;
+      }
     });
   }
 
@@ -632,16 +636,17 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                   ),
                 )
-              else if (!hasSections)
+              else if (!hasSections && _error == null)
                 SliverFillRemaining(
                   hasScrollBody: false,
-                  child: EmptyState(
-                    icon: Icons.home_outlined,
-                    title: 'Nothing on Home yet',
-                    body: 'no home lists from this source, use Search.',
-                    action: FilledButton(
-                      onPressed: _load,
-                      child: const Text('Retry'),
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(28),
+                      child: Text(
+                        'This source has no home lists. Use Search.',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.white54, height: 1.4),
+                      ),
                     ),
                   ),
                 )

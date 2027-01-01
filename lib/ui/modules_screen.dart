@@ -6,6 +6,7 @@ import '../core/catalogue/repository_source.dart';
 import '../core/db/app_database.dart';
 import '../core/models.dart';
 import '../core/media_helpers.dart';
+import '../core/module_icon.dart';
 import '../core/downloads/source_diagnostics.dart';
 import '../core/module/package_runtime.dart';
 import 'diagnostics_screen.dart';
@@ -515,7 +516,10 @@ class _ModulesPanelState extends State<ModulesPanel> {
             ),
           for (final module in catalogue)
             ListTile(
-              leading: _icon(module.iconUrl),
+              leading: _ModuleIcon(
+                iconUrl: module.iconUrl,
+                siteUrl: module.siteUrl,
+              ),
               title: Text(
                 moduleDisplayName(module.title, version: module.version),
                 maxLines: 1,
@@ -568,7 +572,10 @@ class _ModulesPanelState extends State<ModulesPanel> {
             const SectionHeader('Installed'),
             for (final module in installed)
               ListTile(
-                leading: _icon(module.iconUrl),
+                leading: _ModuleIcon(
+                iconUrl: module.iconUrl,
+                siteUrl: module.siteUrl,
+              ),
                 title: Text(
                   moduleDisplayName(module.name, version: module.version),
                   maxLines: 1,
@@ -704,17 +711,62 @@ class _ModulesPanelState extends State<ModulesPanel> {
     );
   }
 
-  Widget _icon(String url) {
-    if (url.isEmpty) {
-      return const CircleAvatar(
-        backgroundColor: Color(0xFF1C1E27),
-        child: Icon(Icons.extension, size: 18),
+  // Icons are resolved asynchronously (published URL or site fallback) and
+  // cached on the phone, so the list never blocks on the network.
+}
+
+class _ModuleIcon extends StatefulWidget {
+  const _ModuleIcon({required this.iconUrl, this.siteUrl = ''});
+
+  final String iconUrl;
+  final String siteUrl;
+
+  @override
+  State<_ModuleIcon> createState() => _ModuleIconState();
+}
+
+class _ModuleIconState extends State<_ModuleIcon> {
+  late Future<String?> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = ModuleIconResolver.resolve(
+      iconUrl: widget.iconUrl,
+      siteUrl: widget.siteUrl,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _ModuleIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.iconUrl != widget.iconUrl ||
+        oldWidget.siteUrl != widget.siteUrl) {
+      _future = ModuleIconResolver.resolve(
+        iconUrl: widget.iconUrl,
+        siteUrl: widget.siteUrl,
       );
     }
-    return CircleAvatar(
-      backgroundColor: const Color(0xFF1C1E27),
-      backgroundImage: NetworkImage(url),
-      onBackgroundImageError: (_, __) {},
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<String?>(
+      future: _future,
+      builder: (context, snap) {
+        final url = snap.data;
+        if (url == null || url.isEmpty) {
+          return const CircleAvatar(
+            backgroundColor: Color(0xFF1C1E27),
+            child: Icon(Icons.extension, size: 18),
+          );
+        }
+        return CircleAvatar(
+          backgroundColor: const Color(0xFF1C1E27),
+          backgroundImage: NetworkImage(url),
+          onBackgroundImageError: (_, __) {},
+        );
+      },
     );
   }
 }

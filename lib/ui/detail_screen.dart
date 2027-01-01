@@ -3487,9 +3487,9 @@ class _SourcePickerSheetState extends State<SourcePickerSheet> {
   }
 
   String _qualityLabel(String quality) {
-    final lower = quality.toLowerCase();
-    if (lower == 'auto' || lower == 'best') return 'Best available';
-    return lower.endsWith('p') ? lower : '${lower}p';
+    final trimmed = quality.trim();
+    if (trimmed.isEmpty) return 'Quality unknown';
+    return trimmed;
   }
 
   String _entrySizeText(_QualityEntry entry) {

@@ -14,6 +14,7 @@ class InstalledModule {
     this.version = '0',
     this.category = 'Other',
     this.iconUrl = '',
+    this.siteUrl = '',
     this.contentType = 'video',
     this.sha256,
     this.enabled = true,
@@ -29,6 +30,7 @@ class InstalledModule {
   final String version;
   final String category;
   final String iconUrl;
+  final String siteUrl;
   final String contentType;
   final String installPath;
   final String? sha256;
@@ -50,6 +52,7 @@ class InstalledModule {
     String? version,
     String? installPath,
     String? sha256,
+    String? siteUrl,
     String? rollbackVersion,
     String? rollbackPath,
     String? pinnedVersion,
@@ -63,6 +66,7 @@ class InstalledModule {
         version: version ?? this.version,
         category: category,
         iconUrl: iconUrl,
+        siteUrl: siteUrl ?? this.siteUrl,
         contentType: contentType,
         installPath: installPath ?? this.installPath,
         sha256: sha256 ?? this.sha256,
@@ -84,6 +88,7 @@ class InstalledModule {
         'version': version,
         'category': category,
         'icon_url': iconUrl,
+        'site_url': siteUrl,
         'content_type': contentType,
         'install_path': installPath,
         'sha256': sha256,
@@ -102,6 +107,7 @@ class InstalledModule {
         version: (row['version'] as String?) ?? '0',
         category: (row['category'] as String?) ?? 'Other',
         iconUrl: (row['icon_url'] as String?) ?? '',
+        siteUrl: (row['site_url'] as String?) ?? '',
         contentType: (row['content_type'] as String?) ?? 'video',
         installPath: (row['install_path'] as String?) ?? '',
         sha256: row['sha256'] as String?,
@@ -555,7 +561,7 @@ class AppDatabase {
     final path = await getDatabasesPath();
     final opened = await openDatabase(
       p.join(path, 'synthetiq.db'),
-      version: 19,
+      version: 20,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -572,6 +578,7 @@ class AppDatabase {
         version TEXT,
         category TEXT,
         icon_url TEXT,
+        site_url TEXT,
         content_type TEXT,
         install_path TEXT,
         sha256 TEXT,
@@ -686,6 +693,13 @@ class AppDatabase {
   }
 
   Future<void> _onUpgrade(Database d, int oldVersion, int newVersion) async {
+    if (oldVersion < 20) {
+      try {
+        await d.execute('ALTER TABLE modules ADD COLUMN site_url TEXT');
+      } on Object {
+        // Column may already exist; ignore.
+      }
+    }
     if (oldVersion < 19) {
       try {
         await d.execute('''

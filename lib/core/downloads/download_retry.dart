@@ -18,7 +18,15 @@ bool isPermanentDownloadError(Object? error) {
       text.contains('drm protected') ||
       text.contains('protected stream') ||
       text.contains('video is locked (drm)') ||
-      text.contains('protected')) {
+      text.contains('protected') ||
+      text.contains('html') ||
+      text.contains('json') ||
+      text.contains('not a video') ||
+      text.contains('not media') ||
+      text.contains('empty response') ||
+      text.contains('server refused') ||
+      text.contains('link expired') ||
+      text.contains('http 4')) {
     return true;
   }
   return false;
