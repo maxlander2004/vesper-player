@@ -23,6 +23,8 @@ class CloudflareChallengeSheet extends StatefulWidget {
 
 class _CloudflareChallengeSheetState extends State<CloudflareChallengeSheet> {
   late final WebViewController _controller;
+  bool _done = false;
+  String? _oldPass;
 
   @override
   void initState() {
@@ -35,7 +37,17 @@ class _CloudflareChallengeSheetState extends State<CloudflareChallengeSheet> {
           onPageFinished: (_) => _checkCookies(),
         ),
       )
-      ..loadRequest(Uri.parse(widget.url));
+      ;
+    _open();
+  }
+
+  /// Remember the pass that was just refused, so it is not accepted again.
+  Future<void> _open() async {
+    final uri = Uri.parse(widget.url);
+    final old = await CloudflareClearanceManager.shared
+        .load(uri.host.toLowerCase());
+    _oldPass = old?.cookies['cf_clearance'];
+    if (mounted) await _controller.loadRequest(uri);
   }
 
   Future<void> _checkCookies() async {
@@ -46,13 +58,18 @@ class _CloudflareChallengeSheetState extends State<CloudflareChallengeSheet> {
     for (final cookie in cookies) {
       map[cookie.name] = cookie.value;
     }
-    if (!map.containsKey('cf_clearance')) return;
+    final pass = map['cf_clearance'];
+    if (pass == null || pass == _oldPass) return;
+    // The pass only works with the same browser identity that earned it.
+    final agent = await _controller.getUserAgent() ?? widget.userAgent;
+    if (_done || !mounted) return;
+    _done = true;
     final clearance = CloudflareClearance(
       host: uri.host.toLowerCase(),
       cookies: map,
-      userAgent: widget.userAgent,
+      userAgent: agent,
       savedAt: DateTime.now(),
-      expiresAt: DateTime.now().add(const Duration(minutes: 30)),
+      expiresAt: DateTime.now().add(const Duration(days: 365)),
     );
     await CloudflareClearanceManager.shared.store.save(clearance);
     widget.onSolved?.call(clearance);
@@ -71,7 +88,7 @@ class _CloudflareChallengeSheetState extends State<CloudflareChallengeSheet> {
               children: [
                 const Expanded(
                   child: Text(
-                    'check this site',
+                    'Complete the check below to continue',
                     style: TextStyle(fontWeight: FontWeight.w600),
                   ),
                 ),
@@ -101,6 +118,8 @@ Future<CloudflareClearance?> showCloudflareCheck(
   return showModalBottomSheet<CloudflareClearance?>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
+    enableDrag: false,
     builder: (_) => CloudflareChallengeSheet(
       url: url,
       userAgent: '',

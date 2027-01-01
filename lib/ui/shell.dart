@@ -8,6 +8,8 @@ import 'package:provider/provider.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../core/app_state.dart';
+import '../core/cloudflare_clearance.dart';
+import 'cloudflare_check_sheet.dart';
 import '../core/module/webview_runtime.dart';
 import '../core/update/update_controller.dart';
 import 'search_screen.dart';
@@ -34,6 +36,10 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    CloudflareClearanceManager.shared.onPrompt = (url) async {
+      if (!mounted) return null;
+      return showCloudflareCheck(context, url);
+    };
     unawaited(setHomePortraitAuto());
     unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkUpdate());
@@ -42,6 +48,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    CloudflareClearanceManager.shared.onPrompt = null;
     super.dispose();
   }
 

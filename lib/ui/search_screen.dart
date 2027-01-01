@@ -104,10 +104,6 @@ class SearchScreenState extends State<SearchScreen> {
   void initState() {
     super.initState();
     _engine = SearchEngine(state: context.read<AppState>());
-    CloudflareClearanceManager.shared.onPrompt = (url) async {
-      if (!mounted) return null;
-      return showCloudflareCheck(context, url);
-    };
     WidgetsBinding.instance.addPostFrameCallback((_) => _bootstrap());
   }
 
@@ -121,7 +117,6 @@ class SearchScreenState extends State<SearchScreen> {
 
   @override
   void dispose() {
-    CloudflareClearanceManager.shared.onPrompt = null;
     _suggestTimer?.cancel();
     _searchDebounce?.cancel();
     _engine.cancel();

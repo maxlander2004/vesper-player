@@ -456,51 +456,13 @@ class WebviewJsEngine {
     required Map<String, String> headers,
     required String host,
   }) async {
-    var clearance =
-        host.isEmpty ? null : await CloudflareClearanceManager.shared
+    final clearance = host.isEmpty
+        ? null
+        : await CloudflareClearanceManager.shared
             .ensureClearance(tryUrl, background: true);
-    if (clearance != null) {
-      headers['User-Agent'] = clearance.userAgent;
-      if (clearance.cookieHeader.isNotEmpty) {
-        headers['Cookie'] = clearance.cookieHeader;
-      }
-    }
+    if (clearance != null) _applyClearance(headers, clearance);
 
-    Response<String> response = await _dio.request<String>(
-      tryUrl,
-      data: (method == 'GET' || method == 'HEAD') ? null : body,
-      options: Options(
-        method: method,
-        headers: headers,
-        responseType: ResponseType.plain,
-        followRedirects: true,
-        maxRedirects: 5,
-        receiveDataWhenStatusError: true,
-        validateStatus: (_) => true,
-      ),
-    );
-
-    final text = response.data ?? '';
-    final responseHeaders = <String, String>{};
-    for (final entry in response.headers.map.entries) {
-      responseHeaders[entry.key.toLowerCase()] = entry.value.join(', ');
-    }
-    if (host.isNotEmpty &&
-        CloudflareClearanceManager.isChallengeResponse(
-          statusCode: response.statusCode,
-          headers: responseHeaders,
-          body: text,
-        )) {
-      final renewed = await CloudflareClearanceManager.shared.solveQuietly(
-        tryUrl,
-        force: true,
-      );
-      if (renewed != null) {
-        headers['User-Agent'] = renewed.userAgent;
-        if (renewed.cookieHeader.isNotEmpty) {
-          headers['Cookie'] = renewed.cookieHeader;
-        }
-        response = await _dio.request<String>(
+    Future<Response<String>> send() => _dio.request<String>(
           tryUrl,
           data: (method == 'GET' || method == 'HEAD') ? null : body,
           options: Options(
@@ -513,9 +475,60 @@ class WebviewJsEngine {
             validateStatus: (_) => true,
           ),
         );
+
+    var response = await send();
+    if (host.isNotEmpty && _isCheckPage(response)) {
+      final passed = await _askUserToPass(host, tryUrl);
+      if (passed != null) {
+        _applyClearance(headers, passed);
+        response = await send();
+        // Ask again next time only if this pass really worked, so a site that
+        // still refuses the app cannot reopen the page over and over.
+        if (!_isCheckPage(response)) {
+          CloudflareClearanceManager.shared.beginVisit(host);
+        }
       }
     }
     return response;
+  }
+
+  /// Only a real check page counts: a plain 403 must not open the sheet.
+  bool _isCheckPage(Response<String> response) {
+    if (response.statusCode != 403 && response.statusCode != 503) return false;
+    return CloudflareClearanceManager.isChallengeResponse(
+      headers: <String, String>{
+        for (final entry in response.headers.map.entries)
+          entry.key: entry.value.join(', '),
+      },
+      body: response.data,
+    );
+  }
+
+  /// One check page per host: requests made meanwhile wait for the same answer.
+  static final Map<String, Future<CloudflareClearance?>> _checks = {};
+
+  Future<CloudflareClearance?> _askUserToPass(String host, String url) =>
+      _checks[host] ??= CloudflareClearanceManager.shared
+          .ensureClearance(url, userAction: true, force: true)
+          .whenComplete(() {
+        _checks.remove(host);
+      });
+
+  void _applyClearance(
+    Map<String, String> headers,
+    CloudflareClearance clearance,
+  ) {
+    headers.removeWhere((key, _) {
+      final name = key.toLowerCase();
+      return name == 'cookie' ||
+          (name == 'user-agent' && clearance.userAgent.isNotEmpty);
+    });
+    if (clearance.userAgent.isNotEmpty) {
+      headers['User-Agent'] = clearance.userAgent;
+    }
+    if (clearance.cookieHeader.isNotEmpty) {
+      headers['Cookie'] = clearance.cookieHeader;
+    }
   }
 
   bool _isAllowedFetchUrl(String raw) {

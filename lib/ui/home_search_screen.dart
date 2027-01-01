@@ -38,15 +38,10 @@ class _HomeSearchScreenState extends State<HomeSearchScreen> {
   @override
   void initState() {
     super.initState();
-    CloudflareClearanceManager.shared.onPrompt = (url) async {
-      if (!mounted) return null;
-      return showCloudflareCheck(context, url);
-    };
   }
 
   @override
   void dispose() {
-    CloudflareClearanceManager.shared.onPrompt = null;
     _debounce?.cancel();
     _controller.dispose();
     super.dispose();
