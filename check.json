@@ -1,11 +1,20 @@
 {
-  "version": "0.5.71",
-  "build": 10841,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.71/Vesper-Player-v0.5.71.apk",
-  "sha256": "7f083c33b492a4935e34d89918ea0a1fc1f3bb486bd48395538d3976610cd008",
-  "sizeBytes": 169671085,
+  "version": "0.5.75",
+  "build": 10845,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.75/Vesper-Player-v0.5.75.apk",
+  "sha256": "bea94163b1017b2d1c38038fb2bb4fda834e63939e873a899e23aec108884a14",
+  "sizeBytes": 169671242,
   "changelog": [
-    "fix: fix module signature verification and playback header forwarding\\n\\n- Add max-modules ECDSA P-256 key as trusted catalogue key\\n- Fix _playHeaders forwarding in native_player_screen.dart and player_screen.dart\\n- Bump version to 0.5.71+10841\\n\\nCo-Authored-By: Freebuff <noreply@freebuff.com>",
-    "fix: fix module signature verification and playback header forwarding\\n\\n- Add max-modules ECDSA P-256 key (x=3fpKBjGpzEAbruobcjtF52l05_P1FVtRxzD7jWqfdPQ, y=Nc5f8bxRZ7xG4BXU831iViwtb1_mjm_YTFt_p6M0xrQ) as trusted catalogue key\\n- Fix _playHeaders forwarding in native_player_screen.dart (removed const)\\n- Fix player_screen.dart torrent path to forward headers\\n- Bump version to 0.5.71+10841\\n\\nCo-Authored-By: Freebuff <noreply@freebuff.com>"
+    "fix: add missing comma on the About screen",
+    "revert: remove unfinished Cloudflare changes that stopped the app compiling",
+    "Bump version to 0.5.75+10845 and update About screen",
+    "Merge main into fix/playback-and-ui",
+    "fix: register ExoPlayer plugin in release builds, playback fixes, Settings tab",
+    "Add test for solveSite path: saved clearance first, visible check page fallback, error when unsolvable",
+    "Bump version to 0.5.74+10844 and update About screen",
+    "Fix Cloudflare solveSite: reuse saved clearance, open visible check page on failure, send cookies/user agent on retry",
+    "Bump version to 0.5.73+10843 and add version to About screen",
+    "Fix Cloudflare clearance for module Home and detail pages",
+    "fix: pass all headers to ExoPlayer instead of overwriting one at a time"
   ]
 }
