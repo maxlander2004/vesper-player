@@ -1330,7 +1330,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       return (url: rawUrl, headers: headers);
     }
     final proxied = await _proxy.wrap(rawUrl, headers);
-    return (url: proxied, headers: const <String, String>{});
+    return (url: proxied, headers: headers);
   }
 
   Future<void> _open() async {
