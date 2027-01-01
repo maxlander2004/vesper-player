@@ -350,7 +350,19 @@ class PluginRouter {
   }) async {
     final timeout = timeoutFor(match.module);
     final runtime = await state.runtimeFor(match.module).timeout(timeout);
-    final detail = await runtime.detail(match.item).timeout(timeout);
+    // Obtain Cloudflare clearance for this module if its host needs a check,
+    /// so the detail request includes the clearance cookies and user agent.
+    final needsCF = match.module.siteUrl.isNotEmpty
+        && Uri.tryParse(match.module.siteUrl)?.host.isNotEmpty ?? false;
+    final clearance = needsCF
+        ? await state.ensureCloudflareClearance(
+            match.module.siteUrl, userAction: false)
+        : null;
+    final detail = clearance != null
+        ? await runtime.detail(match.item,
+            cookies: clearance.cookies, userAgent: clearance.userAgent)
+            .timeout(timeout)
+        : await runtime.detail(match.item).timeout(timeout);
     if (episodeNumber != null) {
       return _withEpisodeSources(
         query: query,
