@@ -1,13 +1,11 @@
 {
-  "version": "0.5.66",
-  "build": 10836,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.66/Vesper-Player-v0.5.66.apk",
-  "sha256": "25b9550eecee1950d9f6390190c4c9de3fe604cb3dc55f237c8812be731f0267",
-  "sizeBytes": 170424727,
+  "version": "0.5.67",
+  "build": 10837,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.67/Vesper-Player-v0.5.67.apk",
+  "sha256": "200ba8223a498c692c3692fb70f7b45145ae253852c8c0088040f7c466819d06",
+  "sizeBytes": 170424733,
   "changelog": [
-    "fix: restore the full pubspec.yaml (the version bump commit cut it short)",
-    "chore: bump version to 0.5.66+10836 for the v0.5.66 release",
-    "feat: fix detail page for TV series, module pill display, and toast messages",
-    "Refresh check.json for v0.5.65 [skip ci]"
+    "fix: _hrefOf() now returns empty string when item.id is not a URL, preventing no-stream for search-sourced items like Dexter: Resurrection (2025)",
+    "Refresh check.json for v0.5.66 [skip ci]"
   ]
 }
