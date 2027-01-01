@@ -2,3 +2,78 @@ name: vesper_player
 description: Module-driven media player for the Synthetiq module catalogue.
 publish_to: 'none'
 version: 0.5.66+10836
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # state
+  provider: ^6.1.2
+  shared_preferences: ^2.3.2
+
+  # networking / files
+  dio: ^5.7.0
+  path: ^1.9.0
+  path_provider: ^2.1.4
+  archive: ^3.6.1
+  crypto: ^3.0.5
+  encrypt: ^5.0.3
+  pub_semver: ^2.1.4
+  connectivity_plus: ^6.1.0
+  flutter_foreground_task: ^8.17.0
+
+  # storage
+  sqflite: ^2.3.3+1
+
+  # playback
+  media_kit: ^1.1.10
+  media_kit_video: ^1.2.5
+  media_kit_libs_video: ^1.0.5
+  wakelock_plus: ^1.2.8
+
+  # module runtime
+  # Android's own WebView runs the Contract V4 scripts; there is no native
+  # JavaScript build step and no plugin that applies the Kotlin Gradle Plugin
+  # itself (which is what broke flutter_js on Flutter 3.50).
+  webview_flutter: ^4.10.0
+  webview_flutter_android: ^4.14.1
+
+  # misc
+  package_info_plus: ^10.2.2
+  url_launcher: ^6.3.1
+  open_file: ^3.5.10
+  intl: ^0.20.3
+  # Maintained community fork of the retired ffmpeg_kit; used only to remux
+  # a concatenated .ts into a single .mp4 (stream copy, no re-encode).
+  ffmpeg_kit_flutter_new_min: ^4.0.0
+
+  # The download folder is chosen with the phone's own folder picker (SAF)
+  # instead of a typed path, so downloads land where the user expects without
+  # anyone copying a path by hand. 13.x is required: 11.x still applied the
+  # Kotlin Gradle Plugin itself, which Flutter 3.50's built-in Kotlin no longer
+  # compiles (the release build failed on a missing FilePickerPlugin class).
+  file_picker: ^13.4.1
+  # Android only allows writing outside the app's own storage with "All files
+  # access"; this asks for that one switch and explains it.
+  permission_handler: 12.0.1
+  screen_brightness: ^2.1.12
+  volume_controller: ^3.7.1
+  pip: ^0.0.4
+  material_ui: ^1.13.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  # On-device smoke test (integration_test/smoke_test.dart), run by
+  # .github/workflows/android-smoke.yml against an emulator before a release.
+  integration_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icon/vesper_icon.png
