@@ -277,7 +277,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
     }
     final proxied = await _proxy.wrap(rawUrl, headers);
     _playUrl = proxied;
-    _playHeaders = const <String, String>{};
+    _playHeaders = headers;
     if (_originalPlayUrl.isEmpty) _originalPlayUrl = proxied;
   }
 
