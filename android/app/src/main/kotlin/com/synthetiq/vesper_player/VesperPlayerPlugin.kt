@@ -66,8 +66,7 @@ class VesperPlayerView(
     private var player: ExoPlayer
     private var mediaSession: MediaSession? = null
     private var currentUrl: String = ""
-    private var softwareFallbackTried = false
-    private var forceSoftware = false
+    private var retried = false
     private var currentHeaders: Map<String, String> = emptyMap()
     private val handler = Handler(Looper.getMainLooper())
     private val delays = DelayRenderersFactory.Delays()
@@ -78,6 +77,8 @@ class VesperPlayerView(
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
 
     init {
+        // Extra connections when one is too slow; falls back if the server refuses.
+        ParallelDataSource.setEnabled(true)
         playerView = LayoutInflater.from(context)
             .inflate(R.layout.vesper_player_view, container, false) as PlayerView
         container.addView(playerView, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -88,9 +89,6 @@ class VesperPlayerView(
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
         val factory = DelayRenderersFactory(context, delays)
             .setEnableDecoderFallback(true)
-        if (forceSoftware) {
-            factory.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
-        }
         player = ExoPlayer.Builder(context)
             .setRenderersFactory(factory)
             .setMediaSourceFactory(mediaSourceFactory)
@@ -110,24 +108,7 @@ class VesperPlayerView(
             }
         })
 
-        player.addListener(object : Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) {
-                sendEvent()
-                if (state == Player.STATE_READY) sendTracks()
-            }
-            override fun onIsPlayingChanged(isPlaying: Boolean) { sendEvent() }
-            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                if (!softwareFallbackTried && !forceSoftware) {
-                    softwareFallbackTried = true
-                    forceSoftware = true
-                    handler.post {
-                        loadUrl(currentUrl, currentHeaders, player.currentPosition)
-                    }
-                } else {
-                    sendError(error.message ?: "playback error")
-                }
-            }
-        })
+        attachListener()
 
         load(params)
 
@@ -150,7 +131,10 @@ class VesperPlayerView(
                     val start = (call.argument<Number>("startMs"))?.toLong() ?: 0L
                     val rawHeaders = call.argument<Map<*, *>>("headers") ?: emptyMap<Any, Any>()
                     val headers = rawHeaders.mapKeys { it.key.toString() }.mapValues { it.value.toString() } as Map<String, String>
-                    if (url != null) loadUrl(url, headers, start)
+                    if (url != null) {
+                        retried = false
+                        loadUrl(url, headers, start)
+                    }
                     result.success(null)
                 }
                 "getTracks" -> result.success(tracksJson())
@@ -216,19 +200,39 @@ class VesperPlayerView(
         loadUrl(url, headers, start)
     }
 
+    // Every new ExoPlayer needs this, or its errors never reach Dart.
+    private fun attachListener() {
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                sendEvent()
+                if (state == Player.STATE_READY) sendTracks()
+            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) { sendEvent() }
+            override fun onPlayerError(error: PlaybackException) {
+                if (!retried) {
+                    retried = true
+                    val position = player.currentPosition
+                    handler.post { loadUrl(currentUrl, currentHeaders, position) }
+                } else {
+                    val cause = error.cause?.message ?: error.message ?: "playback error"
+                    sendError("${error.errorCodeName}: $cause")
+                }
+            }
+        })
+    }
+
     private fun loadUrl(url: String, headers: Map<String, String>, startMs: Long) {
+        if (url != currentUrl) retried = false
         currentUrl = url
         currentHeaders = headers
         player.release()
         val httpFactory = DefaultHttpDataSource.Factory()
         httpFactory.setDefaultRequestProperties(headers)
+        httpFactory.setAllowCrossProtocolRedirects(true)
         val dsFactory = ParallelDataSource.Factory(httpFactory)
         val mediaSourceFactory = DefaultMediaSourceFactory(dsFactory)
         val factory = DelayRenderersFactory(context, delays)
             .setEnableDecoderFallback(true)
-        if (forceSoftware) {
-            factory.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
-        }
         player = ExoPlayer.Builder(context)
             .setRenderersFactory(factory)
             .setMediaSourceFactory(mediaSourceFactory)
@@ -236,13 +240,7 @@ class VesperPlayerView(
         playerView.player = player
         mediaSession?.release()
         mediaSession = MediaSession.Builder(context, player).build()
-        player.addListener(object : Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) {
-                sendEvent()
-                if (state == Player.STATE_READY) sendTracks()
-            }
-            override fun onIsPlayingChanged(isPlaying: Boolean) { sendEvent() }
-        })
+        attachListener()
         val item = MediaItem.fromUri(url)
         player.setMediaItem(item)
         if (startMs > 0) player.seekTo(startMs)
@@ -332,6 +330,7 @@ class VesperPlayerView(
 
     override fun dispose() {
         stopTicker()
+        handler.removeCallbacksAndMessages(null)
         events.setStreamHandler(null)
         channel.setMethodCallHandler(null)
         mediaSession?.release()

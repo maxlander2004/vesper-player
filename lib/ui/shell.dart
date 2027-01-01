@@ -93,6 +93,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     'Library',
     'Downloads',
     'Live TV',
+    'Settings',
   ];
 
   @override
@@ -127,13 +128,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               MaterialPageRoute<void>(builder: (_) => const ModulesScreen()),
             ),
           ),
-          IconButton(
-            tooltip: 'Settings',
-            icon: const Icon(Icons.settings_outlined),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
-            ),
-          ),
           // The Downloads tab has no header of its own, so its single overflow
           // menu lives here.
           if (_index == 3)
@@ -160,6 +154,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               const LibraryScreen(),
               DownloadsScreen(onBrowse: () => setState(() => _index = 1)),
               const LiveTvScreen(),
+              const SettingsScreen(embedded: true),
             ],
           ),
           // Keep the active module's WebView attached and painted: an Offstage
@@ -177,7 +172,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         ],
       ),
       bottomNavigationBar: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        // Narrow margins and small fixed-size labels so six tabs fit on one line.
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(28),
           child: BackdropFilter(
@@ -187,6 +183,14 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                 color: const Color(0x990B0C10),
                 borderRadius: BorderRadius.circular(28),
                 border: Border.all(color: Colors.white24, width: 0.5),
+              ),
+              child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1,
+              child: NavigationBarTheme(
+              data: NavigationBarTheme.of(context).copyWith(
+                labelTextStyle: const WidgetStatePropertyAll(
+                  TextStyle(fontSize: 10.5, letterSpacing: 0),
+                ),
               ),
               child: NavigationBar(
               backgroundColor: Colors.transparent,
@@ -221,7 +225,14 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                   selectedIcon: Icon(Icons.live_tv, color: Color(0xFF2EC4F1)),
                   label: 'Live',
                 ),
+                const NavigationDestination(
+                  icon: Icon(Icons.settings_outlined, color: Color(0xFFB0B3C1)),
+                  selectedIcon: Icon(Icons.settings, color: Color(0xFF2EC4F1)),
+                  label: 'Settings',
+                ),
               ],
+            ),
+            ),
             ),
           ),
         ),

@@ -281,6 +281,8 @@ jobs:
 
               override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
                   super.configureFlutterEngine(flutterEngine)
+                  // Registers the ExoPlayer view. Without this nothing plays.
+                  flutterEngine.plugins.add(VesperPlayerPlugin())
                   MethodChannel(flutterEngine.dartExecutor.binaryMessenger, pipChannel)
                       .setMethodCallHandler { call, result ->
                           when (call.method) {
@@ -394,6 +396,7 @@ jobs:
               }
           }
           EOF
+          grep -q 'plugins.add(VesperPlayerPlugin())' android/app/src/main/kotlin/com/synthetiq/vesper_player/MainActivity.kt
 
       - name: Pin package id and signing config
         run: |

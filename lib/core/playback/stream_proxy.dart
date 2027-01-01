@@ -182,81 +182,88 @@ class StreamProxy {
 
     final okStatus = response.statusCode >= 200 && response.statusCode < 300;
 
-    // Read the whole body once. Sniffing the first bytes must not consume the
-    // stream twice (single-subscription), and a playlist served under a wrong
-    // content-type label is detected from #EXTM3U rather than the label.
-    List<int> bytes = const <int>[];
-    if (okStatus && incoming.method != 'HEAD') {
-      bytes = await response.fold<List<int>>(<int>[], (all, part) {
-        all.addAll(part);
-        return all;
-      });
-      final head = utf8.decode(bytes.take(8).toList(), allowMalformed: true).trimLeft();
-      if (head.startsWith('#EXTM3U')) looksPlaylist = true;
-    }
+    incoming.response.statusCode = response.statusCode;
+    final type = response.headers.contentType;
 
-    if (looksPlaylist && okStatus && incoming.method != 'HEAD') {
-      final text = utf8.decode(bytes, allowMalformed: true);
-      if (text.trimLeft().startsWith('#EXTM3U')) {
-        final rewritten = rewriteHlsPlaylist(
-          text,
-          finalUrl.toString(),
-          (target) => _proxyUrl(sessionId, target),
+    // Look at the first few bytes only, then pass the rest along as it arrives.
+    // A whole movie must never be collected in memory before the player sees it.
+    final body = StreamIterator<List<int>>(response);
+    try {
+      final first = <int>[];
+      if (incoming.method != 'HEAD') {
+        while (first.length < 16 && await body.moveNext()) {
+          first.addAll(body.current);
+        }
+      }
+      Stream<List<int>> all() async* {
+        if (first.isNotEmpty) yield first;
+        while (await body.moveNext()) {
+          yield body.current;
+        }
+      }
+
+      final head = utf8.decode(first.take(16).toList(), allowMalformed: true);
+      looksPlaylist = looksPlaylist || head.trimLeft().startsWith('#EXTM3U');
+
+      if (looksPlaylist && okStatus && incoming.method != 'HEAD') {
+        final bytes = await all().fold<List<int>>(
+          <int>[],
+          (collected, part) => collected..addAll(part),
         );
-        final out = utf8.encode(rewritten);
-        incoming.response.statusCode = response.statusCode;
-        incoming.response.headers.set(
-          HttpHeaders.contentTypeHeader,
-          'application/vnd.apple.mpegurl; charset=utf-8',
-        );
-        incoming.response.contentLength = out.length;
-        incoming.response.add(out);
+        final text = utf8.decode(bytes, allowMalformed: true);
+        if (text.trimLeft().startsWith('#EXTM3U')) {
+          final out = utf8.encode(rewriteHlsPlaylist(
+            text,
+            finalUrl.toString(),
+            (target) => _proxyUrl(sessionId, target),
+          ));
+          incoming.response.headers.set(
+            HttpHeaders.contentTypeHeader,
+            'application/vnd.apple.mpegurl; charset=utf-8',
+          );
+          incoming.response.contentLength = out.length;
+          incoming.response.add(out);
+        } else {
+          // Not a playlist after all: forward the bytes unchanged.
+          if (type != null) {
+            incoming.response.headers.set(
+              HttpHeaders.contentTypeHeader,
+              type.toString(),
+            );
+          }
+          incoming.response.add(bytes);
+        }
         await incoming.response.close();
         return;
       }
-      // Not a playlist after all: forward the bytes unchanged.
-      incoming.response.statusCode = response.statusCode;
-      if (response.headers.contentType != null) {
+
+      if (type != null) {
         incoming.response.headers.set(
           HttpHeaders.contentTypeHeader,
-          response.headers.contentType.toString(),
+          type.toString(),
         );
       }
-      incoming.response.add(bytes);
-      await incoming.response.close();
-      return;
-    }
-
-    incoming.response.statusCode = response.statusCode;
-    final type = response.headers.contentType;
-    if (type != null) {
-      incoming.response.headers.set(
-        HttpHeaders.contentTypeHeader,
-        type.toString(),
-      );
-    }
-    for (final name in const <String>[
-      HttpHeaders.contentRangeHeader,
-      HttpHeaders.acceptRangesHeader,
-      HttpHeaders.cacheControlHeader,
-      HttpHeaders.etagHeader,
-    ]) {
-      final values = response.headers[name];
-      if (values != null && values.isNotEmpty) {
-        incoming.response.headers.set(name, values.join(', '));
+      for (final name in const <String>[
+        HttpHeaders.contentRangeHeader,
+        HttpHeaders.acceptRangesHeader,
+        HttpHeaders.cacheControlHeader,
+        HttpHeaders.etagHeader,
+      ]) {
+        final values = response.headers[name];
+        if (values != null && values.isNotEmpty) {
+          incoming.response.headers.set(name, values.join(', '));
+        }
       }
-    }
-    if (incoming.method == 'HEAD') {
-      await response.drain<void>();
+      if (response.contentLength >= 0) {
+        incoming.response.contentLength = response.contentLength;
+      }
+      if (incoming.method != 'HEAD') {
+        await incoming.response.addStream(all());
+      }
       await incoming.response.close();
-      return;
+    } finally {
+      await body.cancel();
     }
-    if (bytes.isNotEmpty) {
-      incoming.response.add(bytes);
-      await incoming.response.close();
-      return;
-    }
-    await response.pipe(incoming.response);
   }
 
   /// Frees every session and closes the listening socket.

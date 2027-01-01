@@ -287,7 +287,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
     await _preparePlayback();
     final resume = _position.inMilliseconds > 5000 ? _position.inMilliseconds : 0;
     await _controller?.load(_playUrl.isNotEmpty ? _playUrl : _source.url, headers: _playHeaders, startMs: resume);
-    if (mounted) setState(() {});
+    _restartFirstFrameWatch();
   }
 
   Future<void> _handlePlayerError(String message) async {
@@ -307,7 +307,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
           headers: _playHeaders,
           startMs: resume,
         );
-        if (mounted) setState(() {});
+        _restartFirstFrameWatch();
         return;
       }
       // All servers failed: show a clear message instead of a black screen.
@@ -500,6 +500,20 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
     });
   }
 
+  /// Each newly loaded link gets its own 15 seconds and its own retry.
+  void _restartFirstFrameWatch() {
+    _firstFrameSeen = false;
+    _noFirstFrameRetried = false;
+    _duration = Duration.zero;
+    if (mounted) {
+      setState(() {
+        _error = null;
+        _errorDetails = null;
+      });
+    }
+    _armNoFirstFrameTimer();
+  }
+
   Future<void> _handleNoFirstFrame() async {
     if (_firstFrameSeen || _error != null) return;
     if (!_noFirstFrameRetried) {
@@ -541,7 +555,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
       headers: _playHeaders,
       startMs: 0,
     );
-    if (mounted) setState(() {});
+    _restartFirstFrameWatch();
   }
 
   void _maybePrefetchNext() {
@@ -691,6 +705,24 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
               ),
             if (_buffering && _error == null)
               const Center(child: VesperLoader(size: 48)),
+            if (_toastText.isNotEmpty)
+              Positioned(
+                bottom: 140,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: Colors.black87,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(_toastText, style: const TextStyle(color: Colors.white, fontSize: 13)),
+                  ),
+                ),
+              ),
+            if (_controlsVisible && !_locked)
+              _buildControls(context),
             if (_error != null)
               Center(
                 child: Padding(
@@ -731,24 +763,6 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
                   ),
                 ),
               ),
-            if (_toastText.isNotEmpty)
-              Positioned(
-                bottom: 140,
-                left: 0,
-                right: 0,
-                child: Center(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: Colors.black87,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(_toastText, style: const TextStyle(color: Colors.white, fontSize: 13)),
-                  ),
-                ),
-              ),
-            if (_controlsVisible && !_locked)
-              _buildControls(context),
             if (_locked)
               Positioned(
                 left: 12,
@@ -839,11 +853,8 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
   }
 
   Future<void> _retry() async {
-    setState(() {
-      _error = null;
-      _errorDetails = null;
-    });
     await _controller?.load(_playUrl.isNotEmpty ? _playUrl : _source.url, headers: _playHeaders, startMs: _position.inMilliseconds);
+    _restartFirstFrameWatch();
   }
 
   String _fmt(Duration d) {
@@ -926,7 +937,10 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
                 ),
               ),
               Expanded(
-                child: Center(
+                // The spinner and the error panel use the middle of the screen.
+                child: _buffering || _error != null
+                    ? const SizedBox.shrink()
+                    : Center(
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [

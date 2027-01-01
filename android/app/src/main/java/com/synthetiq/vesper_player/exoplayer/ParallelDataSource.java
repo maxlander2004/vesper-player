@@ -238,6 +238,10 @@ public final class ParallelDataSource implements DataSource {
     @Override
     @Nullable
     public Uri getUri() {
+        // After a redirect, relative HLS/DASH links must resolve against the final address.
+        if (singleOpen && single.getUri() != null) {
+            return single.getUri();
+        }
         return dataSpec == null ? null : dataSpec.uri;
     }
 

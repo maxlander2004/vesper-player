@@ -2082,18 +2082,6 @@ class _DetailScreenState extends State<DetailScreen> {
                           ),
                         ),
                       ),
-                      const Spacer(),
-                      IconButton(
-                        icon: Icon(state.isSaved(widget.module.moduleId, widget.item.id)
-                            ? Icons.bookmark
-                            : Icons.bookmark_border),
-                        onPressed: () {},
-                      ),
-                      PopupMenuButton<String>(
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(value: 'share', child: Text('Share')),
-                        ],
-                      ),
                     ],
                   ),
                   const SizedBox(height: 6),
