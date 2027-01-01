@@ -597,8 +597,8 @@ class _DetailScreenState extends State<DetailScreen> {
       }
       if (rawSources.any(streamSourceNeedsAccount)) {
         final moduleName = moduleDisplayName(
-          (routed?.module ?? widget.module).name,
-          version: (routed?.module ?? widget.module).version,
+          widget.module.name,
+          version: widget.module.version,
         );
         showSnack(context, accountGatedMessage(moduleName));
         return;
@@ -606,8 +606,8 @@ class _DetailScreenState extends State<DetailScreen> {
       if (rawSources.isEmpty) {
         final detailTitle = _detail?.title ?? widget.item.title;
         final moduleName = moduleDisplayName(
-          (routed?.module ?? widget.module).name,
-          version: (routed?.module ?? widget.module).version,
+          widget.module.name,
+          version: widget.module.version,
         );
         showSnack(
           context,
@@ -654,7 +654,7 @@ class _DetailScreenState extends State<DetailScreen> {
       if (routedLabel != null && mounted) {
         showSnack(
           context,
-          'Using $routedLabel (plugin failed: $routedReason)',
+          'Playing from $routedLabel (plugin failed: $routedReason)',
         );
       }
       final player = NativePlayerScreen(
@@ -1012,8 +1012,8 @@ class _DetailScreenState extends State<DetailScreen> {
       if (sources.isEmpty) {
         final detailTitle = _detail?.title ?? widget.item.title;
         final moduleName = moduleDisplayName(
-          (routed?.module ?? widget.module).name,
-          version: (routed?.module ?? widget.module).version,
+          widget.module.name,
+          version: widget.module.version,
         );
         showSnack(
           context,
@@ -1220,7 +1220,7 @@ class _DetailScreenState extends State<DetailScreen> {
       if (routedLabel != null && mounted) {
         showSnack(
           context,
-          'Using $routedLabel (primary failed: $routedReason)',
+          'Playing from $routedLabel (primary failed: $routedReason)',
         );
       }
       if (!mounted) return;

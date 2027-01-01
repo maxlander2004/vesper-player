@@ -341,18 +341,33 @@ class DownloadService {
     Directory root;
     if (saved.isNotEmpty) {
       root = Directory(saved);
-    } else {
-      final base = await getApplicationDocumentsDirectory();
-      root = Directory(p.join(base.path, 'downloads'));
-    }
-    // A small test write proves the folder is really writable. Scoped storage
-    // on Android 11+ can report a path that then refuses writes.
-    try {
-      if (!await root.exists()) await root.create(recursive: true);
+      // Prove the chosen folder is really writable before any job starts. On
+      // Android 13 a path can be returned by the picker and still refuse
+      // writes, so a failed probe here must stop the job instead of being
+      // silently swapped for app storage.
+      if (!await root.exists()) {
+        try {
+          await root.create(recursive: true);
+        } catch (_) {
+          throw FileSystemException(
+            'PathAccessException: Cannot create file, path = '
+            '"${root.path}" (OS Error: Operation not permitted, errno = 1)',
+            root.path,
+          );
+        }
+      }
       final probe = File(p.join(root.path, '.vesper_write_test'));
-      await probe.writeAsString('ok');
-      if (await probe.exists()) await probe.delete();
-    } catch (_) {
+      try {
+        await probe.writeAsString('ok', flush: true);
+        if (await probe.exists()) await probe.delete();
+      } catch (_) {
+        throw FileSystemException(
+          'PathAccessException: Cannot open file, path = '
+          '"${probe.path}" (OS Error: Operation not permitted, errno = 1)',
+          probe.path,
+        );
+      }
+    } else {
       final base = await getApplicationDocumentsDirectory();
       root = Directory(p.join(base.path, 'downloads'));
       if (!await root.exists()) await root.create(recursive: true);
@@ -857,10 +872,31 @@ class DownloadService {
       final baseRoot = await downloadRoot();
       final overrideDir = (entry.directory ?? _directoryById[id] ?? '').trim();
       Directory root;
-      try {
-        root = overrideDir.isNotEmpty ? Directory(overrideDir) : baseRoot;
-        if (!await root.exists()) await root.create(recursive: true);
-      } catch (_) {
+      if (overrideDir.isNotEmpty) {
+        root = Directory(overrideDir);
+        if (!await root.exists()) {
+          try {
+            await root.create(recursive: true);
+          } catch (_) {
+            throw FileSystemException(
+              'PathAccessException: Cannot create file, path = '
+              '"${root.path}" (OS Error: Operation not permitted, errno = 1)',
+              root.path,
+            );
+          }
+        }
+        final probe = File(p.join(root.path, '.vesper_write_test'));
+        try {
+          await probe.writeAsString('ok', flush: true);
+          if (await probe.exists()) await probe.delete();
+        } catch (_) {
+          throw FileSystemException(
+            'PathAccessException: Cannot open file, path = '
+            '"${probe.path}" (OS Error: Operation not permitted, errno = 1)',
+            probe.path,
+          );
+        }
+      } else {
         root = baseRoot;
         if (!await root.exists()) await root.create(recursive: true);
       }
@@ -1156,6 +1192,19 @@ class DownloadService {
           if (token.isCancelled) {
             if (_paused.contains(id)) throw _PauseSignal();
             throw _CancelSignal();
+          }
+          // A folder that cannot be written is not a real download failure:
+          // pause the row with the folder message so the user can fix the
+          // location and resume instead of seeing a failed job.
+          if (isPermanentPathError(error)) {
+            current = current.copyWith(
+              status: 'paused',
+              error: permanentDownloadErrorMessage(error),
+              speedBps: 0,
+            );
+            await _db.updateDownload(current);
+            _changes.add(null);
+            rethrow;
           }
           // Permanent errors (permission, space, path, DRM) never retry.
           if (isPermanentDownloadError(error)) {
