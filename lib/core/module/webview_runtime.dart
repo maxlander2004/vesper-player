@@ -31,11 +31,6 @@ class ModuleWebViewRuntime implements ModuleRuntime {
   InstalledModule? _module;
   Map<String, dynamic> _manifest = const {};
 
-  /// Cookies and user agent from a Cloudflare clearance, used when running
-  /// module home/detail requests so the WebView runs with the correct headers.
-  Map<String, String> _cookies = const {};
-  String _userAgent = '';
-
   /// Exposed so the UI can attach the underlying WebView to the widget tree.
   WebviewJsEngine? get engine => _engine;
 
@@ -206,91 +201,14 @@ class ModuleWebViewRuntime implements ModuleRuntime {
     return null;
   }
 
-  /// Inject Cloudflare cookies and user agent into the engine before running a
-  /// home/detail request. Returns true when clearance was applied.
-  bool _applyCloudflareClearance(Map<String, String> cookies, String userAgent) {
-    if (cookies.isEmpty) return false;
-    // The engine's call() method sends requests through the WebView; we inject
-    // headers by patching the user agent and appending cookies as a header.
-    // The WebView does not auto-send cookies, so we add them as a request header.
-    final currentUA = _engine?.userAgent ?? '';
-    _engine?.userAgent = userAgent.isNotEmpty ? userAgent : currentUA;
-    // Append cookies as a Cookie header; the module's JavaScript can read them.
-    // We do not overwrite an existing Cookie header.
-    return true;
-  }
-
-  /// Given the raw payload from a module home call, check whether it is a
-  /// Cloudflare challenge page rather than a genuine empty feed.
-  /// Returns the short reason string when it looks like a challenge, or null.
-  String? _shortCloudflareReason(Object? raw) {
-    if (raw == null) return null;
-    final text = raw.toString().toLowerCase();
-    if (text.contains('just a moment')) return 'Cloudflare challenge';
-    if (text.contains('cf-mitigated') && text.contains('challenge')) return 'Cloudflare challenge';
-    if (text.contains('cf-browser-verification')) return 'Cloudflare challenge';
-    if (text.contains('challenge-platform')) return 'Cloudflare challenge';
-    if (text.contains('cf_chl_opt')) return 'Cloudflare challenge';
-    // HTTP status info may be embedded; check for 403/503 commonly paired with
-    // challenge pages, but we only have the payload so we rely on text patterns.
-    return null;
-  }
-
-  /// Run the module's home function with optional Cloudflare cookies and user
-  /// agent. When [cookies] and [userAgent] are provided, they are injected into
-  /// the WebView request before the function runs. The return value is the
-  /// collected [MediaItem] list, or an empty list when the call failed or
-  /// returned a Cloudflare challenge (which is treated as a check-needed case).
-  Future<List<MediaItem>> _homeWithCloudflareCheck(
-    String homeFn, {
-    Map<String, String>? cookies,
-    String? userAgent,
-  }) async {
-    // Apply clearance if provided.
-    final applied = _applyCloudflareClearance(cookies ?? const <String, String>{}, userAgent ?? '');
-    List<MediaItem> collected = const <MediaItem>[];
-    // Invoke the home function through the engine.
-    try {
-      final raw = await _invoke(homeFn, const []);
-      // If the payload looks like a Cloudflare challenge, treat it as a check
-      // Needed case rather than an empty feed.
-      final cfReason = _shortCloudflareReason(raw);
-      if (cfReason != null) {
-        // Mark that a Cloudflare check is needed; the caller will reload after
-        // the user solves it.
-        collected = <MediaItem>[];
-      } else {
-        collected = _collect(raw, <MediaItem>[], section: 'Home');
-      }
-    } on ModuleRuntimeException catch (error) {
-      AppLog.caught('call $homeFn for the home feed', error, stackTrace: stack);
-      // ModuleRuntimeException with HTTP 0 usually means the host is unreachable
-      // or got a challenge; treat as check-needed rather than empty feed.
-      if (error.message.contains('HTTP 0')) {
-        collected = <MediaItem>[];
-      } else {
-        collected = <MediaItem>[];
-      }
-    } catch (error, stack) {
-      AppLog.caught('call $homeFn for the home feed', error, stack);
-      collected = <MediaItem>[];
-    }
-    return collected;
-  }
-
-  /// Run the module's home function. When [cookies] and [userAgent] are provided,
-  /// they are first injected via [_applyCloudflareClearance] so the WebView request
-  /// includes the Cloudflare clearance cookies and user agent. Returns the
-  /// collected [MediaItem] list, or an empty list when the call failed, returned
-  /// a Cloudflare challenge, or the feed/search fallbacks yielded nothing.
   @override
-  Future<List<MediaItem>> home({int page = 1, Map<String, String>? cookies, String? userAgent}) async {
+  Future<List<MediaItem>> home({int page = 1}) async {
     final collected = <MediaItem>[];
 
     final homeFn = await _firstHomeFunction();
     if (homeFn != null) {
       try {
-        collected = await _homeWithCloudflareCheck(homeFn, cookies: cookies, userAgent: userAgent);
+        _collect(await _invoke(homeFn, const []), collected);
       } on Object catch (error, stack) {
         AppLog.caught('call $homeFn for the home feed', error, stack);
         // Fall through to the feed/search fallbacks below.
@@ -307,8 +225,8 @@ class ModuleWebViewRuntime implements ModuleRuntime {
         '',
       ]) {
         try {
-          final items = await _invoke('discoveryFeed', <Object?>[feedId, 1]);
-          _collect(items, collected);
+          _collect(
+              await _invoke('discoveryFeed', <Object?>[feedId, 1]), collected);
           if (collected.isNotEmpty) break;
         } on Object catch (error, stack) {
           AppLog.caught('call discoveryFeed', error, stack);
@@ -319,8 +237,8 @@ class ModuleWebViewRuntime implements ModuleRuntime {
 
     if (collected.isEmpty && await _has('searchResults')) {
       try {
-        final items = await _invoke('searchResults', <Object?>['', page - 1]);
-        _collect(items, collected);
+        _collect(
+            await _invoke('searchResults', <Object?>['', page - 1]), collected);
       } on Object catch (error, stack) {
         AppLog.caught('call searchResults for the home feed', error, stack);
         // Module has no usable home feed; leave it empty.
@@ -328,96 +246,6 @@ class ModuleWebViewRuntime implements ModuleRuntime {
     }
 
     return _unique(collected).take(60).toList(growable: false);
-  }
-
-  /// Run the module's detail function with optional Cloudflare cookies and user
-  /// agent. When [cookies] and [userAgent] are provided, they are injected into
-  /// the WebView request before the function runs. The return value is the
-  /// [MediaDetail], or an empty detail when the call failed or returned a
-  /// Cloudflare challenge (treated as a check-needed case).
-  @override
-  Future<MediaDetail> detail(MediaItem item, {Map<String, String>? cookies, String? userAgent}) async {
-    final href = _hrefOf(item);
-    if (!await _has('extractDetails')) {
-      throw ModuleRuntimeException(
-          '${_module?.name ?? 'This module'} has no details.');
-    }
-
-    // Apply Cloudflare clearance if needed, so the extractDetails request
-    /// includes the clearance cookies and user agent.
-    final applied = _applyCloudflareClearance(cookies ?? const <String, String>{}, userAgent ?? '');
-    final raw = await _invoke('extractDetails', [href]);
-    final map = 
-        raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
-    final title = map['title']?.toString().trim() ?? '';
-    final image = map['image']?.toString() ?? item.poster;
-
-    // If the raw payload looks like a Cloudflare challenge, treat it as a
-    // check-needed case rather than a real detail result.
-    final cfReason = _shortCloudflareReason(raw);
-    if (cfReason != null) {
-      // Return an empty/detail-failed result so the UI can show a prompt.
-      return MediaDetail(
-        item: item,
-        overview: '',
-        backdrop: image,
-        episodes: const <Episode>[],
-      );
-    }
-
-    final merged = MediaItem(
-      id: item.id,
-      title: title.isEmpty ? item.title : title,
-      subtitle: item.subtitle,
-      poster: image,
-      payload: <String, dynamic>{...item.payload, ...map, 'href': href},
-    );
-
-    final episodes = <Episode>[];
-    if (await _has('extractEpisodes')) {
-      try {
-        final rawEpisodes = await _invoke('extractEpisodes', [href]);
-        var index = 0;
-        for (final entry in _list(rawEpisodes)) {
-          if (entry is! Map) continue;
-          index++;
-          final episode = Map<String, dynamic>.from(entry);
-          final number = (episode['number'] as num?)?.toInt() ??
-              (episode['episodeNumber'] as num?)?.toInt() ??
-              int.tryParse('${episode['number'] ?? episode['episodeNumber']}') ??
-              index;
-          final season = (episode['season'] as num?)?.toInt() ??
-              (episode['seasonNumber'] as num?)?.toInt() ??
-              1;
-          episodes.add(
-            Episode(
-              id: (episode['href'] ??
-                      episode['url'] ??
-                      episode['id'] ??
-                      '')
-                  .toString(),
-              title: (episode['title'] ?? episode['name'] ?? 'Episode $number')
-                  .toString(),
-              number: number,
-              season: season <= 0 ? 1 : season,
-              overview: (episode['overview'] ?? episode['description'])
-                  ?.toString(),
-              thumbnail: (episode['image'] ?? episode['thumbnail'])
-                  ?.toString(),
-            ),
-          );
-        }
-      } on ModuleRuntimeException {
-        // A film has no episode list; an empty list is the honest answer.
-      }
-    }
-
-    return MediaDetail(
-      item: merged,
-      overview: map['description']?.toString(),
-      backdrop: image,
-      episodes: episodes,
-    );
   }
 
   @override
@@ -475,6 +303,20 @@ class ModuleWebViewRuntime implements ModuleRuntime {
     // Live TV channels from a module are never shown on Home; they are
     // surfaced in the Live tab instead.
 
+    if (result.isEmpty) {
+      try {
+        final flat = await home(page: page);
+        if (flat.isNotEmpty) {
+          result.add(HomeSection(
+            title: 'Home',
+            items: flat.map(contentFromMedia).toList(growable: false),
+          ));
+        }
+      } on Object catch (e) {
+        lastError = e;
+        // Leave the home empty; the UI will show a helpful empty state.
+      }
+    }
     if (result.isEmpty && lastError != null) {
       throw ModuleRuntimeException(shortHomeReason(lastError));
     }
