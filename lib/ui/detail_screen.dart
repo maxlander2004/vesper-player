@@ -385,11 +385,13 @@ class _DetailScreenState extends State<DetailScreen> {
   /// A module may report a movie as a series with one episode. Keep it a
   /// movie in that case and show its real runtime instead of "1 episode".
   bool _isMovieDetail(MediaDetail detail) {
-    final isMovie = widget.module.contentType.toLowerCase() == 'movie' ||
+    final isByType = widget.module.contentType.toLowerCase() == 'movie' ||
         (_payloadType(detail.item)?.toLowerCase() == 'movie');
-    // A film is never a series: ignore any episode list the module attached.
-    return isMovie;
-  }
+    // If the module returned episodes, it's a series regardless of type.
+    final hasEpisodes = detail.episodes.isNotEmpty;
+    // Only treat as movie if type says movie AND no episodes returned.
+    return isByType && !hasEpisodes;
+}
 
   String _detailCountText(MediaDetail detail) {
     final isMovie = widget.module.contentType.toLowerCase() == 'movie' ||
@@ -2075,7 +2077,7 @@ class _DetailScreenState extends State<DetailScreen> {
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
-                          widget.module.name,
+                          moduleDisplayName(widget.module.name),
                           style: TextStyle(
                             fontSize: 11,
                             color: Theme.of(context).colorScheme.onPrimaryContainer,
@@ -2427,7 +2429,7 @@ class _DetailScreenState extends State<DetailScreen> {
                     Text(
                       [
                         if (detail?.year != null) '${detail?.year}',
-                        widget.module.name,
+                        moduleDisplayName(widget.module.name),
                         if (detail != null)
                           _detailCountText(detail!),
                       ].join('  ·  '),
