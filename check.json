@@ -1,20 +1,11 @@
 {
-  "version": "0.5.75",
-  "build": 10845,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.75/Vesper-Player-v0.5.75.apk",
-  "sha256": "bea94163b1017b2d1c38038fb2bb4fda834e63939e873a899e23aec108884a14",
-  "sizeBytes": 169671242,
+  "version": "0.5.76",
+  "build": 10846,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.76/Vesper-Player-v0.5.76.apk",
+  "sha256": "9886deb70a328f54243e120280fc77417b35b3cbafdf37f117cbf75a3182a084",
+  "sizeBytes": 169671241,
   "changelog": [
-    "fix: add missing comma on the About screen",
-    "revert: remove unfinished Cloudflare changes that stopped the app compiling",
-    "Bump version to 0.5.75+10845 and update About screen",
-    "Merge main into fix/playback-and-ui",
-    "fix: register ExoPlayer plugin in release builds, playback fixes, Settings tab",
-    "Add test for solveSite path: saved clearance first, visible check page fallback, error when unsolvable",
-    "Bump version to 0.5.74+10844 and update About screen",
-    "Fix Cloudflare solveSite: reuse saved clearance, open visible check page on failure, send cookies/user agent on retry",
-    "Bump version to 0.5.73+10843 and add version to About screen",
-    "Fix Cloudflare clearance for module Home and detail pages",
-    "fix: pass all headers to ExoPlayer instead of overwriting one at a time"
+    "feat: show the Cloudflare check page when a module request is blocked; 0.5.76",
+    "Refresh check.json for v0.5.75 [skip ci]"
   ]
 }
