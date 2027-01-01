@@ -267,7 +267,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
     final headers = source.headers;
     final rawUrl = source.url;
     final path = Uri.tryParse(rawUrl)?.path.toLowerCase() ?? '';
-    final isHls = widget.source.isHls || path.endsWith('.m3u8');
+    final isHls = source.isHls || path.endsWith('.m3u8');
     if (headers.isEmpty && !isHls) {
       _playUrl = rawUrl;
       _playHeaders = headers;
@@ -525,7 +525,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
     }
   }
 
-  void _tryNextSource() {
+  Future<void> _tryNextSource() async {
     final keys = _sources.map(streamSourceKey).toList(growable: false);
     final next = nextSourceIndex(_sourceIndex, keys, _failedSourceKeys);
     if (next == null) {
@@ -535,12 +535,12 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
     _failedSourceKeys.add(streamSourceKey(_source));
     _sourceIndex = next;
     _source = _sources[next];
-    unawaited(_preparePlayback());
-    unawaited(_controller?.load(
+    await _preparePlayback();
+    await _controller?.load(
       _playUrl.isNotEmpty ? _playUrl : _source.url,
       headers: _playHeaders,
       startMs: 0,
-    ) ?? Future.value());
+    );
     if (mounted) setState(() {});
   }
 
@@ -1113,12 +1113,12 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
                     return Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                       child: InkWell(
-                        onTap: () {
+                        onTap: () async {
                           Navigator.pop(ctx);
                           _currentEpisodeIndex = i;
                           _currentEpisode = ep;
-                          unawaited(_preparePlayback());
-                          unawaited(_controller?.load(_playUrl.isNotEmpty ? _playUrl : _source.url, headers: _playHeaders, startMs: 0) ?? Future.value());
+                          await _preparePlayback();
+                          await _controller?.load(_playUrl.isNotEmpty ? _playUrl : _source.url, headers: _playHeaders, startMs: 0);
                           if (mounted) setState(() {});
                         },
                         child: Container(

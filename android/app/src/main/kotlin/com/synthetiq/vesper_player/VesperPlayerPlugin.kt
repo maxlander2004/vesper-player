@@ -221,7 +221,7 @@ class VesperPlayerView(
         currentHeaders = headers
         player.release()
         val httpFactory = DefaultHttpDataSource.Factory()
-        for ((k, v) in headers) httpFactory.setDefaultRequestProperties(mapOf(k to v))
+        httpFactory.setDefaultRequestProperties(headers)
         val dsFactory = ParallelDataSource.Factory(httpFactory)
         val mediaSourceFactory = DefaultMediaSourceFactory(dsFactory)
         val factory = DelayRenderersFactory(context, delays)
