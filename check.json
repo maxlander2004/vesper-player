@@ -1,11 +1,11 @@
 {
-  "version": "0.5.68",
-  "build": 10838,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.68/Vesper-Player-v0.5.68.apk",
-  "sha256": "12e7ab824b90cf98b1d5958f728d41caef1829484c83286879fc74d97d2db3a4",
-  "sizeBytes": 170424749,
+  "version": "0.5.69",
+  "build": 10839,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.69/Vesper-Player-v0.5.69.apk",
+  "sha256": "ce9e9f53f6b46722b82ccce40fca4ba4bc8bf91ec6807dff85b85fa9dffe1924",
+  "sizeBytes": 170424745,
   "changelog": [
-    "Fix: pass module headers to native player even through StreamProxy path",
-    "Refresh check.json for v0.5.67 [skip ci]"
+    "chore: bump version to 0.5.69+10839\\n\\nBump pubspec.yaml version to 0.5.69+10839\\n\\nCo-Authored-By: Freebuff <noreply@freebuff.com>",
+    "Refresh check.json for v0.5.68 [skip ci]"
   ]
 }
