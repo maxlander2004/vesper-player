@@ -16,6 +16,14 @@ const String kModuleSigningPublicKeyX =
 const String kModuleSigningPublicKeyY =
     '-AI5LjTt8RR7WVzmB5Stg_usa_DAefxeZaxNN51jit0';
 
+/// Pinned ECDSA P-256 public key of the max-modules repository
+/// (maxlander2004/max-modules). Modules published there are signed with
+/// the matching private key.
+const String kMaxModulesPublicKeyX =
+    '3fpKBjGpzEAbruobcjtF52l05_P1FVtRxzD7jWqfdPQ';
+const String kMaxModulesPublicKeyY =
+    'Nc5f8bxRZ7xG4BXU831iViwtb1_mjm_YTFt_p6M0xrQ';
+
 /// Pinned ECDSA P-256 public key of the Vesper providers repository
 /// (maxlander2004/vesper-providers). Modules published there are signed with
 /// the matching private key, which lives only with the publisher.
@@ -50,11 +58,11 @@ bool verifyModuleSignature(CatalogueModule module) {
   if (signature == null || signature.trim().isEmpty) return false;
   if ((module.release.sha256 ?? '').trim().isEmpty) return false;
   final message = moduleSignatureMessage(module);
-  // Accept modules signed by either the official Synthetiq catalogue key or
-  // the Vesper providers repository key.
+  // Accept modules signed by any of the three trusted catalogue keys.
   for (final (x, y) in const <(String, String)>[
     (kModuleSigningPublicKeyX, kModuleSigningPublicKeyY),
     (kVesperProvidersPublicKeyX, kVesperProvidersPublicKeyY),
+    (kMaxModulesPublicKeyX, kMaxModulesPublicKeyY),
   ]) {
     if (verifyP256Signature(
       message: message,

@@ -1321,7 +1321,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   ) async {
     final rawUrl = await _torrentPlaybackUrl(source);
     if (source.isTorrent) {
-      return (url: rawUrl, headers: const <String, String>{});
+      return (url: rawUrl, headers: playbackHeaders(source.headers, rawUrl));
     }
     final headers = playbackHeaders(source.headers, rawUrl);
     final path = Uri.tryParse(rawUrl)?.path.toLowerCase() ?? '';

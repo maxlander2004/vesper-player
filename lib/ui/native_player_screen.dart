@@ -75,7 +75,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
   String? _dualAudioPath;
   String? _dualAudioModule;
   bool _usingDualAudio = false;
-  Map<String, String> _playHeaders = const <String, String>{};
+  Map<String, String> _playHeaders = {};
   StreamSubscription<Map<String, dynamic>>? _sub;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
