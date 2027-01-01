@@ -1281,7 +1281,12 @@ class ModuleWebViewRuntime implements ModuleRuntime {
   String _hrefOf(MediaItem item) {
     final href = item.payload['href'] ?? item.payload['url'];
     final text = href?.toString() ?? '';
-    return text.isNotEmpty ? text : item.id;
+    if (text.isNotEmpty) return text;
+    // If item.id looks like a URL (starts with http:// or https://), use it.
+    final id = item.id;
+    if (id.startsWith('http://') || id.startsWith('https://')) return id;
+    // Otherwise, return empty string so the module can use title/year lookup.
+    return '';
   }
 
   String _typeOf(Object? declared, String url) {
