@@ -176,16 +176,31 @@ class StreamProxy {
         : uri.resolveUri(response.redirects.last.location);
     final contentType = response.headers.contentType?.mimeType.toLowerCase() ?? '';
     final path = finalUrl.path.toLowerCase();
-    final looksPlaylist = contentType.contains('mpegurl') ||
+    var looksPlaylist = contentType.contains('mpegurl') ||
         path.endsWith('.m3u8') ||
         uri.path.toLowerCase().endsWith('.m3u8');
 
     final okStatus = response.statusCode >= 200 && response.statusCode < 300;
+
+    // Sniff the first bytes: some CDNs serve an HLS playlist under an
+    // image/jpeg or text/html label. Trust #EXTM3U, not the label.
+    List<int>? peeked;
+    if (okStatus && incoming.method != 'HEAD' && !looksPlaylist) {
+      try {
+        peeked = await response.first;
+        final head = utf8.decode(peeked.take(8).toList(), allowMalformed: true).trimLeft();
+        if (head.startsWith('#EXTM3U')) looksPlaylist = true;
+      } catch (_) {
+        peeked = const <int>[];
+      }
+    }
+
     if (looksPlaylist && okStatus && incoming.method != 'HEAD') {
-      final bytes = await response.fold<List<int>>(<int>[], (all, part) {
+      final rest = await response.fold<List<int>>(<int>[], (all, part) {
         all.addAll(part);
         return all;
       });
+      final bytes = peeked == null ? rest : <int>[...peeked, ...rest];
       final text = utf8.decode(bytes, allowMalformed: true);
       if (text.trimLeft().startsWith('#EXTM3U')) {
         final rewritten = rewriteHlsPlaylist(
@@ -214,6 +229,20 @@ class StreamProxy {
       }
       incoming.response.add(bytes);
       await incoming.response.close();
+      return;
+    }
+
+    if (peeked != null && peeked.isNotEmpty) {
+      incoming.response.statusCode = response.statusCode;
+      final type = response.headers.contentType;
+      if (type != null) {
+        incoming.response.headers.set(
+          HttpHeaders.contentTypeHeader,
+          type.toString(),
+        );
+      }
+      incoming.response.add(peeked);
+      await response.pipe(incoming.response);
       return;
     }
 

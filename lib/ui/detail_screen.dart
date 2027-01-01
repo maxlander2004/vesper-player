@@ -77,6 +77,9 @@ class _DetailScreenState extends State<DetailScreen> {
   int _rangeIndex = 0;
   bool _overviewExpanded = false;
   String? _dragAnchorId;
+  bool _externalEpisodes = false;
+  String _audioValue = 'Original Audio';
+  List<String> get _audioOptions => const ['Original Audio'];
 
   @override
   void initState() {
@@ -384,7 +387,8 @@ class _DetailScreenState extends State<DetailScreen> {
   bool _isMovieDetail(MediaDetail detail) {
     final isMovie = widget.module.contentType.toLowerCase() == 'movie' ||
         (_payloadType(detail.item)?.toLowerCase() == 'movie');
-    return isMovie && detail.episodes.length <= 1;
+    // A film is never a series: ignore any episode list the module attached.
+    return isMovie;
   }
 
   String _detailCountText(MediaDetail detail) {
@@ -539,7 +543,8 @@ class _DetailScreenState extends State<DetailScreen> {
       String? routedLabel;
       String? routedReason;
       RoutedSources? routed;
-      Episode? playEpisode = episode;
+      final isMovie = _detail != null && _isMovieDetail(_detail!);
+      Episode? playEpisode = isMovie ? null : episode;
       var stillTimer = Timer(const Duration(seconds: 12), () {
         if (mounted && _busy) setState(() => _busyLabel = 'Still trying…');
       });
@@ -664,9 +669,9 @@ class _DetailScreenState extends State<DetailScreen> {
         source: picked,
         sources: sources,
         sourceIndex: sources.indexOf(picked),
-        episodes: playModule.moduleId == widget.module.moduleId
-            ? _detail?.episodes
-            : null,
+        episodes: (isMovie || playModule.moduleId != widget.module.moduleId)
+            ? null
+            : _detail?.episodes,
         episodeIndex:
             playModule.moduleId == widget.module.moduleId ? epIndex : null,
       );
@@ -1880,11 +1885,17 @@ class _DetailScreenState extends State<DetailScreen> {
 
   Widget _buildV2Body(
       BuildContext context, AppState state, MediaDetail detail) {
+    return _buildVegaBody(context, state, detail);
+  }
+
+  Widget _buildVegaBody(
+      BuildContext context, AppState state, MediaDetail detail) {
     final visible = _visibleEpisodes(detail);
     final seasonEps = _seasonEpisodes(_selectedSeason);
     final rangeLabels = _rangeLabels(seasonEps);
+    final isMovie = _isMovieDetail(detail);
+    final showEpisodes = !isMovie && detail.episodes.isNotEmpty;
 
-    // play label with progress
     String playLabel = 'Play';
     final cw = state.continueWatching
         .where((e) =>
@@ -1895,7 +1906,7 @@ class _DetailScreenState extends State<DetailScreen> {
       final s = e.season ?? 1;
       final n = e.episodeNumber ?? 1;
       playLabel = 'Continue S${s}E${n.toString().padLeft(2, '0')}';
-    } else if (detail.episodes.isNotEmpty && !_isMovieDetail(detail)) {
+    } else if (detail.episodes.isNotEmpty && !isMovie) {
       final first = detail.episodes.first;
       final s = first.season <= 0 ? 1 : first.season;
       final n = first.number > 0 ? first.number : 1;
@@ -1906,6 +1917,12 @@ class _DetailScreenState extends State<DetailScreen> {
         visible.where((e) => !_isUnavailable(e)).toList();
     final allSelected = allVisibleAvailable.isNotEmpty &&
         allVisibleAvailable.every((e) => _selectedEpisodeIds.contains(e.id));
+
+    final payload = _payloadMap(detail.item);
+    final rating = _ratingText(payload);
+    final chips = _infoChips(detail, payload);
+    final cast = _castList(payload);
+    final awards = _awardsLine(payload);
 
     return CustomScrollView(
       slivers: [
@@ -1925,40 +1942,12 @@ class _DetailScreenState extends State<DetailScreen> {
                 onPressed: () => _selectAllVisible(visible),
                 child: Text(allSelected ? 'Deselect all' : 'Select all'),
               ),
-              PopupMenuButton<String>(
-                onSelected: (v) {
-                  switch (v) {
-                    case 'range':
-                      _selectRangeDialog(visible);
-                      break;
-                    case 'unwatched':
-                      _selectNotDownloaded(visible);
-                      break;
-                    case 'notDownloaded':
-                      _selectNotDownloaded(visible);
-                      break;
-                    case 'invert':
-                      _invertVisible(visible);
-                      break;
-                  }
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'range', child: Text('Select range…')),
-                  PopupMenuItem(
-                      value: 'unwatched', child: Text('Select unwatched')),
-                  PopupMenuItem(
-                      value: 'notDownloaded',
-                      child: Text('Select not downloaded')),
-                  PopupMenuItem(
-                      value: 'invert', child: Text('Invert selection')),
-                ],
-              ),
             ],
           ),
-        // header
+        // Full-bleed backdrop
         SliverToBoxAdapter(
           child: SizedBox(
-            height: 200,
+            height: 300,
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -1971,322 +1960,403 @@ class _DetailScreenState extends State<DetailScreen> {
                 else
                   _placeholder(),
                 Container(
-                  decoration: BoxDecoration(
+                  decoration: const BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.transparent,
-                        Theme.of(context)
-                            .colorScheme
-                            .scrim
-                            .withValues(alpha: 0.87),
-                      ],
+                      colors: [Colors.transparent, Colors.black],
                     ),
                   ),
                 ),
-              ],
-            ),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  detail.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  [
-                    if (detail.year != null) '${detail.year}',
-                    widget.module.name,
-                    _detailCountText(detail),
-                  ].join('  ·  '),
-                  style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6), fontSize: 12.5),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (detail.overview != null && detail.overview!.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    detail.overview!,
-                    maxLines: _overviewExpanded ? null : 3,
-                    overflow: _overviewExpanded
-                        ? TextOverflow.visible
-                        : TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7),
-                      height: 1.45,
-                      fontSize: 13.5,
-                    ),
-                  ),
-                  GestureDetector(
-                    onTap: () =>
-                        setState(() => _overviewExpanded = !_overviewExpanded),
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Text(
-                        _overviewExpanded ? 'Less' : 'More',
-                        style: TextStyle(
-                            color: Theme.of(context).colorScheme.primary, fontSize: 12.5),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Semantics(
-                    label: 'Play',
-                    button: true,
-                    child: FilledButton.icon(
-                      onPressed: _busy
-                          ? null
-                          : () => _play(detail.episodes.isEmpty
-                              ? null
-                              : detail.episodes.first),
-                      icon: const Icon(Icons.play_arrow),
-                      label: Text(playLabel, overflow: TextOverflow.ellipsis),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  onPressed: _busy ? null : _downloadAll,
-                  icon: const Icon(Icons.download_outlined),
-                  label: const Text('Download'),
-                ),
-                if (_images.isNotEmpty) ...[
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    onPressed: _busy
-                        ? null
-                        : () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => ImageReaderScreen(
-                                  title: widget.item.title,
-                                  images: _images,
-                                ),
-                              ),
-                            ),
-                    icon: const Icon(Icons.menu_book_outlined),
-                    label: const Text('Read'),
-                  ),
-                ],
-                const SizedBox(width: 4),
-                IconButton(
-                  tooltip: 'Select episodes',
-                  icon: Icon(_selectionMode ? Icons.close : Icons.checklist),
-                  onPressed: _toggleSelectMode,
-                ),
-              ],
-            ),
-          ),
-        ),
-        // season chips
-        if (_seasons.length > 1 || _seasonEpisodes(_selectedSeason).length > 50)
-          SliverToBoxAdapter(
-            child: SizedBox(
-              height: 44,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                itemCount: _seasons.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 8),
-                itemBuilder: (ctx, i) {
-                  final s = _seasons[i];
-                  final selected = s == _selectedSeason;
-                  return ChoiceChip(
-                    label: Text('Season $s'),
-                    selected: selected,
-                    onSelected: (_) => setState(() {
-                      _selectedSeason = s;
-                      _rangeIndex = 0;
-                      _dragAnchorId = null;
-                    }),
-                  );
-                },
-              ),
-            ),
-          ),
-        // range chips
-        if (_hasRanges(seasonEps))
-          SliverToBoxAdapter(
-            child: SizedBox(
-              height: 40,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                itemCount: rangeLabels.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 8),
-                itemBuilder: (ctx, i) {
-                  return ChoiceChip(
-                    label: Text(rangeLabels[i]),
-                    selected: i == _rangeIndex,
-                    onSelected: (_) => setState(() => _rangeIndex = i),
-                  );
-                },
-              ),
-            ),
-          ),
-        // episode list
-        SliverList.builder(
-          itemCount: visible.length,
-          itemBuilder: (ctx, i) {
-            final episode = visible[i];
-            final fallbackNumber = i + 1 + (_rangeIndex * 50);
-            final numLabel = _episodeNumberLabel(episode, fallbackNumber);
-            final title = _displayTitle(episode, fallbackNumber);
-            final titleText = title.startsWith('Episode ')
-                ? title
-                : '$numLabel. $title';
-            final entry = _downloadEntryFor(episode);
-            final unavailable = _isUnavailable(episode);
-
-            return Opacity(
-              opacity: unavailable ? 0.5 : 1.0,
-              child: ListTile(
-                leading: _selectionMode
-                    ? Checkbox(
-                        value: _selectedEpisodeIds.contains(episode.id) ||
-                            unavailable,
-                        onChanged: unavailable
-                            ? null
-                            : (v) {
-                                setState(() {
-                                  if (v == true) {
-                                    _selectedEpisodeIds.add(episode.id);
-                                  } else {
-                                    _selectedEpisodeIds.remove(episode.id);
-                                  }
-                                  _dragAnchorId = episode.id;
-                                });
-                              },
-                      )
-                    : SizedBox(
-                        width: 40,
-                        child: Center(
-                          child: Container(
-                            width: 32,
-                            alignment: Alignment.center,
-                            child: Text(
-                              numLabel,
-                              style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.38)),
-                            ),
+                Positioned(
+                  left: 16,
+                  right: 16,
+                  bottom: 16,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          detail.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
-                title: Text(
-                  titleText,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                      if (rating != null) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          rating,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
-                subtitle: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      _episodeStatus(entry),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: entry?.status == 'done'
-                            ? Theme.of(context).colorScheme.tertiary
-                            : entry?.status == 'failed'
-                                ? Theme.of(context).colorScheme.error
-                                : Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
-                      ),
+              ],
+            ),
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (chips.isNotEmpty)
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final c in chips)
+                        Chip(
+                          label: Text(c),
+                          backgroundColor:
+                              Theme.of(context).colorScheme.surfaceContainerHighest,
+                        ),
+                    ],
+                  ),
+                if (awards != null && awards.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    awards,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7),
+                      fontSize: 12.5,
                     ),
-                    if (episode.overview != null &&
-                        episode.overview!.isNotEmpty)
+                  ),
+                ],
+                if (cast.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    'Cast',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final name in cast)
+                        Chip(
+                          label: Text(name),
+                          backgroundColor: Colors.primaries[
+                              name.hashCode.abs() % Colors.primaries.length],
+                          labelStyle: const TextStyle(color: Colors.white),
+                        ),
+                    ],
+                  ),
+                ],
+                if (detail.overview != null && detail.overview!.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
                       Text(
-                        episode.overview!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            fontSize: 11, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.38)),
-                      ),
-                  ],
-                ),
-                trailing: _selectionMode
-                    ? null
-                    : Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            tooltip: 'Download',
-                            icon: Icon(
-                              entry == null
-                                  ? Icons.download_outlined
-                                  : entry.status == 'done'
-                                      ? Icons.check_circle
-                                      : Icons.downloading,
-                              size: 20,
+                        'Synopsis',
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
                             ),
-                            onPressed: _busy
-                              ? null
-                              : () => _downloadEpisode(episode),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.primaryContainer,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          widget.module.name,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Theme.of(context).colorScheme.onPrimaryContainer,
                           ),
-                          IconButton(
-                            tooltip: 'Play',
-                            icon:
-                                const Icon(Icons.play_circle_outline, size: 20),
-                            onPressed: (_busy || _hasStream == false)
-                                ? null
-                                : () => _play(episode),
-                          ),
+                        ),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        icon: Icon(state.isSaved(widget.module.moduleId, widget.item.id)
+                            ? Icons.bookmark
+                            : Icons.bookmark_border),
+                        onPressed: () {},
+                      ),
+                      PopupMenuButton<String>(
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(value: 'share', child: Text('Share')),
                         ],
                       ),
-                onTap: _busy
-                    ? null
-                    : _selectionMode
-                        ? (unavailable
-                            ? null
-                            : () => setState(() {
-                                  if (_selectedEpisodeIds
-                                      .contains(episode.id)) {
-                                    _selectedEpisodeIds.remove(episode.id);
-                                  } else {
-                                    _selectedEpisodeIds.add(episode.id);
-                                  }
-                                  _dragAnchorId = episode.id;
-                                }))
-                        : () => _play(episode),
-                onLongPress: () {
-                  if (!_selectionMode) {
-                    setState(() {
-                      _selectionMode = true;
-                      if (!unavailable) _selectedEpisodeIds.add(episode.id);
-                      _dragAnchorId = episode.id;
-                    });
-                  } else {
-                    _selectToHere(episode, visible);
-                  }
-                },
-              ),
-            );
-          },
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      detail.overview!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.8),
+                        height: 1.45,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                  ),
+                ],
+                if (showEpisodes) ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Text(
+                        'Episodes',
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                      ),
+                      const Spacer(),
+                      OutlinedButton(
+                        onPressed: () => setState(() => _externalEpisodes = !_externalEpisodes),
+                        child: Text('External'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          value: _audioValue,
+                          decoration: const InputDecoration(labelText: 'Audio'),
+                          items: _audioOptions
+                              .map((a) => DropdownMenuItem(value: a, child: Text(a)))
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) setState(() => _audioValue = v);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: DropdownButtonFormField<int>(
+                          value: _selectedSeason,
+                          decoration: const InputDecoration(labelText: 'Season'),
+                          items: _seasons
+                              .map((s) => DropdownMenuItem(value: s, child: Text('Season $s')))
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) setState(() {
+                              _selectedSeason = v;
+                              _rangeIndex = 0;
+                            });
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_seasons.length > 1 || _hasRanges(seasonEps)) ...[
+                    const SizedBox(height: 8),
+                  ],
+                ],
+              ],
+            ),
+          ),
         ),
-        const SliverToBoxAdapter(child: SizedBox(height: 24)),
+        if (showEpisodes) ...[
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: Row(
+                children: [
+                  FilledButton.icon(
+                    onPressed: _busy ? null : _downloadAll,
+                    icon: const Icon(Icons.download),
+                    label: const Text('Download all'),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    onPressed: _toggleSelectMode,
+                    icon: Icon(_selectionMode ? Icons.close : Icons.checklist),
+                    label: Text(_selectionMode ? 'Cancel' : 'Select'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+        if (showEpisodes)
+          SliverList.builder(
+            itemCount: visible.length,
+            itemBuilder: (ctx, i) {
+              final episode = visible[i];
+              final fallbackNumber = i + 1 + (_rangeIndex * 50);
+              final numLabel = _episodeNumberLabel(episode, fallbackNumber);
+              final title = _displayTitle(episode, fallbackNumber);
+              final entry = _downloadEntryFor(episode);
+              final unavailable = _isUnavailable(episode);
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.white24),
+                  ),
+                  child: ListTile(
+                    leading: _selectionMode
+                        ? Checkbox(
+                            value: _selectedEpisodeIds.contains(episode.id) || unavailable,
+                            onChanged: unavailable
+                                ? null
+                                : (v) {
+                                    setState(() {
+                                      if (v == true) {
+                                        _selectedEpisodeIds.add(episode.id);
+                                      } else {
+                                        _selectedEpisodeIds.remove(episode.id);
+                                      }
+                                    });
+                                  },
+                          )
+                        : Text(
+                            numLabel.padLeft(2, '0'),
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                    title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    trailing: _selectionMode
+                        ? null
+                        : Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _roundBlueButton(Icons.play_arrow, () => _play(episode)),
+                              const SizedBox(width: 8),
+                              _roundBlueButton(Icons.download, () => _downloadEpisode(episode)),
+                            ],
+                          ),
+                    onTap: _busy
+                        ? null
+                        : _selectionMode
+                            ? (unavailable
+                                ? null
+                                : () => setState(() {
+                                      if (_selectedEpisodeIds.contains(episode.id)) {
+                                        _selectedEpisodeIds.remove(episode.id);
+                                      } else {
+                                        _selectedEpisodeIds.add(episode.id);
+                                      }
+                                    }))
+                            : () => _play(episode),
+                  ),
+                ),
+              );
+            },
+          ),
+        if (!showEpisodes)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: FilledButton.icon(
+                onPressed: _busy ? null : () => _play(null),
+                icon: const Icon(Icons.play_arrow),
+                label: Text(playLabel),
+              ),
+            ),
+          ),
+        SliverToBoxAdapter(child: SizedBox(height: 24)),
       ],
     );
+  }
+
+  Widget _roundBlueButton(IconData icon, VoidCallback onPressed) {
+    return InkWell(
+      onTap: onPressed,
+      child: Container(
+        width: 36,
+        height: 36,
+        decoration: const BoxDecoration(color: Colors.blue, shape: BoxShape.circle),
+        child: Icon(icon, color: Colors.white, size: 20),
+      ),
+    );
+  }
+
+
+  Map<String, dynamic> _payload(MediaDetail detail) => _payloadMap(detail.item);
+
+  String? _ratingText(Map<String, dynamic> payload) {
+    for (final key in const ['rating', 'vote_average', 'imdbRating', 'tmdbRating', 'score']) {
+      final raw = payload[key];
+      if (raw == null) continue;
+      final text = raw.toString().trim();
+      if (text.isEmpty) continue;
+      final num = double.tryParse(text);
+      if (num != null) {
+        final value = num > 10 ? num / 10 : num;
+        return '${value.toStringAsFixed(1)}/10';
+      }
+      return text;
+    }
+    return null;
+  }
+
+  List<String> _infoChips(MediaDetail detail, Map<String, dynamic> payload) {
+    final chips = <String>[];
+    for (final key in const ['country', 'countries', 'origin_country']) {
+      final raw = payload[key];
+      if (raw == null) continue;
+      final text = raw is List ? raw.join(', ') : raw.toString().trim();
+      if (text.isNotEmpty) { chips.add(text); break; }
+    }
+    final yearText = payload['years']?.toString().trim() ??
+        payload['yearRange']?.toString().trim();
+    if (yearText != null && yearText.isNotEmpty) {
+      chips.add(yearText);
+    } else if (detail.year != null) {
+      chips.add('${detail.year}');
+    }
+    final runtime = formatRuntimeMinutes(runtimeMinutesFromPayload(payload));
+    if (runtime.isNotEmpty) chips.add(runtime);
+    final genres = payload['genres'] ?? payload['genre'];
+    if (genres is List) {
+      for (final g in genres) {
+        final t = g.toString().trim();
+        if (t.isNotEmpty) chips.add(t);
+      }
+    } else if (genres is String && genres.trim().isNotEmpty) {
+      for (final part in genres.split(RegExp(r'[,/]'))) {
+        final t = part.trim();
+        if (t.isNotEmpty) chips.add(t);
+      }
+    }
+    return chips;
+  }
+
+  List<String> _castList(Map<String, dynamic> payload) {
+    final raw = payload['cast'] ?? payload['actors'] ?? payload['stars'];
+    if (raw is List) return raw.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList();
+    if (raw is String && raw.trim().isNotEmpty) {
+      return raw.split(RegExp(r'[,/]')).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    }
+    return const [];
+  }
+
+  String? _awardsLine(Map<String, dynamic> payload) {
+    for (final key in const ['awards', 'award']) {
+      final raw = payload[key];
+      if (raw == null) continue;
+      final text = raw.toString().trim();
+      if (text.isNotEmpty) return text;
+    }
+    return null;
   }
 
   Widget _placeholder() {

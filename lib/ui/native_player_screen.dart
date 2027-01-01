@@ -104,6 +104,9 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
   Timer? _saveTimer;
   final Set<String> _failedSourceKeys = <String>{};
   bool _handlingError = false;
+  Timer? _noFirstFrameTimer;
+  bool _firstFrameSeen = false;
+  bool _noFirstFrameRetried = false;
 
   String get _itemId => widget.episode == null
       ? widget.item.id
@@ -183,6 +186,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
     if (!mounted) return;
     _resumeMs = (resume > 5000) ? resume : 0;
     setState(() => _ready = true);
+    _armNoFirstFrameTimer();
     _controlsVisible = true;
     _resetHideTimer();
   }
@@ -223,6 +227,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
 
   @override
   void dispose() {
+    _noFirstFrameTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _sub?.cancel();
     _saveTimer?.cancel();
@@ -469,6 +474,10 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
           _buffered = Duration(milliseconds: (e['bufferedMs'] as num?)?.toInt() ?? _buffered.inMilliseconds);
           _buffering = e['buffering'] == true;
           _playing = e['playing'] == true;
+          if (!_firstFrameSeen && (_duration.inMilliseconds > 0 || _position.inMilliseconds > 0)) {
+            _firstFrameSeen = true;
+            _noFirstFrameTimer?.cancel();
+          }
           if (!_playing || _buffering || _error != null) {
             _controlsVisible = true;
           }
@@ -482,6 +491,58 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
         _checkSleepEndOfEpisode();
       }
     });
+  }
+
+  void _armNoFirstFrameTimer() {
+    _noFirstFrameTimer?.cancel();
+    _noFirstFrameTimer = Timer(const Duration(seconds: 15), () {
+      if (!mounted || _firstFrameSeen || _error != null) return;
+      unawaited(_handleNoFirstFrame());
+    });
+  }
+
+  Future<void> _handleNoFirstFrame() async {
+    if (_firstFrameSeen || _error != null) return;
+    if (!_noFirstFrameRetried) {
+      _noFirstFrameRetried = true;
+      try {
+        await _controller?.load(
+          _playUrl.isNotEmpty ? _playUrl : _source.url,
+          headers: _playHeaders,
+          startMs: _position.inMilliseconds,
+        );
+      } catch (_) {}
+      if (mounted) _armNoFirstFrameTimer();
+      return;
+    }
+    if (mounted) {
+      setState(() {
+        _error = 'Could not play this stream: no first frame';
+        _errorDetails = 'No video frame arrived within 15 seconds.';
+        _buffering = false;
+        _controlsVisible = true;
+      });
+      _hideTimer?.cancel();
+    }
+  }
+
+  void _tryNextSource() {
+    final keys = _sources.map(streamSourceKey).toList(growable: false);
+    final next = nextSourceIndex(_sourceIndex, keys, _failedSourceKeys);
+    if (next == null) {
+      if (mounted) showSnack(context, 'No more sources to try.');
+      return;
+    }
+    _failedSourceKeys.add(streamSourceKey(_source));
+    _sourceIndex = next;
+    _source = _sources[next];
+    unawaited(_preparePlayback());
+    unawaited(_controller?.load(
+      _playUrl.isNotEmpty ? _playUrl : _source.url,
+      headers: _playHeaders,
+      startMs: 0,
+    ) ?? Future.value());
+    if (mounted) setState(() {});
   }
 
   void _maybePrefetchNext() {
@@ -603,6 +664,10 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
                         _buffered = Duration(milliseconds: (e['bufferedMs'] as num?)?.toInt() ?? _buffered.inMilliseconds);
                         _buffering = e['buffering'] == true;
                         _playing = e['playing'] == true;
+                        if (!_firstFrameSeen && (_duration.inMilliseconds > 0 || _position.inMilliseconds > 0)) {
+                          _firstFrameSeen = true;
+                          _noFirstFrameTimer?.cancel();
+                        }
                       });
                       _maybePrefetchNext();
         _checkSleepEndOfEpisode();
@@ -649,8 +714,8 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
                             child: const Text('Retry'),
                           ),
                           TextButton(
-                            onPressed: _showQuality,
-                            child: const Text('Try another source'),
+                            onPressed: _tryNextSource,
+                            child: const Text('Try next source'),
                           ),
                         ],
                       ),
