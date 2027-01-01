@@ -182,25 +182,20 @@ class StreamProxy {
 
     final okStatus = response.statusCode >= 200 && response.statusCode < 300;
 
-    // Sniff the first bytes: some CDNs serve an HLS playlist under an
-    // image/jpeg or text/html label. Trust #EXTM3U, not the label.
-    List<int>? peeked;
-    if (okStatus && incoming.method != 'HEAD' && !looksPlaylist) {
-      try {
-        peeked = await response.first;
-        final head = utf8.decode(peeked.take(8).toList(), allowMalformed: true).trimLeft();
-        if (head.startsWith('#EXTM3U')) looksPlaylist = true;
-      } catch (_) {
-        peeked = const <int>[];
-      }
-    }
-
-    if (looksPlaylist && okStatus && incoming.method != 'HEAD') {
-      final rest = await response.fold<List<int>>(<int>[], (all, part) {
+    // Read the whole body once. Sniffing the first bytes must not consume the
+    // stream twice (single-subscription), and a playlist served under a wrong
+    // content-type label is detected from #EXTM3U rather than the label.
+    List<int> bytes = const <int>[];
+    if (okStatus && incoming.method != 'HEAD') {
+      bytes = await response.fold<List<int>>(<int>[], (all, part) {
         all.addAll(part);
         return all;
       });
-      final bytes = peeked == null ? rest : <int>[...peeked, ...rest];
+      final head = utf8.decode(bytes.take(8).toList(), allowMalformed: true).trimLeft();
+      if (head.startsWith('#EXTM3U')) looksPlaylist = true;
+    }
+
+    if (looksPlaylist && okStatus && incoming.method != 'HEAD') {
       final text = utf8.decode(bytes, allowMalformed: true);
       if (text.trimLeft().startsWith('#EXTM3U')) {
         final rewritten = rewriteHlsPlaylist(
@@ -232,20 +227,6 @@ class StreamProxy {
       return;
     }
 
-    if (peeked != null && peeked.isNotEmpty) {
-      incoming.response.statusCode = response.statusCode;
-      final type = response.headers.contentType;
-      if (type != null) {
-        incoming.response.headers.set(
-          HttpHeaders.contentTypeHeader,
-          type.toString(),
-        );
-      }
-      incoming.response.add(peeked);
-      await response.pipe(incoming.response);
-      return;
-    }
-
     incoming.response.statusCode = response.statusCode;
     final type = response.headers.contentType;
     if (type != null) {
@@ -265,10 +246,13 @@ class StreamProxy {
         incoming.response.headers.set(name, values.join(', '));
       }
     }
-    final length = response.contentLength;
-    if (length >= 0) incoming.response.contentLength = length;
     if (incoming.method == 'HEAD') {
       await response.drain<void>();
+      await incoming.response.close();
+      return;
+    }
+    if (bytes.isNotEmpty) {
+      incoming.response.add(bytes);
       await incoming.response.close();
       return;
     }

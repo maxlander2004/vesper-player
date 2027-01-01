@@ -176,15 +176,19 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           ),
         ],
       ),
-      bottomNavigationBar: ClipRRect(
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-          child: Container(
-            decoration: const BoxDecoration(
-              color: Color(0x990B0C10),
-              border: Border(top: BorderSide(color: Colors.white24, width: 0.5)),
-            ),
-            child: NavigationBar(
+      bottomNavigationBar: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(28),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+            child: Container(
+              decoration: BoxDecoration(
+                color: const Color(0x990B0C10),
+                borderRadius: BorderRadius.circular(28),
+                border: Border.all(color: Colors.white24, width: 0.5),
+              ),
+              child: NavigationBar(
               backgroundColor: Colors.transparent,
               indicatorColor: Colors.white,
               selectedIndex: _index,
@@ -222,6 +226,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           ),
         ),
       ),
+    ),
     ),
   );
   }

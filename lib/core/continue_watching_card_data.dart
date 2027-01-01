@@ -28,8 +28,14 @@ ContinueWatchingCardData continueWatchingCardData({
   final episodeLabelPart =
       (episodeNumber != null && episodeNumber > 0) ? 'E${episodeNumber.toString().padLeft(2, '0')}' : '';
   final se = [seasonLabel, episodeLabelPart].where((s) => s.isNotEmpty).join(' ');
-  final label = subtitle != null && subtitle.trim().isNotEmpty
-      ? (se.isEmpty ? subtitle.trim() : '$se · ${subtitle.trim()}')
+  // Avoid repeating the season/episode code when the subtitle already carries
+  // it (e.g. subtitle "S1:E01" with se "S1 E01").
+  final cleanSubtitle = subtitle?.trim() ?? '';
+  final sameCode = cleanSubtitle.isNotEmpty &&
+      cleanSubtitle.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '') ==
+          se.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+  final label = cleanSubtitle.isNotEmpty && !sameCode
+      ? (se.isEmpty ? cleanSubtitle : '$se · $cleanSubtitle')
       : se;
   final percent = durationMs <= 0
       ? 0.0

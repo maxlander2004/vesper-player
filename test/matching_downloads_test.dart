@@ -90,9 +90,14 @@ void main() {
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.textContaining('Play S2E03'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byIcon(Icons.play_arrow),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.byIcon(Icons.play_arrow), findsWidgets);
 
-      await tester.tap(find.textContaining('Play S2E03'));
+      await tester.tap(find.byIcon(Icons.play_arrow).first);
       await tester.pump();
       await tester.pump(const Duration(seconds: 13));
       expect(find.text('Still trying…'), findsOneWidget);

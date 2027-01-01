@@ -138,22 +138,9 @@ class _HomeScreenState extends State<HomeScreen>
     });
     List<HomeSection> sections;
     sections = await manager.loadSections();
-    // Prefix each row header with the active source name, e.g.
-    // "Bingr · Trending" or "PlavioHD · Trending".
+    // Row headings stay clean: only the row name, never the source name.
+    // The source name is shown once in the top bar.
     final activeName = manager.active?.name;
-    if (activeName != null && activeName.trim().isNotEmpty) {
-      sections = sections
-          .map((s) => s.title.contains('·')
-              ? s
-              : HomeSection(
-                  title: '$activeName · ${s.title}',
-                  items: s.items,
-                  error: s.error,
-                  url: s.url,
-                  status: s.status,
-                ))
-          .toList(growable: false);
-    }
     final debugLines = <String>[];
     for (var i = 0; i < sections.length; i++) {
       final s = sections[i];
@@ -559,6 +546,21 @@ class _HomeScreenState extends State<HomeScreen>
                           ),
                         ),
                       ),
+                      // Source chip: shows the active source once, opens the switcher.
+                      ActionChip(
+                        avatar: const Icon(Icons.layers, size: 16),
+                        label: Text(
+                          manager.active?.name ?? 'Source',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        onPressed: () async {
+                          await showPluginSwitcherMenu(
+                            context,
+                            manager,
+                            onOpenSettings: _openSettings,
+                          );
+                        },
+                      ),
                       IconButton(
                         tooltip: 'Modules',
                         icon: const Icon(Icons.extension_outlined),
@@ -675,15 +677,7 @@ class _HomeScreenState extends State<HomeScreen>
           ),
         ),
         ),
-        if (widget.isActive)
-          Positioned(
-            right: 16,
-            bottom: 16 + 72, // above bottom nav
-            child: FloatingPluginSwitcher(
-              scrollController: _scrollController,
-              onOpenSettings: _openSettings,
-            ),
-          ),
+        // Source switching now lives in the top bar chip; nothing floats over rows.
       ],
     ),
       ),
@@ -803,7 +797,7 @@ class _HeroCarouselState extends State<_HeroCarousel> {
             Positioned(
               left: 0,
               right: 0,
-              bottom: 10,
+              top: 12,
               child: IgnorePointer(
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -880,6 +874,21 @@ class _HeroSlide extends StatelessWidget {
               ),
             ),
           ),
+          // hamburger and profile over the art
+          Positioned(
+            top: 12,
+            left: 16,
+            child: Icon(Icons.menu, color: Colors.white),
+          ),
+          Positioned(
+            top: 12,
+            right: 16,
+            child: CircleAvatar(
+              radius: 16,
+              backgroundColor: const Color(0xFF1C1E27),
+              child: const Icon(Icons.person, size: 18, color: Colors.white70),
+            ),
+          ),
           Positioned(
             left: 16,
             right: 16,
@@ -899,40 +908,28 @@ class _HeroSlide extends StatelessWidget {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  meta.isEmpty ? (item.subtitle ?? '') : meta.join(' • '),
-                  style: const TextStyle(color: Colors.white70, fontSize: 13),
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                const SizedBox(height: 8),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
+                  children: [
+                    for (final g in item.genres.take(4))
+                      Chip(
+                        label: Text(g),
+                        backgroundColor: Colors.white24,
+                        labelStyle: const TextStyle(color: Colors.white, fontSize: 12),
+                      ),
+                  ],
                 ),
                 const SizedBox(height: 14),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    _HeroAction(
-                      icon: Icons.add,
-                      label: 'My List',
-                      onTap: onSave,
-                    ),
-                    const SizedBox(width: 10),
-                    FilledButton.icon(
-                      onPressed: onOpen,
-                      icon: const Icon(Icons.play_arrow),
-                      label: const Text('Play'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        foregroundColor: Colors.black,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    _HeroAction(
-                      icon: Icons.info_outline,
-                      label: 'Info',
-                      onTap: onOpen,
-                    ),
-                  ],
+                FilledButton(
+                  onPressed: onOpen,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: Colors.black,
+                    shape: const StadiumBorder(),
+                  ),
+                  child: const Text('Watch now'),
                 ),
               ],
             ),
@@ -1185,18 +1182,23 @@ class _ContinueWatchingCard extends StatelessWidget {
       poster: entry.poster,
     );
     final imageUrl = cardData.imageUrl;
+    // One clean line, no duplicated season/episode.
+    final episodeLine = [
+      if (cardData.episodeLabel.isNotEmpty) cardData.episodeLabel,
+      cardData.timeLeft,
+    ].join(' · ');
     return GestureDetector(
       onTap: installed && !busy ? onTap : null,
       onLongPress: onLongPress,
       child: SizedBox(
-        width: 220,
+        width: 160,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(12),
               child: AspectRatio(
-                aspectRatio: 16 / 9,
+                aspectRatio: 2 / 3,
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
@@ -1204,7 +1206,7 @@ class _ContinueWatchingCard extends StatelessWidget {
                       Image.network(
                         imageUrl,
                         fit: BoxFit.cover,
-                        cacheWidth: 660,
+                        cacheWidth: 480,
                         loadingBuilder: (context, child, progress) {
                           if (progress == null) return child;
                           return _placeholderTile(entry.title);
@@ -1213,53 +1215,6 @@ class _ContinueWatchingCard extends StatelessWidget {
                       )
                     else
                       _placeholderTile(entry.title),
-                    // bottom gradient
-                    Container(
-                      decoration: const BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [Colors.transparent, Colors.black87],
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      left: 8,
-                      bottom: 24,
-                      right: 8,
-                      child: Text(
-                        entry.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 12,
-                          shadows: [Shadow(blurRadius: 4, color: Colors.black)],
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      left: 8,
-                      bottom: 8,
-                      child: Text(
-                        [if (cardData.episodeLabel.isNotEmpty) cardData.episodeLabel, cardData.timeLeft]
-                            .join(' · '),
-                        style: const TextStyle(color: Colors.white70, fontSize: 10),
-                      ),
-                    ),
-                    Positioned.fill(
-                      child: Center(
-                        child: busy
-                            ? const SizedBox(
-                                width: 28,
-                                height: 28,
-                                child: const VesperLoader(size: 24),
-                              )
-                            : const Icon(Icons.play_circle_fill,
-                                color: Colors.white70, size: 36),
-                      ),
-                    ),
                     Positioned(
                       left: 0,
                       right: 0,
@@ -1268,6 +1223,7 @@ class _ContinueWatchingCard extends StatelessWidget {
                         value: cardData.percent,
                         minHeight: 3,
                         backgroundColor: Colors.white24,
+                        valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF2F6BFF)),
                       ),
                     ),
                     if (!installed)
@@ -1282,6 +1238,23 @@ class _ContinueWatchingCard extends StatelessWidget {
                   ],
                 ),
               ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              entry.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+              ),
+            ),
+            Text(
+              episodeLine,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white54, fontSize: 11),
             ),
           ],
         ),
@@ -1353,12 +1326,12 @@ class _ContentRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.only(top: 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
             child: Row(
               children: [
                 Expanded(
@@ -1371,30 +1344,43 @@ class _ContentRow extends StatelessWidget {
                     ),
                   ),
                 ),
-                IconButton(
-                  tooltip: 'See all',
-                  icon: const Icon(Icons.chevron_right,
-                      color: Color(0xFFFF8C00), size: 22),
+                // Rounded dark pill like Vega's See all.
+                TextButton(
                   onPressed: onOpenFull,
+                  style: TextButton.styleFrom(
+                    backgroundColor: const Color(0xFF1C1E27),
+                    foregroundColor: Colors.white,
+                    shape: const StadiumBorder(),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('See all'),
+                      SizedBox(width: 2),
+                      Icon(Icons.chevron_right, size: 16),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
           SizedBox(
-            height: 260,
+            height: 230,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
               itemCount: items.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 10),
+              separatorBuilder: (_, __) => const SizedBox(width: 14),
               itemBuilder: (context, index) {
                 final item = items[index];
                 final saved = isSaved?.call(item) ?? false;
                 return SizedBox(
-                  width: 120,
+                  width: 130,
                   child: GestureDetector(
                     onTap: () => onItemTap(item),
-                    child: Stack(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         ClipRRect(
                           borderRadius: BorderRadius.circular(12),
@@ -1408,7 +1394,7 @@ class _ContentRow extends StatelessWidget {
                                   Image.network(
                                     item.poster!,
                                     fit: BoxFit.cover,
-                                    cacheWidth: 360,
+                                    cacheWidth: 390,
                                     errorBuilder: (_, __, ___) =>
                                         Container(
                                           color: const Color(0xFF1C1E27),
@@ -1418,35 +1404,45 @@ class _ContentRow extends StatelessWidget {
                                   Container(
                                     color: const Color(0xFF1C1E27),
                                   ),
-                                Container(
-                                  decoration: const BoxDecoration(
-                                    gradient: LinearGradient(
-                                      begin: Alignment.topCenter,
-                                      end: Alignment.bottomCenter,
-                                      colors: [
-                                        Colors.transparent,
-                                        Colors.black87,
-                                      ],
+                                if (item.rating != null && item.rating! > 0)
+                                  Positioned(
+                                    top: 6,
+                                    right: 6,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: Colors.black54,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        '${item.rating!.toStringAsFixed(1)}★',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
                                     ),
                                   ),
-                                ),
                                 Positioned(
-                                  left: 8,
-                                  right: 8,
-                                  bottom: 8,
-                                  child: Text(
-                                    item.title,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 12,
-                                      shadows: [
-                                        Shadow(
-                                            blurRadius: 4,
-                                            color: Colors.black),
-                                      ],
+                                  top: 6,
+                                  left: 6,
+                                  child: GestureDetector(
+                                    onTap: onSave == null ? null : () => onSave!(item),
+                                    child: Container(
+                                      padding: const EdgeInsets.all(4),
+                                      decoration: BoxDecoration(
+                                        color: Colors.black54,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: Icon(
+                                        saved ? Icons.favorite : Icons.favorite_border,
+                                        size: 14,
+                                        color: saved
+                                            ? const Color(0xFFFF8C00)
+                                            : Colors.white,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -1454,25 +1450,15 @@ class _ContentRow extends StatelessWidget {
                             ),
                           ),
                         ),
-                        Positioned(
-                          right: 6,
-                          bottom: 34,
-                          child: Material(
-                            color: Colors.black54,
-                            shape: const CircleBorder(),
-                            child: IconButton(
-                              tooltip: 'Add to Library',
-                              iconSize: 16,
-                              icon: Icon(
-                                saved ? Icons.favorite : Icons.favorite_border,
-                                color: saved
-                                    ? const Color(0xFFFF8C00)
-                                    : Colors.white,
-                              ),
-                              onPressed: onSave == null
-                                  ? null
-                                  : () => onSave!(item),
-                            ),
+                        const SizedBox(height: 6),
+                        Text(
+                          item.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
                           ),
                         ),
                       ],

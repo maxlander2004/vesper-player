@@ -12,6 +12,24 @@ import 'widgets.dart';
 import '../core/plugin/stremio_addon.dart';
 import '../core/module_icon.dart';
 
+Future<void> showPluginSwitcherMenu(
+  BuildContext context,
+  PluginManager manager, {
+  VoidCallback? onOpenSettings,
+}) async {
+  await showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: const Color(0xFF1A1A1A),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    ),
+    builder: (context) => _PluginMenu(
+      manager: manager,
+      onOpenSettings: onOpenSettings,
+    ),
+  );
+}
+
 class FloatingPluginSwitcher extends StatefulWidget {
   const FloatingPluginSwitcher({
     super.key,

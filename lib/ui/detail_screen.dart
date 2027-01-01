@@ -2208,11 +2208,11 @@ class _DetailScreenState extends State<DetailScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                 child: Container(
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: Colors.white24),
                   ),
                   child: ListTile(
+                    tileColor: Colors.white.withValues(alpha: 0.08),
                     leading: _selectionMode
                         ? Checkbox(
                             value: _selectedEpisodeIds.contains(episode.id) || unavailable,
