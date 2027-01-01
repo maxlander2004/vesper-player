@@ -84,6 +84,21 @@ class WebviewJsEngine {
   /// module says why instead of just returning nothing.
   Stream<String> get logs => _logs.stream;
 
+  /// Called when a Cloudflare check needs to be shown interactively.
+  /// The UI layer (e.g. [HomeSearchScreen]) sets this to [showCloudflareCheck]
+  /// so the user can solve the challenge.
+  VoidCallback? onShowCloudflareCheck;
+
+  /// True when a saved valid clearance exists for the module's host.
+  bool get hasSavedClearance => _needsCloudflare(url);
+
+  /// Check whether a host needs Cloudflare clearance.
+  bool _needsCloudflare(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.host.isEmpty) return false;
+    final saved = CloudflareClearanceManager.shared.load(uri.host.toLowerCase());
+    return saved != null && !saved.isExpired();
+  }
   Future<void> start() async {
     if (_started) {
       final ready = _pageReady;
@@ -558,35 +573,130 @@ class WebviewJsEngine {
     final url = payload['url']?.toString() ?? '';
     Map<String, dynamic> result = const <String, dynamic>{};
     try {
-      final solved = await CloudflareClearanceManager.shared.solveSite(
-        url,
-        interactive: false,
-        hidden: true,
-      );
-      result = <String, dynamic>{
-        'ok': solved.solved,
-        'status': solved.statusCode,
-        'html': solved.html,
-        'cookies': solved.cookies,
-        'userAgent': solved.userAgent,
-        'challenge': solved.challenge,
-        'solved': solved.solved,
-      };
+      final uri = Uri.tryParse(url);
+      final host = uri?.host.toLowerCase() ?? '';
+      // First try to reuse a saved valid clearance for this host
+      CloudflareClearance? saved;
+      if (host.isNotEmpty) {
+        saved = await CloudflareClearanceManager.shared.load(host);
+      }
+      if (saved != null && !saved.isExpired()) {
+        // Use the saved clearance to try the request
+        try {
+          final session = await CloudflareClearanceManager.shared.opener.open(
+            uri,
+            userAgent: saved.userAgent,
+            hidden: true,
+            timeout: const Duration(seconds: 25),
+          );
+          final html = await session.pageHtml();
+          final cookies = await session.cookies(uri);
+          await session.close();
+          final mergedCookies = <String, String>{...?saved.cookies, ...cookies};
+          if (mergedCookies.isNotEmpty) {
+            final savedNew = CloudflareClearance(
+              host: host,
+              cookies: mergedCookies,
+              userAgent: saved.userAgent,
+              savedAt: DateTime.now(),
+              expiresAt: DateTime.now().add(const Duration(minutes: 30)),
+            );
+            await CloudflareClearanceManager.shared.store.save(savedNew);
+          }
+          final challenge = await _isChallengeHtml(html);
+          result = <String, dynamic>{
+            'ok': mergedCookies.containsKey('cf_clearance') || !challenge,
+            'status': 200,
+            'html': html,
+            'cookies': mergedCookies,
+            'userAgent': saved.userAgent,
+            'challenge': challenge,
+            'solved': mergedCookies.containsKey('cf_clearance') || !challenge,
+          };
+        } catch (e) {
+          result = _challengeResult(false, 'error: $e');
+        }
+      } else {
+        // No saved clearance or expired: try quiet solve first
+        final quiet = await CloudflareClearanceManager.shared.solveQuietly(url, force: true);
+        if (quiet != null && !quiet.challenge) {
+          // Quiet solve succeeded, try the request
+          try {
+            final session = await CloudflareClearanceManager.shared.opener.open(
+              uri,
+              userAgent: quiet.userAgent,
+              hidden: true,
+              timeout: const Duration(seconds: 25),
+            );
+            final html = await session.pageHtml();
+            final cookies = await session.cookies(uri);
+            await session.close();
+            final mergedCookies = <String, String>{...?quiet.cookies, ...cookies};
+            if (mergedCookies.isNotEmpty) {
+              final savedNew = CloudflareClearance(
+                host: host,
+                cookies: mergedCookies,
+                userAgent: quiet.userAgent,
+                savedAt: DateTime.now(),
+                expiresAt: DateTime.now().add(const Duration(minutes: 30)),
+              );
+              await CloudflareClearanceManager.shared.store.save(savedNew);
+            }
+            final challenge = await _isChallengeHtml(html);
+            result = <String, dynamic>{
+              'ok': mergedCookies.containsKey('cf_clearance') || !challenge,
+              'status': 200,
+              'html': html,
+              'cookies': mergedCookies,
+              'userAgent': quiet.userAgent,
+              'challenge': challenge,
+              'solved': mergedCookies.containsKey('cf_clearance') || !challenge,
+            };
+          } catch (e) {
+            result = _challengeResult(false, 'error: $e');
+          }
+        } else {
+          // Quiet solve failed or came back as challenge: show visible check page
+          if (onShowCloudflareCheck != null) {
+            onShowCloudflareCheck!();
+          }
+          // After the user solves, the result will be posted again,
+          // but we need to handle the case where they close without solving
+          result = _challengeResult(true, 'user_action_needed');
+        }
+      }
     } catch (error) {
-      result = <String, dynamic>{
-        'ok': false,
-        'status': 0,
-        'html': '',
-        'cookies': const <String, String>{},
-        'userAgent': '',
-        'challenge': true,
-        'solved': false,
-        'error': error.toString(),
-      };
+      result = _challengeResult(true, 'error: $error');
     }
     await controller.runJavaScript(
       'window.__resolveSolveSite(${jsonEncode(id)}, ${jsonEncode(jsonEncode(result))})',
     );
+  }
+
+  Map<String, dynamic> _challengeResult(bool userActionNeeded, [String reason = '']) {
+    final base = <String, dynamic>{
+      'ok': false,
+      'status': 0,
+      'html': '',
+      'cookies': const <String, String>{},
+      'userAgent': '',
+      'challenge': true,
+      'solved': false,
+    };
+    if (userActionNeeded) {
+      base['error'] = reason.isEmpty ? 'Cloudflare check needed, tap to solve' : reason;
+    } else {
+      base['error'] = reason.isEmpty ? 'Failed to load details' : reason;
+    }
+    return base;
+  }
+
+  Future<bool> _isChallengeHtml(String html) async {
+    final lower = html.toLowerCase();
+    return lower.contains('just a moment')
+        || lower.contains('cf-browser-verification')
+        || lower.contains('challenge-platform')
+        || lower.contains('cf_chl_opt');
   }
 
   Future<void> dispose() async {
