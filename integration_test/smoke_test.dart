@@ -246,7 +246,7 @@ void main() {
             'files=${video.parent.listSync().map((e) => p.basename(e.path)).join(', ')}');
     expect(await sidecar.readAsString(), contains('Hello from the fixture'));
     // The 404 track must not fail the video, and must be visible on the row.
-    expect(done.subtitleError, 'Subtitle failed: link expired',
+    expect(done.subtitleError, 'Subtitle failed: 404',
         reason: 'subtitle failures must be readable on the row');
 
     // The same title without subtitles must not grow a failure line.
