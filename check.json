@@ -1,11 +1,11 @@
 {
-  "version": "0.5.78",
-  "build": 10848,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.78/Vesper-Player-v0.5.78.apk",
-  "sha256": "d55a2770e904e3ff53e1f945445c606bdc5851032703c67d95093162d6355d28",
-  "sizeBytes": 169753232,
+  "version": "0.5.79",
+  "build": 10849,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.79/Vesper-Player-v0.5.79.apk",
+  "sha256": "21996127fa4a58fc366768d21057c6e84d2331ee032065d0100dcd43cc427b14",
+  "sizeBytes": 169904336,
   "changelog": [
-    "Search, Cloudflare check and download fixes (0.5.78)",
-    "Refresh check.json for v0.5.77 [skip ci]"
+    "0.5.79: new design and player touch fixes",
+    "Refresh check.json for v0.5.78 [skip ci]"
   ]
 }
