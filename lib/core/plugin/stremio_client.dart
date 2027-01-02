@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import '../cloudflare_clearance.dart';
 import 'stremio_addon.dart';
 
 class StremioException implements Exception {
@@ -35,6 +36,36 @@ class StremioAddonClient {
   final Dio _dio;
 
   static const Duration defaultTimeout = Duration(seconds: 8);
+
+  /// Hosts that answered with a Cloudflare challenge, with the blocked URL so
+  /// the user can be shown that page. Cleared once the host answers normally.
+  static final Map<String, String> challenged = <String, String>{};
+
+  /// Headers of a pass the user earned earlier: the cookie only works with the
+  /// same User-Agent that solved the check.
+  Future<Map<String, String>> _passHeaders(String host) async {
+    try {
+      final pass = await CloudflareClearanceManager.shared.load(host);
+      if (pass == null || pass.isExpired()) return const <String, String>{};
+      return <String, String>{
+        'Cookie': pass.cookieHeader,
+        if (pass.userAgent.isNotEmpty) 'User-Agent': pass.userAgent,
+      };
+    } on Object {
+      return const <String, String>{};
+    }
+  }
+
+  static bool _isChallenge(Response<dynamic> response) {
+    final status = response.statusCode ?? 0;
+    if (status != 403 && status != 503) return false;
+    final mitigated = response.headers.value('cf-mitigated') ?? '';
+    final body = response.data?.toString().toLowerCase() ?? '';
+    return mitigated.toLowerCase().contains('challenge') ||
+        body.contains('just a moment') ||
+        body.contains('challenge-platform') ||
+        body.contains('cf_chl_opt');
+  }
 
   Future<StremioManifest> fetchManifest(String urlOrBase) async {
     final base = normalizeAddonBaseUrl(urlOrBase);
@@ -130,6 +161,8 @@ class StremioAddonClient {
 
   Future<Map<String, dynamic>?> _getJson(String url) async {
     late Response<dynamic> response;
+    final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
+    final pass = await _passHeaders(host);
     try {
       response = await _dio.get<dynamic>(
         url,
@@ -138,7 +171,8 @@ class StremioAddonClient {
           connectTimeout: defaultTimeout,
           sendTimeout: defaultTimeout,
           receiveTimeout: defaultTimeout,
-          validateStatus: (status) => status != null && status < 500,
+          headers: pass,
+          validateStatus: (status) => status != null,
         ),
       );
     } on DioException catch (error) {
@@ -151,10 +185,15 @@ class StremioAddonClient {
       throw StremioException('Add-on unreachable');
     }
     final status = response.statusCode ?? 0;
+    if (_isChallenge(response)) {
+      challenged[host] = url;
+      throw StremioException('Blocked by Cloudflare');
+    }
     if (status < 200 || status >= 300) {
       if (status == 429) throw StremioException('Add-on rate limited (429)');
       throw StremioException('Add-on answered HTTP $status');
     }
+    challenged.remove(host);
     final data = response.data;
     if (data == null) return null;
     if (data is Map) return Map<String, dynamic>.from(data);

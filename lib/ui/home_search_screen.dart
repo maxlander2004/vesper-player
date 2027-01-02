@@ -1,9 +1,14 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+import '../core/app_state.dart';
 import '../core/models.dart';
 import '../core/plugin/plugin.dart';
+import '../core/plugin/stremio_addon.dart';
+import '../core/plugin/stremio_client.dart';
 import '../core/search/home_search.dart';
+import 'cloudflare_check_sheet.dart';
 import 'widgets.dart';
 
 class HomeSearchScreen extends StatefulWidget {
@@ -62,7 +67,23 @@ class _HomeSearchScreenState extends State<HomeSearchScreen> {
         _query = query;
       });
       try {
-        final items = await searchHomeSource(widget.plugin, query);
+        var items = await searchHomeSource(widget.plugin, query);
+        if (items.isEmpty && mounted) {
+          // A blocked add-on looks empty: offer its check, then search again.
+          final addonId = StremioRef.addonIdFromModuleId(widget.plugin.id);
+          final base = addonId == null
+              ? null
+              : context.read<AppState>().stremioSourceById(addonId)?.url;
+          final host =
+              base == null ? null : Uri.tryParse(base)?.host.toLowerCase();
+          final blockedUrl =
+              host == null ? null : StremioAddonClient.challenged[host];
+          if (blockedUrl != null &&
+              await showCloudflareCheck(context, blockedUrl) != null) {
+            StremioAddonClient.challenged.remove(host);
+            items = await searchHomeSource(widget.plugin, query);
+          }
+        }
         if (!mounted || _controller.text.trim() != query) return;
         setState(() {
           _results = items;
