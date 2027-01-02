@@ -1495,6 +1495,13 @@ class AppState extends ChangeNotifier {
       final partFile = File(
           p.join(dirPath, '${DownloadService.stableJobHash(entry.key)}.part'));
       if (await partFile.exists()) await partFile.delete();
+      // Range downloads keep their pieces beside the partial file.
+      for (var i = 0; i < 8; i++) {
+        final piece = File('${partFile.path}.part.$i');
+        if (await piece.exists()) await piece.delete();
+      }
+      final ranges = File('${partFile.path}.ranges.json');
+      if (await ranges.exists()) await ranges.delete();
     } catch (e, s) {
       AppLog.caught('delete the old part file', e, s);
     }

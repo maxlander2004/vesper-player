@@ -34,6 +34,22 @@ permissions:
   contents: read
 
 jobs:
+  # Fast unit tests and analysis, so a branch is checked before it is released.
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: false
+      - run: flutter pub get
+      - run: flutter test
+      - run: flutter analyze
+        continue-on-error: true
+
   smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 75

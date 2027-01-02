@@ -3559,36 +3559,54 @@ Future<int> downloadFileWithRanges({
 
   var activeConnections = connections.clamp(1, 8);
 
-  Future<void> downloadChunk(int i) async {
-    final start = i * chunkSize;
-    final end = ((i + 1) * chunkSize - 1).clamp(0, total - 1);
-    final expected = end - start + 1;
-    final chunkFile = File('${target.path}.part.$i');
-    var existing = await chunkFile.exists() ? await chunkFile.length() : 0;
-    if (existing >= expected) {
-      doneSet.add(i);
-      await sidecar.writeAsString(jsonEncode(<String, dynamic>{
+  // Bytes on disk per piece, so progress moves while data arrives and a
+  // pause keeps everything received so far.
+  final received = List<int>.filled(n, 0);
+  for (var i = 0; i < n; i++) {
+    final f = File('${target.path}.part.$i');
+    if (await f.exists()) received[i] = await f.length();
+  }
+  void report() {
+    final done = received.fold<int>(0, (a, b) => a + b);
+    // 100% is only reported once the pieces are assembled.
+    if (done > 0 && done < total) onProgress?.call(done, total);
+  }
+
+  Future<void> saveState() => sidecar.writeAsString(jsonEncode(<String, dynamic>{
         'total': total,
         'validator': validator,
         'chunkSize': chunkSize,
         'done': doneSet.toList(),
       }));
-      return;
-    }
+
+  await saveState();
+
+  Future<void> downloadChunk(int i) async {
+    final start = i * chunkSize;
+    final end = ((i + 1) * chunkSize - 1).clamp(0, total - 1);
+    final expected = end - start + 1;
+    final chunkFile = File('${target.path}.part.$i');
 
     var attempt = 0;
     while (true) {
+      var existing = await chunkFile.exists() ? await chunkFile.length() : 0;
+      if (existing >= expected) {
+        received[i] = expected;
+        doneSet.add(i);
+        await saveState();
+        report();
+        return;
+      }
       attempt++;
       try {
-        final rangeStart = start + existing;
-        final resp = await dio.get<Uint8List>(
+        final resp = await dio.get<ResponseBody>(
           url,
           cancelToken: token,
           options: Options(
-            responseType: ResponseType.bytes,
+            responseType: ResponseType.stream,
             headers: <String, String>{
               ...headers,
-              'Range': 'bytes=$rangeStart-$end',
+              'Range': 'bytes=${start + existing}-$end',
               if (validator != null && validator.isNotEmpty)
                 'If-Range': validator,
             },
@@ -3603,28 +3621,35 @@ Future<int> downloadFileWithRanges({
             'Throttled ($status)${retryAfter == null ? '' : ' retry-after: $retryAfter'}',
           );
         }
-        if (status == 401 || status == 403 || status == 404 || status == 410) {
+        // Only a partial answer may be appended; a full file or an error
+        // page would corrupt the piece.
+        if (status != 206) {
           throw DownloadException('Server returned $status.');
         }
-        final bytes = resp.data ?? Uint8List(0);
+        final body = resp.data;
+        if (body == null) throw DownloadException('Empty response body.');
         final sink = chunkFile.openWrite(mode: FileMode.append);
-        sink.add(bytes);
-        await sink.flush();
-        await sink.close();
-        existing += bytes.length;
-        if (existing >= expected) {
-          doneSet.add(i);
-          await sidecar.writeAsString(jsonEncode(<String, dynamic>{
-            'total': total,
-            'validator': validator,
-            'chunkSize': chunkSize,
-            'done': doneSet.toList(),
-          }));
-          final globalDone = doneSet.length * chunkSize;
-          onProgress?.call(globalDone.clamp(0, total), total);
-          return;
+        try {
+          await for (final bytes in body.stream) {
+            if (token?.isCancelled == true) {
+              throw DownloadException('Cancelled.');
+            }
+            final room = expected - existing;
+            final take = bytes.length > room ? bytes.sublist(0, room) : bytes;
+            sink.add(take);
+            existing += take.length;
+            received[i] = existing;
+            report();
+          }
+        } finally {
+          await sink.close();
         }
-        throw DownloadException('Incomplete chunk.');
+        if (existing < expected) {
+          throw DownloadException('Incomplete chunk.');
+        }
+        doneSet.add(i);
+        await saveState();
+        return;
       } catch (e) {
         if (token?.isCancelled == true) rethrow;
         if (attempt >= 6) rethrow;
@@ -3656,7 +3681,7 @@ Future<int> downloadFileWithRanges({
   for (var i = 0; i < n; i++) {
     final f = File('${target.path}.part.$i');
     if (await f.exists()) {
-      sink.add(await f.readAsBytes());
+      await sink.addStream(f.openRead());
     }
   }
   await sink.flush();

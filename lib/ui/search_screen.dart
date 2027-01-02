@@ -10,9 +10,11 @@ import '../core/media_helpers.dart';
 import '../core/module_icon.dart';
 import '../core/db/app_database.dart';
 import '../core/models.dart';
-import '../core/cloudflare_clearance.dart';
+import '../core/plugin/plugin.dart';
 import '../core/plugin/plugin_manager.dart';
 import '../core/plugin/stremio_addon.dart';
+import '../core/plugin/stremio_client.dart';
+import '../core/plugin/stremio_plugin.dart';
 import '../core/module/network_health.dart';
 import '../core/search/search_engine.dart';
 import '../core/search/search_results.dart';
@@ -20,8 +22,8 @@ import '../core/search/search_text.dart';
 import '../core/search/suggestions.dart';
 import '../core/search/tmdb_suggestions.dart';
 import 'detail_screen.dart';
-import 'cloudflare_check_sheet.dart';
 import 'search_screen_legacy.dart';
+import 'cloudflare_check_sheet.dart';
 import 'widgets.dart';
 
 /// Reads the state from anywhere above the tree without a Provider argument
@@ -424,28 +426,6 @@ class SearchScreenState extends State<SearchScreen> {
       return;
     }
 
-    // Cloudflare: try a quiet solve first, then prompt once per host.
-    final skipped = <String>{};
-    for (final module in selected) {
-      final url = _moduleUrl(state, module);
-      if (url == null) continue;
-      final host = Uri.tryParse(url)?.host;
-      if (host == null) continue;
-      state.beginCloudflareVisit(host);
-      final clearance = await state.ensureCloudflareClearance(url, userAction: true);
-      if (clearance == null && state.cloudflare.needsCheck(host)) {
-        skipped.add(module.moduleId);
-      }
-    }
-    if (skipped.isNotEmpty) {
-      _selectedPlugins = _selectedPlugins.difference(skipped);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${skipped.length} module needs a check, tap to solve')),
-        );
-      }
-    }
-
     final types = _typesForChip[_type] ?? const <String>{};
     final moduleQuery = cleanModuleQuery(query);
     final id = await _engine.search(
@@ -484,14 +464,6 @@ class SearchScreenState extends State<SearchScreen> {
       _searching = false;
       _pendingPlugins.clear();
     });
-  }
-
-  String? _moduleUrl(AppState state, InstalledModule module) {
-    if (StremioRef.isModuleId(module.moduleId)) {
-      final addonId = StremioRef.addonIdFromModuleId(module.moduleId);
-      if (addonId != null) return state.stremioSourceById(addonId)?.url;
-    }
-    return null;
   }
 
   List<InstalledModule> _resolvePlugins(AppState state) {
@@ -670,6 +642,21 @@ class SearchScreenState extends State<SearchScreen> {
     }
   }
 
+  String? _challengeUrl(AppState state, String pluginId) {
+    final addonId = StremioRef.addonIdFromModuleId(pluginId);
+    if (addonId == null) return null;
+    final base = state.stremioSourceById(addonId)?.url;
+    final host = base == null ? null : Uri.tryParse(base)?.host.toLowerCase();
+    return host == null ? null : StremioAddonClient.challenged[host];
+  }
+
+  Future<void> _solveAndRetry(String pluginId, String url) async {
+    final pass = await showCloudflareCheck(context, url);
+    if (pass == null || !mounted) return;
+    StremioAddonClient.challenged.remove(pass.host);
+    await _retryPlugin(pluginId);
+  }
+
   Future<void> _retryPlugin(String pluginId) async {
     final query = _resultsQuery;
     if (query == null) return;
@@ -688,7 +675,13 @@ class SearchScreenState extends State<SearchScreen> {
     });
     final request = _searchRequest;
     try {
-      final raw = await ModulePluginWrapper(module, state)
+      final addonId = StremioRef.addonIdFromModuleId(pluginId);
+      final addon =
+          addonId == null ? null : state.stremioSourceById(addonId);
+      final Plugin plugin = addon == null
+          ? ModulePluginWrapper(module, state)
+          : StremioPlugin(addon: addon, state: state);
+      final raw = await plugin
           .search(cleanModuleQuery(query))
           .timeout(kSearchTimeout);
       if (!mounted || request != _searchRequest) return;
@@ -755,6 +748,7 @@ class SearchScreenState extends State<SearchScreen> {
     List<String> ids,
   ) {
     final empty = <Map<String, String>>[];
+    final blocked = <({String id, String name, String url})>[];
     final slivers = <Widget>[];
     if (_offline) slivers.add(const SliverToBoxAdapter(child: _OfflineNote()));
     if (_searching) {
@@ -782,6 +776,8 @@ class SearchScreenState extends State<SearchScreen> {
             onItemTap: (item) => _openResult(id, item),
           ),
         ));
+      } else if (!block.loading && _challengeUrl(state, id) != null) {
+        blocked.add((id: id, name: block.name, url: _challengeUrl(state, id)!));
       } else {
         final reason = block.loading
             ? 'Searching...'
@@ -789,6 +785,30 @@ class SearchScreenState extends State<SearchScreen> {
                 (block.items.isEmpty ? 'No results' : 'No cover'));
         empty.add({'id': id, 'name': block.name, 'reason': reason});
       }
+    }
+    // Never folded away: the title may only exist on a blocked source.
+    for (final source in blocked) {
+      slivers.add(SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+          child: Row(
+            children: [
+              const Icon(Icons.shield_outlined, size: 18, color: Colors.amber),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '${source.name} needs a Cloudflare check',
+                  style: const TextStyle(fontSize: 12.5),
+                ),
+              ),
+              TextButton(
+                onPressed: () => _solveAndRetry(source.id, source.url),
+                child: const Text('Solve'),
+              ),
+            ],
+          ),
+        ),
+      ));
     }
     if (empty.isNotEmpty) {
       slivers.add(SliverToBoxAdapter(

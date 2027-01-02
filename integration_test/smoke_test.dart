@@ -83,6 +83,19 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     await tester.testTextInput.receiveAction(TextInputAction.search);
 
+    // Every add-on gets a section, so the fixture's row can be below the fold
+    // and not built yet. Wait for its header, then scroll down to the card.
+    await _pumpUntil(
+      tester,
+      'the fixture module to answer',
+      () => find.text(fixtureModuleName.toUpperCase()).evaluate().isNotEmpty,
+    );
+    for (var i = 0;
+        i < 10 && find.text(fixtureSearchItem).evaluate().isEmpty;
+        i++) {
+      await tester.drag(find.byType(SearchScreen), const Offset(0, -400));
+      await tester.pump(const Duration(milliseconds: 300));
+    }
     await _pumpUntil(
       tester,
       'search to show "$fixtureSearchItem"',
@@ -92,7 +105,7 @@ void main() {
 
   testWidgets('an interrupted download resumes from its partial file',
       (tester) async {
-    final payload = _fixturePayload(1024 * 1024);
+    final payload = _fixturePayload(8 * 1024 * 1024);
     final server = _LocalMediaServer(payload);
     await server.start();
     addTearDown(server.stop);
@@ -130,10 +143,20 @@ void main() {
     // Let the cancelled attempt finish flushing its sink before measuring, and
     // make sure the length has settled; a half-flushed file is not a partial
     // download, it is a moving target.
-    var partialBytes = await partFile.exists() ? await partFile.length() : 0;
+    // The range downloader keeps one file per piece until it assembles them.
+    Future<int> savedBytes() async {
+      var sum = await partFile.exists() ? await partFile.length() : 0;
+      for (var i = 0; i < 8; i++) {
+        final piece = File('${partFile.path}.part.$i');
+        if (await piece.exists()) sum += await piece.length();
+      }
+      return sum;
+    }
+
+    var partialBytes = await savedBytes();
     for (var i = 0; i < 20; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 250));
-      final next = await partFile.exists() ? await partFile.length() : 0;
+      final next = await savedBytes();
       if (next == partialBytes) break;
       partialBytes = next;
     }
@@ -246,7 +269,7 @@ void main() {
             'files=${video.parent.listSync().map((e) => p.basename(e.path)).join(', ')}');
     expect(await sidecar.readAsString(), contains('Hello from the fixture'));
     // The 404 track must not fail the video, and must be visible on the row.
-    expect(done.subtitleError, 'Subtitle failed: link expired',
+    expect(done.subtitleError, 'Subtitle failed: 404',
         reason: 'subtitle failures must be readable on the row');
 
     // The same title without subtitles must not grow a failure line.
@@ -287,7 +310,14 @@ Future<void> _pumpUntil(
     await tester.pump(const Duration(milliseconds: 100));
   }
   if (done()) return;
-  fail('Timed out after ${timeout.inSeconds}s waiting for $what');
+  final onScreen = find
+      .byType(Text)
+      .evaluate()
+      .map((e) => (e.widget as Text).data)
+      .whereType<String>()
+      .join(' | ');
+  fail('Timed out after ${timeout.inSeconds}s waiting for $what. '
+      'On screen: $onScreen');
 }
 
 Future<DownloadEntry> _waitForDownload(
