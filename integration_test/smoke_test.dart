@@ -83,6 +83,19 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     await tester.testTextInput.receiveAction(TextInputAction.search);
 
+    // Every add-on gets a section, so the fixture's row can be below the fold
+    // and not built yet. Wait for its header, then scroll down to the card.
+    await _pumpUntil(
+      tester,
+      'the fixture module to answer',
+      () => find.text(fixtureModuleName.toUpperCase()).evaluate().isNotEmpty,
+    );
+    for (var i = 0;
+        i < 10 && find.text(fixtureSearchItem).evaluate().isEmpty;
+        i++) {
+      await tester.drag(find.byType(SearchScreen), const Offset(0, -400));
+      await tester.pump(const Duration(milliseconds: 300));
+    }
     await _pumpUntil(
       tester,
       'search to show "$fixtureSearchItem"',
