@@ -1,11 +1,6 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:provider/provider.dart';
-import '../core/app_state.dart';
-import '../core/cloudflare_clearance.dart';
-import '../core/plugin/stremio_addon.dart';
-import 'cloudflare_check_sheet.dart';
 import '../core/models.dart';
 import '../core/plugin/plugin.dart';
 import '../core/search/home_search.dart';
@@ -66,24 +61,6 @@ class _HomeSearchScreenState extends State<HomeSearchScreen> {
         _error = null;
         _query = query;
       });
-      final state = context.read<AppState>();
-      final addonId = StremioRef.addonIdFromModuleId(widget.plugin.id);
-      final url = addonId == null ? null : state.stremioSourceById(addonId)?.url;
-      if (url != null) {
-        final host = Uri.tryParse(url)?.host;
-        if (host != null) {
-          state.beginCloudflareVisit(host);
-          final clearance = await state.ensureCloudflareClearance(url, userAction: true);
-          if (clearance == null && state.cloudflare.needsCheck(host)) {
-            if (!mounted) return;
-            setState(() {
-              _error = '1 module needs a check, tap to solve';
-              _searching = false;
-            });
-            return;
-          }
-        }
-      }
       try {
         final items = await searchHomeSource(widget.plugin, query);
         if (!mounted || _controller.text.trim() != query) return;

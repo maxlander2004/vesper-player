@@ -130,10 +130,20 @@ void main() {
     // Let the cancelled attempt finish flushing its sink before measuring, and
     // make sure the length has settled; a half-flushed file is not a partial
     // download, it is a moving target.
-    var partialBytes = await partFile.exists() ? await partFile.length() : 0;
+    // The range downloader keeps one file per piece until it assembles them.
+    Future<int> savedBytes() async {
+      var sum = await partFile.exists() ? await partFile.length() : 0;
+      for (var i = 0; i < 8; i++) {
+        final piece = File('${partFile.path}.part.$i');
+        if (await piece.exists()) sum += await piece.length();
+      }
+      return sum;
+    }
+
+    var partialBytes = await savedBytes();
     for (var i = 0; i < 20; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 250));
-      final next = await partFile.exists() ? await partFile.length() : 0;
+      final next = await savedBytes();
       if (next == partialBytes) break;
       partialBytes = next;
     }

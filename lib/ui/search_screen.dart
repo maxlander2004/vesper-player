@@ -10,7 +10,6 @@ import '../core/media_helpers.dart';
 import '../core/module_icon.dart';
 import '../core/db/app_database.dart';
 import '../core/models.dart';
-import '../core/cloudflare_clearance.dart';
 import '../core/plugin/plugin_manager.dart';
 import '../core/plugin/stremio_addon.dart';
 import '../core/module/network_health.dart';
@@ -20,7 +19,6 @@ import '../core/search/search_text.dart';
 import '../core/search/suggestions.dart';
 import '../core/search/tmdb_suggestions.dart';
 import 'detail_screen.dart';
-import 'cloudflare_check_sheet.dart';
 import 'search_screen_legacy.dart';
 import 'widgets.dart';
 
@@ -424,28 +422,6 @@ class SearchScreenState extends State<SearchScreen> {
       return;
     }
 
-    // Cloudflare: try a quiet solve first, then prompt once per host.
-    final skipped = <String>{};
-    for (final module in selected) {
-      final url = _moduleUrl(state, module);
-      if (url == null) continue;
-      final host = Uri.tryParse(url)?.host;
-      if (host == null) continue;
-      state.beginCloudflareVisit(host);
-      final clearance = await state.ensureCloudflareClearance(url, userAction: true);
-      if (clearance == null && state.cloudflare.needsCheck(host)) {
-        skipped.add(module.moduleId);
-      }
-    }
-    if (skipped.isNotEmpty) {
-      _selectedPlugins = _selectedPlugins.difference(skipped);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${skipped.length} module needs a check, tap to solve')),
-        );
-      }
-    }
-
     final types = _typesForChip[_type] ?? const <String>{};
     final moduleQuery = cleanModuleQuery(query);
     final id = await _engine.search(
@@ -484,14 +460,6 @@ class SearchScreenState extends State<SearchScreen> {
       _searching = false;
       _pendingPlugins.clear();
     });
-  }
-
-  String? _moduleUrl(AppState state, InstalledModule module) {
-    if (StremioRef.isModuleId(module.moduleId)) {
-      final addonId = StremioRef.addonIdFromModuleId(module.moduleId);
-      if (addonId != null) return state.stremioSourceById(addonId)?.url;
-    }
-    return null;
   }
 
   List<InstalledModule> _resolvePlugins(AppState state) {
