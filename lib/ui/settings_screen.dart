@@ -1205,7 +1205,7 @@ class SettingsScreen extends StatelessWidget {
               'matches the catalogue - not who published it.\n\n'
               'Running a module also depends on Contract V4, which is not '
               'documented publicly. See docs/CONTRACT-V4.md in the repository.\n\n'
-              'Current version: 0.5.78+10848',
+              'Current version: 0.5.79+10849',
               style: TextStyle(
                 fontSize: 12.5,
                 height: 1.5,
