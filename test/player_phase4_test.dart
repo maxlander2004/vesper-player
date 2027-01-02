@@ -157,16 +157,12 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('cast sheet shows the three rows and No receivers found',
-      (tester) async {
+  testWidgets('cast sheet says casting is not available', (tester) async {
     final controller = FakeController4();
     await pumpPlayer(tester, controller);
     await showControls(tester);
     await tester.tap(find.byIcon(Icons.cast));
     await tester.pumpAndSettle();
-    expect(find.text('Vega Cast'), findsOneWidget);
-    expect(find.text('Google Cast'), findsOneWidget);
-    expect(find.text('DLNA'), findsOneWidget);
-    expect(find.text('No receivers found'), findsOneWidget);
+    expect(find.textContaining('Casting is not available yet'), findsOneWidget);
   });
 }
