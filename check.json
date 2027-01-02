@@ -1,11 +1,11 @@
 {
-  "version": "0.5.77",
-  "build": 10847,
-  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.77/Vesper-Player-v0.5.77.apk",
-  "sha256": "cbae1f9e30b14cef2aa0adbe5ebf50c0d6c61a15152a9a9db7214ed23b6070e0",
-  "sizeBytes": 169753156,
+  "version": "0.5.78",
+  "build": 10848,
+  "apkUrl": "https://github.com/maxlander2004/vesper-player/releases/download/v0.5.78/Vesper-Player-v0.5.78.apk",
+  "sha256": "d55a2770e904e3ff53e1f945445c606bdc5851032703c67d95093162d6355d28",
+  "sizeBytes": 169753232,
   "changelog": [
-    "fix: play proxied HLS, fit Continue Watching cards, refresh holiday intro; 0.5.77",
-    "Refresh check.json for v0.5.76 [skip ci]"
+    "Search, Cloudflare check and download fixes (0.5.78)",
+    "Refresh check.json for v0.5.77 [skip ci]"
   ]
 }
