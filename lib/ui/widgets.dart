@@ -31,14 +31,14 @@ class PosterCard extends StatelessWidget {
       width: width,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             AspectRatio(
               aspectRatio: 2 / 3,
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(14),
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
@@ -104,7 +104,7 @@ class _PosterImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fallback = Container(
-      color: const Color(0xFF1C1E27),
+      color: const Color(0xFF242033),
       alignment: Alignment.center,
       padding: const EdgeInsets.all(6),
       child: Text(
@@ -135,13 +135,14 @@ class SectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
+      padding: const EdgeInsets.fromLTRB(16, 22, 16, 10),
       child: Row(
         children: [
           Expanded(
             child: Text(
               text,
               style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontSize: 18,
                     fontWeight: FontWeight.w700,
                   ),
             ),
@@ -175,8 +176,16 @@ class EmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 40, color: Colors.white24),
-            const SizedBox(height: 12),
+            Container(
+              width: 76,
+              height: 76,
+              decoration: const BoxDecoration(
+                color: Color(0xFF242033),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, size: 34, color: const Color(0xFFFFB454)),
+            ),
+            const SizedBox(height: 16),
             Text(
               title,
               textAlign: TextAlign.center,
@@ -278,7 +287,7 @@ class PluginSourceSwitch extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: const Color(0xFF111318),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: Colors.white12),
       ),
       padding: const EdgeInsets.all(3),
@@ -324,14 +333,14 @@ class _PluginSourceHalf extends StatelessWidget {
         duration: const Duration(milliseconds: 150),
         padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
-          color: active ? const Color(0xFF2EC4F1) : Colors.transparent,
+          color: active ? const Color(0xFFFFB454) : Colors.transparent,
           borderRadius: BorderRadius.circular(9),
         ),
         alignment: Alignment.center,
         child: Text(
           label,
           style: TextStyle(
-            color: active ? const Color(0xFF0B0C10) : Colors.white60,
+            color: active ? const Color(0xFF0F0D17) : Colors.white60,
             fontWeight: FontWeight.w700,
             fontSize: 13,
           ),

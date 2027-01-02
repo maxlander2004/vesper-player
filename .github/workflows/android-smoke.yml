@@ -49,6 +49,18 @@ jobs:
       - run: flutter test
       - run: flutter analyze
         continue-on-error: true
+      # Pictures of the main screens, for checking design changes.
+      - run: flutter test test/ui_preview_test.dart
+        env:
+          VESPER_PREVIEW: '1'
+        continue-on-error: true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-previews
+          path: build/previews
+          if-no-files-found: warn
+          retention-days: 14
 
   smoke:
     runs-on: ubuntu-latest

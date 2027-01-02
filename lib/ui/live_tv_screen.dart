@@ -329,7 +329,6 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
             decoration: const InputDecoration(
               prefixIcon: Icon(Icons.search),
               hintText: 'Search channels',
-              border: OutlineInputBorder(),
             ),
             onChanged: _onModuleSearchChanged,
           ),
@@ -619,7 +618,6 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
                               value: draftCountry,
                               decoration: const InputDecoration(
                                 labelText: 'Country',
-                                border: OutlineInputBorder(),
                               ),
                               items: <DropdownMenuItem<String?>>[
                                 const DropdownMenuItem<String?>(
@@ -645,7 +643,6 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
                               value: draftLanguage,
                               decoration: const InputDecoration(
                                 labelText: 'Language',
-                                border: OutlineInputBorder(),
                               ),
                               items: <DropdownMenuItem<String?>>[
                                 const DropdownMenuItem<String?>(
@@ -673,7 +670,6 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
                               value: draftCategory,
                               decoration: const InputDecoration(
                                 labelText: 'Category',
-                                border: OutlineInputBorder(),
                               ),
                               items: <DropdownMenuItem<String?>>[
                                 const DropdownMenuItem<String?>(
@@ -1120,7 +1116,6 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
                         decoration: const InputDecoration(
                           prefixIcon: Icon(Icons.search),
                           hintText: 'Search channels',
-                          border: OutlineInputBorder(),
                         ),
                         onChanged: (v) {
                           _searchDebounce?.cancel();
@@ -1432,7 +1427,7 @@ class _ChannelTile extends StatelessWidget {
         width: 32,
         height: 32,
         alignment: Alignment.center,
-        color: const Color(0xFF1a1a2e),
+        color: const Color(0xFF242033),
         child: Text(letter,
             style: const TextStyle(fontWeight: FontWeight.w700)),
       );

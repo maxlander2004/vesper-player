@@ -225,7 +225,7 @@ class _PlayerQueueSheetState extends State<PlayerQueueSheet> {
                         final current = i == _currentIndex;
                         return ListTile(
                           selected: current,
-                          selectedTileColor: const Color(0xFF4C8DFF).withValues(alpha: 0.18),
+                          selectedTileColor: const Color(0xFFFFB454).withValues(alpha: 0.18),
                           leading: entry.imageUrl == null || entry.imageUrl!.isEmpty
                               ? (entry.isLive
                                   ? const Icon(Icons.live_tv)
@@ -262,7 +262,7 @@ class _PlayerQueueSheetState extends State<PlayerQueueSheet> {
                                     });
                                   },
                                 ),
-                              if (current) const Icon(Icons.check, color: Color(0xFF4C8DFF)),
+                              if (current) const Icon(Icons.check, color: Color(0xFFFFB454)),
                             ],
                           ),
                           onTap: () => _callback?.call(i),

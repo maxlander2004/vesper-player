@@ -187,54 +187,54 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
             child: Container(
               decoration: BoxDecoration(
-                color: const Color(0x990B0C10),
+                color: const Color(0xD9181524),
                 borderRadius: BorderRadius.circular(28),
-                border: Border.all(color: Colors.white24, width: 0.5),
+                border: Border.all(color: const Color(0x1FFFFFFF)),
               ),
               child: MediaQuery.withClampedTextScaling(
               maxScaleFactor: 1,
               child: NavigationBarTheme(
               data: NavigationBarTheme.of(context).copyWith(
                 labelTextStyle: const WidgetStatePropertyAll(
-                  TextStyle(fontSize: 10.5, letterSpacing: 0),
+                  TextStyle(
+                      fontFamily: 'Outfit', fontSize: 11, letterSpacing: 0),
                 ),
               ),
               child: NavigationBar(
               backgroundColor: Colors.transparent,
-              indicatorColor: Colors.white,
               selectedIndex: _index,
               onDestinationSelected: (value) => setState(() => _index = value),
               destinations: [
                 const NavigationDestination(
-                  icon: Icon(Icons.home_outlined, color: Color(0xFFB0B3C1)),
-                  selectedIcon: Icon(Icons.home, color: Color(0xFF2EC4F1)),
+                  icon: Icon(Icons.home_outlined),
+                  selectedIcon: Icon(Icons.home),
                   label: 'Home',
                 ),
                 const NavigationDestination(
-                  icon: Icon(Icons.search, color: Color(0xFFB0B3C1)),
-                  selectedIcon: Icon(Icons.search, color: Color(0xFF2EC4F1)),
+                  icon: Icon(Icons.search),
+                  selectedIcon: Icon(Icons.search),
                   label: 'Search',
                 ),
                 const NavigationDestination(
-                  icon: Icon(Icons.bookmark_border, color: Color(0xFFB0B3C1)),
-                  selectedIcon: Icon(Icons.bookmark, color: Color(0xFF2EC4F1)),
+                  icon: Icon(Icons.bookmark_border),
+                  selectedIcon: Icon(Icons.bookmark),
                   label: 'Library',
                 ),
                 NavigationDestination(
                   icon: running > 0
-                      ? Badge.count(count: running, child: const Icon(Icons.download_outlined, color: Color(0xFFB0B3C1)))
-                      : const Icon(Icons.download_outlined, color: Color(0xFFB0B3C1)),
-                  selectedIcon: const Icon(Icons.download, color: Color(0xFF2EC4F1)),
+                      ? Badge.count(count: running, child: const Icon(Icons.download_outlined))
+                      : const Icon(Icons.download_outlined),
+                  selectedIcon: const Icon(Icons.download),
                   label: 'Downloads',
                 ),
                 const NavigationDestination(
-                  icon: Icon(Icons.live_tv_outlined, color: Color(0xFFB0B3C1)),
-                  selectedIcon: Icon(Icons.live_tv, color: Color(0xFF2EC4F1)),
+                  icon: Icon(Icons.live_tv_outlined),
+                  selectedIcon: Icon(Icons.live_tv),
                   label: 'Live',
                 ),
                 const NavigationDestination(
-                  icon: Icon(Icons.settings_outlined, color: Color(0xFFB0B3C1)),
-                  selectedIcon: Icon(Icons.settings, color: Color(0xFF2EC4F1)),
+                  icon: Icon(Icons.settings_outlined),
+                  selectedIcon: Icon(Icons.settings),
                   label: 'Settings',
                 ),
               ],
