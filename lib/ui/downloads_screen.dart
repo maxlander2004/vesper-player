@@ -2230,7 +2230,7 @@ class _DownloadList extends StatelessWidget {
     return ListView.separated(
       padding: const EdgeInsets.symmetric(vertical: 8),
       itemCount: entries.length,
-      separatorBuilder: (_, __) => const Divider(height: 1, indent: 16),
+      separatorBuilder: (_, __) => const SizedBox(height: 6),
       itemBuilder: (context, index) {
         final entry = entries[index];
         return _DownloadCard(
@@ -2515,7 +2515,9 @@ class _Subtitle extends StatelessWidget {
             const SizedBox(height: 6),
             LinearProgressIndicator(
               value: total > 0 ? entry.progress : null,
-              minHeight: 2,
+              minHeight: 4,
+              borderRadius: BorderRadius.circular(2),
+              backgroundColor: Colors.white10,
             ),
             const SizedBox(height: 4),
             Text(

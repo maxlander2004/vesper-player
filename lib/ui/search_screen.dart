@@ -1715,7 +1715,7 @@ class _HistoryRow extends StatelessWidget {
       onTap: onTap,
       onLongPress: onEdit,
       child: SizedBox(
-        height: 72,
+        height: 48,
         child: Padding(
           padding: const EdgeInsets.only(left: 16, right: 4),
           child: Row(

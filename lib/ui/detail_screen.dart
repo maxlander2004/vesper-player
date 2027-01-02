@@ -1769,11 +1769,15 @@ class _DetailScreenState extends State<DetailScreen> {
         }
       },
       child: Scaffold(
+        extendBodyBehindAppBar:
+            !_selectionMode && !_loading && _error == null && detail != null,
         appBar: _selectionMode
             ? null
             : AppBar(
-                title: Text(widget.item.title,
-                    maxLines: 1, overflow: TextOverflow.ellipsis),
+                title: detail == null
+                    ? Text(widget.item.title,
+                        maxLines: 1, overflow: TextOverflow.ellipsis)
+                    : null,
                 actions: [
                   IconButton(
                     tooltip: 'Share link',
@@ -1947,7 +1951,7 @@ class _DetailScreenState extends State<DetailScreen> {
         // Full-bleed backdrop
         SliverToBoxAdapter(
           child: SizedBox(
-            height: 300,
+            height: 360,
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -1960,11 +1964,17 @@ class _DetailScreenState extends State<DetailScreen> {
                 else
                   _placeholder(),
                 Container(
-                  decoration: const BoxDecoration(
+                  decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: [Colors.transparent, Colors.black],
+                      stops: const [0, 0.3, 0.6, 1],
+                      colors: [
+                        const Color(0x99000000),
+                        Colors.transparent,
+                        Colors.transparent,
+                        Theme.of(context).scaffoldBackgroundColor,
+                      ],
                     ),
                   ),
                 ),
@@ -2019,8 +2029,7 @@ class _DetailScreenState extends State<DetailScreen> {
                       for (final c in chips)
                         Chip(
                           label: Text(c),
-                          backgroundColor:
-                              Theme.of(context).colorScheme.surfaceContainerHighest,
+                          visualDensity: VisualDensity.compact,
                         ),
                     ],
                   ),
@@ -2084,21 +2093,16 @@ class _DetailScreenState extends State<DetailScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 6),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      detail.overview!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.8),
-                        height: 1.45,
-                        fontSize: 13.5,
-                      ),
+                  const SizedBox(height: 8),
+                  Text(
+                    detail.overview!,
+                    style: TextStyle(
+                      color: Theme.of(context)
+                          .colorScheme
+                          .onSurface
+                          .withValues(alpha: 0.72),
+                      height: 1.5,
+                      fontSize: 13.5,
                     ),
                   ),
                 ],
@@ -2113,7 +2117,7 @@ class _DetailScreenState extends State<DetailScreen> {
                             ),
                       ),
                       const Spacer(),
-                      OutlinedButton(
+                      TextButton(
                         onPressed: () => setState(() => _externalEpisodes = !_externalEpisodes),
                         child: const Text('External'),
                       ),
@@ -2196,13 +2200,14 @@ class _DetailScreenState extends State<DetailScreen> {
               final unavailable = _isUnavailable(episode);
               return Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                child: Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.white24),
-                  ),
+                // Material (not a plain box) so the tile colour and ripple
+                // are clipped to the rounded corners.
+                child: Material(
+                  color: const Color(0xFF14161C),
+                  borderRadius: BorderRadius.circular(14),
+                  clipBehavior: Clip.antiAlias,
                   child: ListTile(
-                    tileColor: Colors.white.withValues(alpha: 0.08),
+                    contentPadding: const EdgeInsets.fromLTRB(14, 2, 10, 2),
                     leading: _selectionMode
                         ? Checkbox(
                             value: _selectedEpisodeIds.contains(episode.id) || unavailable,
@@ -2222,7 +2227,7 @@ class _DetailScreenState extends State<DetailScreen> {
                             numLabel.padLeft(2, '0'),
                             style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
-                    title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
                     trailing: _selectionMode
                         ? null
                         : Row(
@@ -2268,12 +2273,18 @@ class _DetailScreenState extends State<DetailScreen> {
   }
 
   Widget _roundBlueButton(IconData icon, VoidCallback onPressed) {
+    final scheme = Theme.of(context).colorScheme;
+    final primary = icon == Icons.play_arrow;
     return InkWell(
+      customBorder: const CircleBorder(),
       onTap: onPressed,
       child: Container(
-        width: 36,
-        height: 36,
-        decoration: const BoxDecoration(color: Colors.blue, shape: BoxShape.circle),
+        width: 38,
+        height: 38,
+        decoration: BoxDecoration(
+          color: primary ? scheme.primary : const Color(0xFF242833),
+          shape: BoxShape.circle,
+        ),
         child: Icon(icon, color: Colors.white, size: 20),
       ),
     );
