@@ -1014,7 +1014,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           heightFactor: 0.85,
           child: Container(
             decoration: const BoxDecoration(
-              color: Color(0xFF1A1B22),
+              color: Color(0xFF0A2936),
               borderRadius: BorderRadius.only(
                 topLeft: Radius.circular(16),
                 topRight: Radius.circular(16),
@@ -1939,7 +1939,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                                 ? Icons.check_circle
                                 : Icons.circle_outlined,
                             color: i == _sourceIndex
-                                ? Colors.blueAccent
+                                ? const Color(0xFF6FEADB)
                                 : null,
                           ),
                           title: Text(
@@ -2029,7 +2029,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                           ),
                           trailing: _selectedAudio == i
                               ? const Icon(Icons.check,
-                                  color: Colors.blueAccent)
+                                  color: const Color(0xFF6FEADB))
                               : null,
                           onTap: () {
                             unawaited(_selectAudio(i));
@@ -2045,7 +2045,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                         title: const Text('Off'),
                         trailing: _selectedSubtitle == -1
                             ? const Icon(Icons.check,
-                                color: Colors.blueAccent)
+                                color: const Color(0xFF6FEADB))
                             : null,
                         onTap: () {
                           setState(() => _selectedSubtitle = -1);
@@ -2070,7 +2070,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                           ),
                           trailing: _selectedSubtitle == i
                               ? const Icon(Icons.check,
-                                  color: Colors.blueAccent)
+                                  color: const Color(0xFF6FEADB))
                               : null,
                           onTap: () {
                             setState(() => _selectedSubtitle = i);
@@ -2829,7 +2829,7 @@ class _PlayerScreenState extends State<PlayerScreen>
               Positioned.fill(
                 child: Center(
                   child: Card(
-                    color: const Color(0xFF1A1B22),
+                    color: const Color(0xFF0A2936),
                     child: Padding(
                       padding: const EdgeInsets.all(16),
                       child: Column(
@@ -2969,7 +2969,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                 bottom: 96,
                 child: Center(
                   child: Card(
-                    color: const Color(0xFF1A1B22),
+                    color: const Color(0xFF0A2936),
                     child: Padding(
                       padding: const EdgeInsets.all(16),
                       child: Column(

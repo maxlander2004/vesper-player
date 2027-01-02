@@ -104,30 +104,24 @@ class _LibraryScreenState extends State<LibraryScreen> {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
           child: Row(
             children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF2979FF),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(Icons.play_arrow, color: Colors.white, size: 18),
-              ),
-              const SizedBox(width: 10),
+              const Text('Library',
+                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+              const SizedBox(width: 14),
               Expanded(
                 child: Container(
                   height: 44,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF1C1E27),
+                    color: const Color(0xFF12384A),
                     borderRadius: BorderRadius.circular(22),
                   ),
                   child: TextField(
                     controller: _searchController,
                     onChanged: (v) => setState(() => _query = v),
                     decoration: const InputDecoration(
+                      filled: false,
                       border: InputBorder.none,
-                      hintText: 'You can search anything...',
+                      hintText: 'Search your library',
                       hintStyle: TextStyle(color: Colors.white54),
                       suffixIcon: Icon(Icons.search, color: Colors.white54),
                       contentPadding: EdgeInsets.symmetric(vertical: 10),
@@ -158,7 +152,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   decoration: BoxDecoration(
                     border: Border.all(color: Colors.white24),
                     borderRadius: BorderRadius.circular(20),
-                    color: const Color(0xFF1C1E27),
+                    color: const Color(0xFF12384A),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -182,15 +176,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF2979FF),
+                    color: const Color(0xFF6FEADB),
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(_sortLabel(_sort), style: const TextStyle(color: Colors.white)),
+                      Text(_sortLabel(_sort), style: const TextStyle(color: Color(0xFF03232E))),
                       const SizedBox(width: 4),
-                      const Icon(Icons.arrow_drop_down, color: Colors.white, size: 18),
+                      const Icon(Icons.arrow_drop_down, color: Color(0xFF03232E), size: 18),
                     ],
                   ),
                 ),
@@ -324,7 +318,7 @@ class _LibraryCard extends StatelessWidget {
   Widget _placeholder(String title) {
     final letter = title.trim().isEmpty ? '?' : title.trim()[0].toUpperCase();
     return Container(
-      color: const Color(0xFF1C1E27),
+      color: const Color(0xFF12384A),
       alignment: Alignment.center,
       child: Text(letter, style: const TextStyle(color: Colors.white70, fontSize: 28, fontWeight: FontWeight.w700)),
     );

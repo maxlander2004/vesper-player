@@ -73,12 +73,13 @@ echo "Release APK launched and stayed up."
 # the release APK above.
 adb uninstall "$PACKAGE_ID" || true
 echo "=== integration test on $(adb devices | sed -n 2p) ==="
-if flutter test integration_test/smoke_test.dart -r expanded -d emulator-5554 --no-pub --dart-define=VESPER_NO_SPLASH=true > smoke.log 2>&1; then
+# Streamed to the job log as it runs, and capped, so a hang shows where it
+# stopped instead of silently using up the whole job.
+if timeout 900 flutter test integration_test/smoke_test.dart -r expanded -d emulator-5554 --no-pub --dart-define=VESPER_NO_SPLASH=true 2>&1 | tee smoke.log; then
   tail -20 smoke.log
   echo 'Smoke test passed.'
 else
   TEST_RC=$?
-  cat smoke.log
   echo "::error::The integration smoke test failed with exit code $TEST_RC."
   while IFS= read -r line; do
     annotate "Smoke test" "$line"

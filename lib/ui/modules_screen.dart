@@ -21,7 +21,7 @@ class ModulesScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Models'),
+        title: const Text('Modules'),
         actions: [
           IconButton(
             tooltip: 'Stremio add-ons',
@@ -757,12 +757,12 @@ class _ModuleIconState extends State<_ModuleIcon> {
         final url = snap.data;
         if (url == null || url.isEmpty) {
           return const CircleAvatar(
-            backgroundColor: Color(0xFF1C1E27),
+            backgroundColor: Color(0xFF12384A),
             child: Icon(Icons.extension, size: 18),
           );
         }
         return CircleAvatar(
-          backgroundColor: const Color(0xFF1C1E27),
+          backgroundColor: const Color(0xFF12384A),
           backgroundImage: NetworkImage(url),
           onBackgroundImageError: (_, __) {},
         );

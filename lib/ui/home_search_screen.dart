@@ -117,7 +117,6 @@ class _HomeSearchScreenState extends State<HomeSearchScreen> {
                 decoration: const InputDecoration(
                   hintText: 'Search this source',
                   prefixIcon: Icon(Icons.search),
-                  border: OutlineInputBorder(),
                 ),
               ),
             ),
@@ -188,14 +187,14 @@ class _ResultTile extends StatelessWidget {
               borderRadius: BorderRadius.circular(10),
               child: poster.isEmpty
                   ? const ColoredBox(
-                      color: Color(0xFF1C1E27),
+                      color: Color(0xFF12384A),
                       child: Icon(Icons.movie_outlined, color: Colors.white24),
                     )
                   : Image.network(
                       poster,
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => const ColoredBox(
-                        color: Color(0xFF1C1E27),
+                        color: Color(0xFF12384A),
                         child: Icon(Icons.movie_outlined, color: Colors.white24),
                       ),
                     ),

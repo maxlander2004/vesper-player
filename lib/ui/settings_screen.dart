@@ -436,7 +436,8 @@ class SettingsScreen extends StatelessWidget {
     return Scaffold(
       appBar: embedded ? null : AppBar(title: const Text('Settings')),
       body: ListView(
-        children: [
+        padding: const EdgeInsets.only(bottom: 96),
+        children: _grouped([
           if (update.state == UpdateState.downloading ||
               update.state == UpdateState.ready)
             Card(
@@ -559,12 +560,12 @@ class SettingsScreen extends StatelessWidget {
             onChanged: state.setShowStremioAllQualities,
           ),
           const Divider(),
-          const SectionHeader('Models'),
+          const SectionHeader('Modules'),
           ListTile(
             leading: const Icon(Icons.extension_outlined),
-            title: const Text('Install models'),
+            title: const Text('Install modules'),
             subtitle: const Text(
-              'Browse the catalogue and tap a model to install it. '
+              'Browse the catalogue and tap a module to install it. '
               'Includes movies and anime TV shows.',
             ),
             trailing: const Icon(Icons.chevron_right),
@@ -1204,7 +1205,7 @@ class SettingsScreen extends StatelessWidget {
               'matches the catalogue - not who published it.\n\n'
               'Running a module also depends on Contract V4, which is not '
               'documented publicly. See docs/CONTRACT-V4.md in the repository.\n\n'
-              'Current version: 0.5.78+10848',
+              'Current version: 0.5.79+10849',
               style: TextStyle(
                 fontSize: 12.5,
                 height: 1.5,
@@ -1212,9 +1213,44 @@ class SettingsScreen extends StatelessWidget {
               ),
             ),
           ),
-        ],
+        ]),
       ),
     );
+  }
+
+  /// Turns the flat settings list into one rounded card per section. A
+  /// [Divider] marks where a section ends; a [SectionHeader] sits above its
+  /// card.
+  static List<Widget> _grouped(List<Widget> items) {
+    final out = <Widget>[];
+    var group = <Widget>[];
+    void flush() {
+      if (group.isEmpty) return;
+      out.add(Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Material(
+          color: const Color(0xFF0A2936),
+          borderRadius: BorderRadius.circular(18),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: group,
+          ),
+        ),
+      ));
+      group = <Widget>[];
+    }
+
+    for (final item in items) {
+      if (item is Divider || item is SectionHeader) {
+        flush();
+        if (item is SectionHeader) out.add(item);
+      } else {
+        group.add(item);
+      }
+    }
+    flush();
+    return out;
   }
 }
 

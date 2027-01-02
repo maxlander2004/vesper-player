@@ -14,7 +14,7 @@ import '../core/feature_flags.dart';
 import '../core/models.dart';
 import '../core/pip.dart';
 
-const Color _accent = Color(0xFF2979FF);
+const Color _accent = Color(0xFF6FEADB);
 
 class PlayerGestureConfig {
   const PlayerGestureConfig._();
@@ -453,7 +453,7 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
     _sheetOpen = true;
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF1A1B22),
+      backgroundColor: const Color(0xFF0A2936),
       builder: (ctx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -487,7 +487,7 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
                   style: const TextStyle(color: Colors.white),
                 ),
                 trailing: widget.selectedAudio == i
-                    ? const Icon(Icons.check, color: Color(0xFF4C8DFF))
+                    ? const Icon(Icons.check, color: Color(0xFF6FEADB))
                     : null,
                 onTap: () {
                   Navigator.pop(ctx);
@@ -1203,7 +1203,7 @@ class _SynthetiqControlsState extends State<SynthetiqControls> {
                                 decoration: BoxDecoration(
                                   color: widget.selectedSubtitle == -1
                                       ? Colors.white54
-                                      : const Color(0xFF4C8DFF),
+                                      : const Color(0xFF6FEADB),
                                   shape: BoxShape.circle,
                                 ),
                               ),
@@ -1460,7 +1460,7 @@ class _TrackSheetState extends State<_TrackSheet> {
   Widget build(BuildContext context) {
     return Container(
       decoration: const BoxDecoration(
-        color: Color(0xFF1A1B22),
+        color: Color(0xFF0A2936),
         borderRadius: BorderRadius.only(
           topLeft: Radius.circular(16),
           bottomLeft: Radius.circular(16),
@@ -1502,7 +1502,7 @@ class _TrackSheetState extends State<_TrackSheet> {
                     ListTile(
                       title: const Text('Off', style: TextStyle(color: Colors.white)),
                       trailing: _selectedSubtitle == -1
-                          ? const Icon(Icons.check, color: Color(0xFF4C8DFF))
+                          ? const Icon(Icons.check, color: Color(0xFF6FEADB))
                           : null,
                       onTap: () {
                         setState(() => _selectedSubtitle = -1);
@@ -1558,7 +1558,7 @@ class _TrackSheetState extends State<_TrackSheet> {
                                 )
                               : null,
                           trailing: _selectedSubtitle == i
-                              ? const Icon(Icons.check, color: Color(0xFF4C8DFF))
+                              ? const Icon(Icons.check, color: Color(0xFF6FEADB))
                               : null,
                           onTap: () {
                             setState(() => _selectedSubtitle = i);
@@ -1607,7 +1607,7 @@ class _TrackSheetState extends State<_TrackSheet> {
                             style: const TextStyle(color: Colors.white),
                           ),
                           trailing: _selectedAudio == i
-                              ? const Icon(Icons.check, color: Color(0xFF4C8DFF))
+                              ? const Icon(Icons.check, color: Color(0xFF6FEADB))
                               : null,
                           onTap: () {
                             setState(() => _selectedAudio = i);

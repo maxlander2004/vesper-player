@@ -1,7 +1,7 @@
 name: vesper_player
 description: Module-driven media player for the Synthetiq module catalogue.
 publish_to: 'none'
-version: 0.5.78+10848
+version: 0.5.79+10849
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -78,3 +78,13 @@ flutter:
   uses-material-design: true
   assets:
     - assets/icon/vesper_icon.png
+  fonts:
+    - family: Outfit
+      fonts:
+        - asset: assets/fonts/Outfit_400Regular.ttf
+        - asset: assets/fonts/Outfit_500Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Outfit_600SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Outfit_700Bold.ttf
+          weight: 700

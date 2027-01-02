@@ -485,7 +485,7 @@ class _LegacySearchScreenState extends State<LegacySearchScreen> {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
           child: Container(
             decoration: BoxDecoration(
-              color: const Color(0xFF15161E),
+              color: const Color(0xFF0A2936),
               borderRadius: BorderRadius.circular(16),
             ),
             padding: const EdgeInsets.symmetric(horizontal: 8),

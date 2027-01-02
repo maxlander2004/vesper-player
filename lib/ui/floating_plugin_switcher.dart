@@ -304,7 +304,7 @@ class _PluginMenuState extends State<_PluginMenu> {
                                   ),
                                   trailing: isActive
                                       ? const Icon(Icons.check,
-                                          color: Color(0xFF2979FF))
+                                          color: Color(0xFF6FEADB))
                                       : null,
                                   onTap: () {
                                     // Close first: selecting must never hold the sheet

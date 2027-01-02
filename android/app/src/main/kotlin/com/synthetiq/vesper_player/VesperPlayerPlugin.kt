@@ -27,6 +27,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.ui.PlayerView
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.synthetiq.vesper_player.exoplayer.ParallelDataSource
@@ -68,6 +69,7 @@ class VesperPlayerView(
     private var currentUrl: String = ""
     private var retried = false
     private var asHls = false
+    private var speed = 1f
     private var currentHeaders: Map<String, String> = emptyMap()
     private val handler = Handler(Looper.getMainLooper())
     private val delays = DelayRenderersFactory.Delays()
@@ -174,18 +176,13 @@ class VesperPlayerView(
                     result.success(null)
                 }
                 "setSpeed" -> {
-                    val speed = (call.argument<Number>("speed"))?.toFloat() ?: 1f
+                    speed = (call.argument<Number>("speed"))?.toFloat() ?: 1f
                     player.setPlaybackSpeed(speed)
                     result.success(null)
                 }
                 "setAudioDelay" -> {
                     val seconds = (call.argument<Number>("seconds"))?.toDouble() ?: 0.0
                     delays.audioDelayUs = (seconds * 1_000_000).toLong()
-                    result.success(null)
-                }
-                "setSpeed" -> {
-                    val speed = (call.argument<Number>("speed"))?.toFloat() ?: 1f
-                    player.setPlaybackSpeed(speed)
                     result.success(null)
                 }
                 "release" -> { player.release(); result.success(null) }
@@ -238,7 +235,7 @@ class VesperPlayerView(
         val httpFactory = DefaultHttpDataSource.Factory()
         httpFactory.setDefaultRequestProperties(headers)
         httpFactory.setAllowCrossProtocolRedirects(true)
-        val dsFactory = ParallelDataSource.Factory(httpFactory)
+        val dsFactory = DefaultDataSource.Factory(context, ParallelDataSource.Factory(httpFactory))
         val mediaSourceFactory = DefaultMediaSourceFactory(dsFactory)
         val factory = DelayRenderersFactory(context, delays)
             .setEnableDecoderFallback(true)
@@ -250,6 +247,7 @@ class VesperPlayerView(
         mediaSession?.release()
         mediaSession = MediaSession.Builder(context, player).build()
         attachListener()
+        player.setPlaybackSpeed(speed)
         val builder = MediaItem.Builder().setUri(url)
         if (asHls) builder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
         val item = builder.build()
@@ -287,6 +285,8 @@ class VesperPlayerView(
     private fun selectTrack(type: String?, id: String?) {
         if (id == null) return
         val paramsBuilder = player.trackSelectionParameters.buildUpon()
+        val textType = androidx.media3.common.C.TRACK_TYPE_TEXT
+        if (type == "subtitle") paramsBuilder.setTrackTypeDisabled(textType, id.isEmpty())
         val parts = id.split(":")
         if (parts.size == 2) {
             val gi = parts[0].toIntOrNull()
