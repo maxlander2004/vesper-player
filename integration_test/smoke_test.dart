@@ -92,7 +92,7 @@ void main() {
 
   testWidgets('an interrupted download resumes from its partial file',
       (tester) async {
-    final payload = _fixturePayload(1024 * 1024);
+    final payload = _fixturePayload(8 * 1024 * 1024);
     final server = _LocalMediaServer(payload);
     await server.start();
     addTearDown(server.stop);
@@ -287,7 +287,14 @@ Future<void> _pumpUntil(
     await tester.pump(const Duration(milliseconds: 100));
   }
   if (done()) return;
-  fail('Timed out after ${timeout.inSeconds}s waiting for $what');
+  final onScreen = find
+      .byType(Text)
+      .evaluate()
+      .map((e) => (e.widget as Text).data)
+      .whereType<String>()
+      .join(' | ');
+  fail('Timed out after ${timeout.inSeconds}s waiting for $what. '
+      'On screen: $onScreen');
 }
 
 Future<DownloadEntry> _waitForDownload(
