@@ -107,9 +107,9 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
   bool _firstFrameSeen = false;
   bool _noFirstFrameRetried = false;
 
-  String get _itemId => widget.episode == null
+  String get _itemId => _currentEpisode == null
       ? widget.item.id
-      : '${widget.item.id}:${widget.episode!.id}';
+      : '${widget.item.id}:${_currentEpisode!.id}';
 
   @override
   void initState() {
@@ -249,14 +249,29 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
 
   Future<void> _saveProgress() async {
     if (_duration.inMilliseconds <= 0) return;
+    if (_position.inMilliseconds < 5000) return;
+    final episode = _currentEpisode;
     try {
       await _state.saveProgress(
-      widget.module.moduleId,
-      _currentItem.id,
-      _position.inMilliseconds,
-      _duration.inMilliseconds,
-      title: _currentItem.title,
-    );
+        widget.module.moduleId,
+        _currentItem.id,
+        _position.inMilliseconds,
+        _duration.inMilliseconds,
+        episodeId: episode?.id,
+        title: episode == null
+            ? _currentItem.title
+            : '${_currentItem.title} - ${episode.title}',
+        subtitle: episode?.label,
+        poster: _currentItem.poster,
+        thumbUrl: episode?.thumbnail ?? _currentItem.poster,
+        payload: jsonEncode(_currentItem.toJson()),
+        episodeJson: episode == null ? null : jsonEncode(episode.toJson()),
+        season: episode?.season,
+        episodeNumber: episode?.number,
+        lastQuality: _source.quality,
+        completed: _position.inMilliseconds >=
+            (_duration.inMilliseconds * 0.95).round(),
+      );
     } catch (_) {}
   }
 
@@ -483,7 +498,8 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
         });
         if (!_playing || _buffering || _error != null) {
           _hideTimer?.cancel();
-        } else if (_controlsVisible) {
+        } else if (_controlsVisible && !(_hideTimer?.isActive ?? false)) {
+          // Restarting on every 500 ms update would mean never hiding.
           _resetHideTimer();
         }
         _maybePrefetchNext();
@@ -637,56 +653,15 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
           fit: StackFit.expand,
           children: [
             if (url.isNotEmpty && widget.controllerOverride == null)
-              NativeExoPlayer(
-                url: url,
-                headers: _playHeaders,
-                startMs: _resumeMs,
-                onCreated: (c) {
-                  _controller = c;
-                  _sub = c.events.listen((e) {
-                    if (!mounted) return;
-                    if (e['event'] == 'error') {
-                      final msg = e['message']?.toString() ?? 'Playback failed.';
-                      unawaited(_handlePlayerError(msg));
-                      return;
-                    }
-                    if (e['event'] == 'tracks') {
-                      try {
-                        final raw = e['tracks'];
-                        final decoded = raw is String ? jsonDecode(raw) : raw;
-                        final m = Map<String, dynamic>.from(decoded as Map);
-                        final audio = (m['audio'] as List?) ?? const [];
-                        final subs = (m['subtitle'] as List?) ?? const [];
-                        final video = (m['video'] as List?) ?? const [];
-                        setState(() {
-                          _audioTracks = audio.map((x) => Map<String, dynamic>.from(x as Map)).toList();
-                          _subtitleTracks = subs.map((x) => Map<String, dynamic>.from(x as Map)).toList();
-                          if (video.isEmpty && audio.isNotEmpty) {
-                            _hasVideo = false;
-                          } else if (video.isNotEmpty) {
-                            _hasVideo = true;
-                          }
-                        });
-                        _autoPickTracks();
-                      } catch (_) {}
-                    }
-                    if (e['event'] == 'state') {
-                      setState(() {
-                        _position = Duration(milliseconds: (e['positionMs'] as num?)?.toInt() ?? 0);
-                        _duration = Duration(milliseconds: (e['durationMs'] as num?)?.toInt() ?? 0);
-                        _buffered = Duration(milliseconds: (e['bufferedMs'] as num?)?.toInt() ?? _buffered.inMilliseconds);
-                        _buffering = e['buffering'] == true;
-                        _playing = e['playing'] == true;
-                        if (!_firstFrameSeen && (_duration.inMilliseconds > 0 || _position.inMilliseconds > 0)) {
-                          _firstFrameSeen = true;
-                          _noFirstFrameTimer?.cancel();
-                        }
-                      });
-                      _maybePrefetchNext();
-        _checkSleepEndOfEpisode();
-                    }
-                  });
-                },
+              // The video only draws. Every touch stays with Flutter, so taps
+              // always reach the controls.
+              IgnorePointer(
+                child: NativeExoPlayer(
+                  url: url,
+                  headers: _playHeaders,
+                  startMs: _resumeMs,
+                  onCreated: _attachController,
+                ),
               ),
             if (!_hasVideo && _error == null)
               Center(
@@ -1127,13 +1102,9 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
                     return Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                       child: InkWell(
-                        onTap: () async {
+                        onTap: () {
                           Navigator.pop(ctx);
-                          _currentEpisodeIndex = i;
-                          _currentEpisode = ep;
-                          await _preparePlayback();
-                          await _controller?.load(_playUrl.isNotEmpty ? _playUrl : _source.url, headers: _playHeaders, startMs: 0);
-                          if (mounted) setState(() {});
+                          unawaited(_playEpisode(i));
                         },
                         child: Container(
                           padding: const EdgeInsets.all(8),
@@ -1316,20 +1287,6 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
                   const Text('SLEEP TIMER', style: TextStyle(color: Color(0xFF9AA3AD), fontSize: 11, letterSpacing: 1.5, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 16),
                   Text(_sleepLabelBig(), style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      _sheetRoundBtn(Icons.remove, () {}),
-                      Expanded(
-                        child: SliderTheme(
-                          data: SliderTheme.of(context).copyWith(trackHeight: 2),
-                          child: Slider(value: 0, min: 0, max: 1, onChanged: (_) {}),
-                        ),
-                      ),
-                      _sheetRoundBtn(Icons.add, () {}),
-                    ],
-                  ),
-                  const Text('Adjust by 5 minutes', style: TextStyle(color: Color(0xFF9AA3AD), fontSize: 11)),
                   const SizedBox(height: 12),
                   Wrap(
                     spacing: 8,
@@ -1825,9 +1782,14 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
               children: [
                 Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2))),
                 const SizedBox(height: 12),
-                _castRow('Vega Cast', Icons.qr_code, Icons.info_outline, 'No receivers found'),
-                _castRow('Google Cast', Icons.cast, null, 'Searching for Cast devices on this Wi-Fi...'),
-                _castRow('DLNA', Icons.wifi, null, 'Searching this Wi-Fi network...'),
+                const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Text(
+                    'Casting is not available yet. Use your phone\'s screen mirroring for now.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.white70),
+                  ),
+                ),
               ],
             ),
           ),
@@ -1836,35 +1798,13 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
     );
   }
 
-  Widget _castRow(String title, IconData icon, IconData? trailing, String subtitle) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(border: Border.all(color: Colors.white24), borderRadius: BorderRadius.circular(12)),
-        child: Row(
-          children: [
-            Icon(icon, color: Colors.white),
-            const SizedBox(width: 12),
-            Expanded(child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                Text(subtitle, style: const TextStyle(color: Color(0xFF9AA3AD), fontSize: 12)),
-              ],
-            )),
-            if (trailing != null) Icon(trailing, color: Colors.white),
-          ],
-        ),
-      ),
-    );
-  }
-
-
   Future<void> _switchQuality(String label) async {
     _currentQualityLabelCache = label;
-    final pos = _position.inMilliseconds;
-    await _controller?.load(_playUrl.isNotEmpty ? _playUrl : _source.url, headers: _playHeaders, startMs: pos);
+    final height = int.tryParse(label.replaceAll('p', ''));
+    final index = _sources.indexWhere((s) => s.height == height);
+    if (height != null && index >= 0 && index != _sourceIndex) {
+      await _openSource(index);
+    }
     if (mounted) setState(() {});
     _showToast('Quality: $label');
   }
@@ -1874,23 +1814,50 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
     await _controller?.seekTo(ms);
   }
 
-  Future<void> _nextEpisode() async {
-    if (_currentEpisodeIndex + 1 >= _episodes.length) return;
-    _currentEpisodeIndex++;
-    _currentEpisode = _episodes[_currentEpisodeIndex];
-    _resumeMs = 0;
+  Future<void> _playEpisode(int index) async {
+    if (index < 0 || index >= _episodes.length) return;
+    final episode = _episodes[index];
+    await _saveProgress();
+    var sources = <StreamSource>[];
+    try {
+      final liveUrl = widget.liveStreamUrls?[episode.id] ?? '';
+      if (liveUrl.isNotEmpty) {
+        sources = <StreamSource>[
+          StreamSource(
+            url: liveUrl,
+            type: liveUrl.toLowerCase().contains('.m3u8') ? 'hls' : 'auto',
+            headers: widget.liveStreamHeaders?[episode.id] ??
+                const <String, String>{},
+          ),
+        ];
+      } else {
+        _showToast('Loading episode...');
+        sources = await _state.resolveStreams(
+            widget.module, _currentItem, episode);
+      }
+    } catch (_) {}
+    if (!mounted) return;
+    if (sources.isEmpty) {
+      _showToast('No stream found for that episode');
+      return;
+    }
+    var resume = 0;
+    try {
+      resume = await _state.resumeFor(
+              widget.module.moduleId, '${_currentItem.id}:${episode.id}') ??
+          0;
+    } catch (_) {}
+    _currentEpisodeIndex = index;
+    _currentEpisode = episode;
+    _sources = sources;
+    _sourceIndex = 0;
+    _source = sources.first;
+    _failedSourceKeys.clear();
+    _prefetchedNext = false;
+    _position = Duration.zero;
     await _preparePlayback();
-    await _controller?.load(_playUrl.isNotEmpty ? _playUrl : _source.url, headers: _playHeaders, startMs: 0);
-    if (mounted) setState(() {});
-  }
-
-  Future<void> _prevEpisode() async {
-    if (_currentEpisodeIndex <= 0) return;
-    _currentEpisodeIndex--;
-    _currentEpisode = _episodes[_currentEpisodeIndex];
-    _resumeMs = 0;
-    await _preparePlayback();
-    await _controller?.load(_playUrl.isNotEmpty ? _playUrl : _source.url, headers: _playHeaders, startMs: 0);
-    if (mounted) setState(() {});
+    await _controller?.load(_playUrl.isNotEmpty ? _playUrl : _source.url,
+        headers: _playHeaders, startMs: resume > 5000 ? resume : 0);
+    _restartFirstFrameWatch();
   }
 }
