@@ -1449,7 +1449,7 @@ class _ContentRow extends StatelessWidget {
                                         saved ? Icons.favorite : Icons.favorite_border,
                                         size: 14,
                                         color: saved
-                                            ? const Color(0xFFFF8C00)
+                                            ? const Color(0xFF6FEADB)
                                             : Colors.white,
                                       ),
                                     ),
@@ -1839,7 +1839,7 @@ class _TopTenRow extends StatelessWidget {
                               icon: Icon(
                                 saved ? Icons.favorite : Icons.favorite_border,
                                 color: saved
-                                    ? const Color(0xFFFF8C00)
+                                    ? const Color(0xFF6FEADB)
                                     : Colors.white,
                               ),
                               onPressed: () => onSave(item),
