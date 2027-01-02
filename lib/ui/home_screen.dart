@@ -505,7 +505,7 @@ class _HomeScreenState extends State<HomeScreen>
       top: true,
       bottom: false,
       child: Container(
-        color: const Color(0xFF0F0D17),
+        color: const Color(0xFF041B25),
         child: Stack(
         children: [
         FadeTransition(
@@ -525,7 +525,7 @@ class _HomeScreenState extends State<HomeScreen>
                         style: TextStyle(
                           fontSize: 24,
                           fontWeight: FontWeight.w700,
-                          color: Color(0xFFFFB454),
+                          color: Color(0xFF6FEADB),
                         ),
                       ),
                       const SizedBox(width: 16),
@@ -586,7 +586,7 @@ class _HomeScreenState extends State<HomeScreen>
                       height: 48,
                       padding: const EdgeInsets.symmetric(horizontal: 14),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF181524),
+                        color: const Color(0xFF0A2936),
                         borderRadius: BorderRadius.circular(16),
                       ),
                       child: Row(
@@ -788,7 +788,7 @@ class _HeroCarouselState extends State<_HeroCarousel> {
             right: 16,
             child: CircleAvatar(
               radius: 16,
-              backgroundColor: Color(0xFF242033),
+              backgroundColor: Color(0xFF12384A),
               child: Icon(Icons.person, size: 18, color: Colors.white70),
             ),
           ),
@@ -855,10 +855,10 @@ class _HeroSlide extends StatelessWidget {
               fit: BoxFit.cover,
               cacheWidth: 1080,
               errorBuilder: (_, __, ___) =>
-                  Container(color: const Color(0xFF242033)),
+                  Container(color: const Color(0xFF12384A)),
             )
           else
-            Container(color: const Color(0xFF242033)),
+            Container(color: const Color(0xFF12384A)),
           Container(
             decoration: const BoxDecoration(
               gradient: LinearGradient(
@@ -867,7 +867,7 @@ class _HeroSlide extends StatelessWidget {
                 colors: [
                   Color(0x33000000),
                   Color(0x99000000),
-                  Color(0xFF0F0D17),
+                  Color(0xFF041B25),
                 ],
                 stops: [0.0, 0.5, 1.0],
               ),
@@ -884,7 +884,7 @@ class _HeroSlide extends StatelessWidget {
             right: 16,
             child: CircleAvatar(
               radius: 16,
-              backgroundColor: Color(0xFF242033),
+              backgroundColor: Color(0xFF12384A),
               child: Icon(Icons.person, size: 18, color: Colors.white70),
             ),
           ),
@@ -1144,7 +1144,7 @@ class _ContinueWatchingCard extends StatelessWidget {
   static Widget _placeholderTile(String title) {
     final letter = title.trim().isEmpty ? '?' : title.trim()[0].toUpperCase();
     return Container(
-      color: const Color(0xFF242033),
+      color: const Color(0xFF12384A),
       alignment: Alignment.center,
       child: Text(
         letter,
@@ -1232,7 +1232,7 @@ class _ContinueWatchingCard extends StatelessWidget {
                         value: cardData.percent,
                         minHeight: 3,
                         backgroundColor: Colors.white24,
-                        valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFFFB454)),
+                        valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF6FEADB)),
                       ),
                     ),
                     if (!installed)
@@ -1357,7 +1357,7 @@ class _ContentRow extends StatelessWidget {
                 TextButton(
                   onPressed: onOpenFull,
                   style: TextButton.styleFrom(
-                    backgroundColor: const Color(0xFF242033),
+                    backgroundColor: const Color(0xFF12384A),
                     foregroundColor: Colors.white,
                     shape: const StadiumBorder(),
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -1406,12 +1406,12 @@ class _ContentRow extends StatelessWidget {
                                     cacheWidth: 390,
                                     errorBuilder: (_, __, ___) =>
                                         Container(
-                                          color: const Color(0xFF242033),
+                                          color: const Color(0xFF12384A),
                                         ),
                                   )
                                 else
                                   Container(
-                                    color: const Color(0xFF242033),
+                                    color: const Color(0xFF12384A),
                                   ),
                                 if (item.rating != null && item.rating! > 0)
                                   Positioned(
@@ -1542,7 +1542,7 @@ class _HeroState extends State<_Hero> {
                       cacheWidth: 1080,
                     )
                   else
-                    Container(color: const Color(0xFF242033)),
+                    Container(color: const Color(0xFF12384A)),
                   Container(
                     decoration: const BoxDecoration(
                       gradient: LinearGradient(
@@ -1551,8 +1551,8 @@ class _HeroState extends State<_Hero> {
                         colors: [
                           Color(0x33000000),
                           Color(0x22000000),
-                          Color(0xB30F0D17),
-                          Color(0xFF0F0D17),
+                          Color(0xB3041B25),
+                          Color(0xFF041B25),
                         ],
                         stops: [0.0, 0.35, 0.72, 1.0],
                       ),
@@ -1596,7 +1596,7 @@ class _HeroState extends State<_Hero> {
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 10, vertical: 4),
                                   decoration: BoxDecoration(
-                                    color: const Color(0x66242033),
+                                    color: const Color(0x6612384A),
                                     borderRadius: BorderRadius.circular(16),
                                   ),
                                   child: Text(
@@ -1634,8 +1634,8 @@ class _HeroState extends State<_Hero> {
                               icon: const Icon(Icons.play_arrow),
                               label: const Text('Watch'),
                               style: FilledButton.styleFrom(
-                                backgroundColor: const Color(0xFFFFB454),
-                                foregroundColor: const Color(0xFF241500),
+                                backgroundColor: const Color(0xFF6FEADB),
+                                foregroundColor: const Color(0xFF03232E),
                                 shape: const StadiumBorder(),
                               ),
                             ),
@@ -1678,7 +1678,7 @@ class _HeroState extends State<_Hero> {
                       width: i == _index ? 18 : 6,
                       decoration: BoxDecoration(
                         color: i == _index
-                            ? const Color(0xFFFFB454)
+                            ? const Color(0xFF6FEADB)
                             : Colors.white38,
                         borderRadius: BorderRadius.circular(3),
                       ),
@@ -1721,7 +1721,7 @@ class _TopTenRow extends StatelessWidget {
                   width: 4,
                   height: 20,
                   decoration: BoxDecoration(
-                    color: const Color(0xFFFFB454),
+                    color: const Color(0xFF6FEADB),
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -1769,12 +1769,12 @@ class _TopTenRow extends StatelessWidget {
                                     cacheWidth: 360,
                                     errorBuilder: (_, __, ___) =>
                                         Container(
-                                          color: const Color(0xFF242033),
+                                          color: const Color(0xFF12384A),
                                         ),
                                   )
                                 else
                                   Container(
-                                    color: const Color(0xFF242033),
+                                    color: const Color(0xFF12384A),
                                   ),
                                 Container(
                                   decoration: const BoxDecoration(
@@ -1823,7 +1823,7 @@ class _TopTenRow extends StatelessWidget {
                               foreground: Paint()
                                 ..style = PaintingStyle.stroke
                                 ..strokeWidth = 3
-                                ..color = const Color(0xFFFFB454),
+                                ..color = const Color(0xFF6FEADB),
                             ),
                           ),
                         ),
@@ -1873,7 +1873,7 @@ class _SkeletonRows extends StatelessWidget {
             child: Container(
               height: 200,
               decoration: BoxDecoration(
-                color: const Color(0xFF242033),
+                color: const Color(0xFF12384A),
                 borderRadius: BorderRadius.circular(12),
               ),
             ),
@@ -1893,7 +1893,7 @@ class _OpeningStreamDialog extends StatelessWidget {
     return const PopScope(
       canPop: false,
       child: Dialog(
-        backgroundColor: Color(0xFF181524),
+        backgroundColor: Color(0xFF0A2936),
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: 28, vertical: 24),
           child: Row(

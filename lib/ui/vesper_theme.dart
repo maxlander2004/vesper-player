@@ -1,29 +1,29 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Vesper's look: an evening sky behind the posters. Ink-violet surfaces stay
-/// quiet so artwork carries the screen; one warm "evening star" amber marks
-/// what you can play and where you are.
+/// Colours taken from the app icon: a mint-to-blue sunset on deep teal navy.
+/// Surfaces stay quiet so artwork carries the screen; mint marks what you can
+/// play and where you are.
 abstract final class VesperColors {
-  static const Color ink = Color(0xFF0F0D17);
-  static const Color surface = Color(0xFF181524);
-  static const Color raised = Color(0xFF242033);
-  static const Color star = Color(0xFFFFB454);
-  static const Color onStar = Color(0xFF241500);
-  static const Color dusk = Color(0xFF8B6CFF);
+  static const Color ink = Color(0xFF041B25);
+  static const Color surface = Color(0xFF0A2936);
+  static const Color raised = Color(0xFF12384A);
+  static const Color mint = Color(0xFF6FEADB);
+  static const Color onMint = Color(0xFF03232E);
+  static const Color sky = Color(0xFF3BB5F6);
   static const Color local = Color(0xFF39D2A4);
-  static const Color text = Color(0xFFF4F2FA);
-  static const Color muted = Color(0xFFA29DB8);
+  static const Color text = Color(0xFFF1FAFC);
+  static const Color muted = Color(0xFF93B4C0);
 }
 
 ThemeData vesperTheme() {
   final scheme = ColorScheme.fromSeed(
-    seedColor: VesperColors.dusk,
+    seedColor: VesperColors.sky,
     brightness: Brightness.dark,
   ).copyWith(
-    primary: VesperColors.star,
-    onPrimary: VesperColors.onStar,
+    primary: VesperColors.mint,
+    onPrimary: VesperColors.onMint,
     secondary: VesperColors.local,
-    tertiary: VesperColors.dusk,
+    tertiary: VesperColors.sky,
     surface: VesperColors.surface,
     onSurface: VesperColors.text,
     onSurfaceVariant: VesperColors.muted,
@@ -83,7 +83,7 @@ ThemeData vesperTheme() {
       shape: const StadiumBorder(),
       labelStyle: const TextStyle(
           fontFamily: family, fontSize: 13, color: VesperColors.text),
-      selectedColor: VesperColors.star,
+      selectedColor: VesperColors.mint,
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
@@ -108,12 +108,12 @@ ThemeData vesperTheme() {
     ),
     navigationBarTheme: NavigationBarThemeData(
       height: 68,
-      indicatorColor: VesperColors.star,
+      indicatorColor: VesperColors.mint,
       iconTheme: WidgetStateProperty.resolveWith(
         (states) => IconThemeData(
           size: 22,
           color: states.contains(WidgetState.selected)
-              ? VesperColors.onStar
+              ? VesperColors.onMint
               : VesperColors.muted,
         ),
       ),

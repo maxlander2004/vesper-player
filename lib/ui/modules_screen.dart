@@ -757,12 +757,12 @@ class _ModuleIconState extends State<_ModuleIcon> {
         final url = snap.data;
         if (url == null || url.isEmpty) {
           return const CircleAvatar(
-            backgroundColor: Color(0xFF242033),
+            backgroundColor: Color(0xFF12384A),
             child: Icon(Icons.extension, size: 18),
           );
         }
         return CircleAvatar(
-          backgroundColor: const Color(0xFF242033),
+          backgroundColor: const Color(0xFF12384A),
           backgroundImage: NetworkImage(url),
           onBackgroundImageError: (_, __) {},
         );

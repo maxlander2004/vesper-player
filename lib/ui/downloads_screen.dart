@@ -1024,7 +1024,7 @@ class _StorageStrip extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
       decoration: BoxDecoration(
-        color: const Color(0xFF181524),
+        color: const Color(0xFF0A2936),
         borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
@@ -1680,7 +1680,7 @@ class _PosterThumb extends StatelessWidget {
         borderRadius: BorderRadius.circular(radius),
         child: url.isEmpty
             ? Container(
-                color: const Color(0xFF242033),
+                color: const Color(0xFF12384A),
                 alignment: Alignment.center,
                 child: const Icon(
                   Icons.movie_outlined,
@@ -1695,7 +1695,7 @@ class _PosterThumb extends StatelessWidget {
                 // long download list use hundreds of MB and close the app.
                 cacheWidth: (size * 3).round(),
                 errorBuilder: (_, __, ___) => Container(
-                  color: const Color(0xFF242033),
+                  color: const Color(0xFF12384A),
                   alignment: Alignment.center,
                   child: const Icon(
                     Icons.movie_outlined,
@@ -1732,7 +1732,7 @@ class _PosterThumb extends StatelessWidget {
                 borderRadius: BorderRadius.circular(radius),
                 child: url.isEmpty
                     ? Container(
-                        color: const Color(0xFF242033),
+                        color: const Color(0xFF12384A),
                         alignment: Alignment.center,
                         child: const Icon(
                           Icons.movie_outlined,
@@ -1745,7 +1745,7 @@ class _PosterThumb extends StatelessWidget {
                         fit: BoxFit.cover,
                         cacheWidth: (size * 3).round(),
                         errorBuilder: (_, __, ___) => Container(
-                          color: const Color(0xFF242033),
+                          color: const Color(0xFF12384A),
                         ),
                       ),
               ),
@@ -1852,7 +1852,7 @@ class _SkeletonBox extends StatelessWidget {
       width: width,
       height: height,
       decoration: BoxDecoration(
-        color: const Color(0xFF242033),
+        color: const Color(0xFF12384A),
         borderRadius: BorderRadius.circular(radius),
       ),
     );

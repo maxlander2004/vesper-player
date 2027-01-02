@@ -76,7 +76,7 @@ class CachedPosterImage extends StatefulWidget {
     this.title = '',
     this.fit = BoxFit.cover,
     this.cacheWidth = 360,
-    this.placeholderColor = const Color(0xFF242033),
+    this.placeholderColor = const Color(0xFF12384A),
   });
 
   final String? url;

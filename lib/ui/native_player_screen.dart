@@ -1072,7 +1072,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF181524),
+      backgroundColor: const Color(0xFF0A2936),
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
       builder: (ctx) => SafeArea(
         child: SizedBox(
@@ -1171,7 +1171,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
   void _showSpeedSheet() {
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF181524),
+      backgroundColor: const Color(0xFF0A2936),
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
       builder: (ctx) {
         return StatefulBuilder(builder: (ctx, setSheet) {
@@ -1270,7 +1270,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
   void _showSleepSheet() {
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF181524),
+      backgroundColor: const Color(0xFF0A2936),
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
       builder: (ctx) {
         return StatefulBuilder(builder: (ctx, setSheet) {
@@ -1403,7 +1403,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
   void _showSubtitlesSheet() {
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF181524),
+      backgroundColor: const Color(0xFF0A2936),
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
       builder: (ctx) {
         return StatefulBuilder(builder: (ctx, setSheet) {
@@ -1463,7 +1463,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
   void _showAudioSheet() {
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF181524),
+      backgroundColor: const Color(0xFF0A2936),
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
       builder: (ctx) {
         return StatefulBuilder(builder: (ctx, setSheet) {
@@ -1591,7 +1591,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
   void _showSwSheet() {
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF181524),
+      backgroundColor: const Color(0xFF0A2936),
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
       isScrollControlled: true,
       builder: (ctx) {
@@ -1771,7 +1771,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> with WidgetsBin
   void _showCastSheet() {
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF181524),
+      backgroundColor: const Color(0xFF0A2936),
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
       builder: (ctx) {
         return SafeArea(

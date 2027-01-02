@@ -187,7 +187,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
             child: Container(
               decoration: BoxDecoration(
-                color: const Color(0xD9181524),
+                color: const Color(0xD90A2936),
                 borderRadius: BorderRadius.circular(28),
                 border: Border.all(color: const Color(0x1FFFFFFF)),
               ),

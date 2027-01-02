@@ -104,7 +104,7 @@ class _PosterImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fallback = Container(
-      color: const Color(0xFF242033),
+      color: const Color(0xFF12384A),
       alignment: Alignment.center,
       padding: const EdgeInsets.all(6),
       child: Text(
@@ -180,10 +180,10 @@ class EmptyState extends StatelessWidget {
               width: 76,
               height: 76,
               decoration: const BoxDecoration(
-                color: Color(0xFF242033),
+                color: Color(0xFF12384A),
                 shape: BoxShape.circle,
               ),
-              child: Icon(icon, size: 34, color: const Color(0xFFFFB454)),
+              child: Icon(icon, size: 34, color: const Color(0xFF6FEADB)),
             ),
             const SizedBox(height: 16),
             Text(
@@ -333,14 +333,14 @@ class _PluginSourceHalf extends StatelessWidget {
         duration: const Duration(milliseconds: 150),
         padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
-          color: active ? const Color(0xFFFFB454) : Colors.transparent,
+          color: active ? const Color(0xFF6FEADB) : Colors.transparent,
           borderRadius: BorderRadius.circular(9),
         ),
         alignment: Alignment.center,
         child: Text(
           label,
           style: TextStyle(
-            color: active ? const Color(0xFF0F0D17) : Colors.white60,
+            color: active ? const Color(0xFF041B25) : Colors.white60,
             fontWeight: FontWeight.w700,
             fontSize: 13,
           ),

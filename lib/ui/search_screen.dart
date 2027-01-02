@@ -1613,7 +1613,7 @@ class _SearchField extends StatelessWidget {
         return Container(
           height: 72,
           decoration: BoxDecoration(
-            color: const Color(0xFF181524),
+            color: const Color(0xFF0A2936),
             borderRadius: BorderRadius.circular(16),
           ),
           padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -1681,13 +1681,13 @@ class _FilterRow extends StatelessWidget {
             ChoiceChip(
               label: Text(chip.label),
               selected: chip.key == type,
-              selectedColor: const Color(0xFFFFB454),
+              selectedColor: const Color(0xFF6FEADB),
               labelStyle: TextStyle(
                 color: chip.key == type
-                    ? const Color(0xFF241500)
+                    ? const Color(0xFF03232E)
                     : Colors.white70,
               ),
-              backgroundColor: const Color(0xFF242033),
+              backgroundColor: const Color(0xFF12384A),
               onSelected: (_) => onType(chip.key),
             ),
             const SizedBox(width: 8),
@@ -1902,7 +1902,7 @@ class _ResultTile extends StatelessWidget {
                 children: [
                   if (poster.isEmpty)
                     const ColoredBox(
-                      color: Color(0xFF242033),
+                      color: Color(0xFF12384A),
                       child: Icon(Icons.movie_outlined, color: Colors.white24),
                     )
                   else
@@ -1910,7 +1910,7 @@ class _ResultTile extends StatelessWidget {
                       poster,
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => const ColoredBox(
-                        color: Color(0xFF242033),
+                        color: Color(0xFF12384A),
                         child: Icon(
                           Icons.movie_outlined,
                           color: Colors.white24,
@@ -2082,7 +2082,7 @@ class _OfflineNote extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: const Color(0xFF242033),
+        color: const Color(0xFF12384A),
         borderRadius: BorderRadius.circular(10),
       ),
       child: const Row(
@@ -2176,7 +2176,7 @@ class _SkeletonLine extends StatelessWidget {
       width: width,
       height: 14,
       decoration: BoxDecoration(
-        color: const Color(0xFF242033),
+        color: const Color(0xFF12384A),
         borderRadius: BorderRadius.circular(7),
       ),
     );
@@ -2441,14 +2441,14 @@ class _RowCard extends StatelessWidget {
                 borderRadius: BorderRadius.circular(10),
                 child: (item.poster == null || item.poster!.isEmpty)
                     ? const ColoredBox(
-                        color: Color(0xFF242033),
+                        color: Color(0xFF12384A),
                         child: Icon(Icons.movie_outlined, color: Colors.white24),
                       )
                     : Image.network(
                         item.poster!,
                         fit: BoxFit.cover,
                         errorBuilder: (_, __, ___) => const ColoredBox(
-                          color: Color(0xFF242033),
+                          color: Color(0xFF12384A),
                           child: Icon(Icons.movie_outlined, color: Colors.white24),
                         ),
                       ),
@@ -2493,7 +2493,7 @@ class _SeeAllCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
         child: Container(
           decoration: BoxDecoration(
-            color: const Color(0xFF242033),
+            color: const Color(0xFF12384A),
             borderRadius: BorderRadius.circular(10),
           ),
           child: Center(

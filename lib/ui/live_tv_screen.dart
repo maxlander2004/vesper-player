@@ -1427,7 +1427,7 @@ class _ChannelTile extends StatelessWidget {
         width: 32,
         height: 32,
         alignment: Alignment.center,
-        color: const Color(0xFF242033),
+        color: const Color(0xFF12384A),
         child: Text(letter,
             style: const TextStyle(fontWeight: FontWeight.w700)),
       );

@@ -1229,7 +1229,7 @@ class SettingsScreen extends StatelessWidget {
       out.add(Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12),
         child: Material(
-          color: const Color(0xFF181524),
+          color: const Color(0xFF0A2936),
           borderRadius: BorderRadius.circular(18),
           clipBehavior: Clip.antiAlias,
           child: Column(

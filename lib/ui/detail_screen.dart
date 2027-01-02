@@ -2203,7 +2203,7 @@ class _DetailScreenState extends State<DetailScreen> {
                 // Material (not a plain box) so the tile colour and ripple
                 // are clipped to the rounded corners.
                 child: Material(
-                  color: const Color(0xFF181524),
+                  color: const Color(0xFF0A2936),
                   borderRadius: BorderRadius.circular(14),
                   clipBehavior: Clip.antiAlias,
                   child: ListTile(
@@ -2364,7 +2364,7 @@ class _DetailScreenState extends State<DetailScreen> {
     return Container(
       decoration: const BoxDecoration(
         gradient: LinearGradient(
-          colors: [Color(0xFF242033), Color(0xFF16213e)],
+          colors: [Color(0xFF12384A), Color(0xFF16213e)],
         ),
       ),
     );
